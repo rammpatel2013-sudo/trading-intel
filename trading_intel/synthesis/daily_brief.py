@@ -17,7 +17,7 @@ from typing import Any
 
 import pandas as pd
 import structlog
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from trading_intel.api.market_read import build_market_read
@@ -153,7 +153,12 @@ def _vix_block(session: Session) -> dict[str, Any]:
     vix = get_vix(session, days=40)
     summ = vix.get("summary") or {}
     series = vix.get("rows") or []
-    last = series[-1] if series else {}
+    # 2026-11-24: the newest row can hold only MOVE (11/23: vix / vvix / term empty) - read the newest row
+    # with a real VIX close and keep its own date, so the vol state is never blank AND never silently old.
+    real = [r for r in series if r.get("vix") is not None]
+    last = real[-1] if real else (series[-1] if series else {})
+    if real and last is not series[-1]:
+        summ = {}
     floor = call_wall = call_oi_share = None
     opts = get_vix_options(session)
     if opts.get("found"):
@@ -176,13 +181,16 @@ def _vix_block(session: Session) -> dict[str, Any]:
         "vvix": last.get("vvix"),
         "vix9d": last.get("vix9d"),
         "vix3m": last.get("vix3m"),
-        "term": summ.get("term_9d_3m"),
+        "term": summ.get("term_9d_3m") if summ.get("term_9d_3m") is not None else (
+            round(last["vix9d"] - last["vix3m"], 2) if last.get("vix9d") is not None and last.get("vix3m") is not None
+            else None),
         "vrp": last.get("vrp"),
         "vega_zone": summ.get("vega_zone") or last.get("vega_zone"),
         "floor": floor,
         "call_wall": call_wall,
         "call_oi_share": call_oi_share,
         "asof": last.get("date"),
+        "newest_row": (series[-1] if series else {}).get("date"),
     }
 
 
@@ -414,6 +422,35 @@ def _mentions_subject(sym: str, rationale: str) -> bool:
     return name.startswith(sym[:3]) or sym.startswith(name[:3])
 
 
+#: Words a company name may carry that a rationale's lead need not repeat.
+_CORP_WORDS = {"inc", "corp", "corporation", "co", "company", "holdings", "group", "ltd", "plc", "sa", "nv",
+               "technologies", "technology", "the", "class", "a", "b", "etf", "trust", "fund"}
+_LEAD_RE = re.compile(r"^((?:[A-Z][A-Za-z0-9&\-]+)(?:\s+[A-Z][A-Za-z0-9&\-]+){1,2})\b")
+
+
+def _ticker_names(session: Session) -> dict[str, str]:
+    try:
+        rows = session.execute(text("SELECT symbol, name FROM tickers WHERE name IS NOT NULL")).all()
+        return {str(a).strip().upper(): str(b) for a, b in rows}
+    except Exception:  # noqa: BLE001 - no names: the check is skipped, never blocks the section
+        session.rollback()
+        return {}
+
+
+def _lead_matches_name(rationale: str, name: str | None) -> bool:
+    """2026-11-24: False when the rationale opens with a two- or three-word proper name that is not the
+    ticker's company - "Syra Coffee has grown..." tagged SYRA (Syra Health), "Blue Tokai..." tagged BTO
+    (a closed-end fund). Unknown name -> True (can't tell)."""
+    if not name:
+        return True
+    m = _LEAD_RE.match((rationale or "").strip())
+    if not m:
+        return True
+    lead = [w.lower() for w in m.group(1).split()][:2]
+    toks = {w.lower().strip(".,()") for w in re.split(r"[\s/]+", name)} - {""}
+    return all(w in toks or w in _CORP_WORDS for w in lead)
+
+
 def _tracker_block(session: Session) -> list[dict[str, Any]]:
     """High-conviction ideas surfaced from the trade-idea letters (data-driven).
 
@@ -423,6 +460,7 @@ def _tracker_block(session: Session) -> list[dict[str, Any]]:
     """
     wl = get_research_watchlist(session, active_only=True, limit=200)
     tradeable = _tradeable(session)
+    names = _ticker_names(session)
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
     dropped = 0
@@ -437,7 +475,8 @@ def _tracker_block(session: Session) -> list[dict[str, Any]]:
             dropped += 1
             continue
         rationale = (r.get("rationale") or "").strip()
-        if not _direction_agrees(sent, rationale) or not _mentions_subject(sym, rationale):
+        if (not _direction_agrees(sent, rationale) or not _mentions_subject(sym, rationale)
+                or not _lead_matches_name(rationale, names.get(sym))):
             dropped += 1
             continue
         seen.add(sym)
@@ -1004,6 +1043,99 @@ def _apply_pre_open_spot(indices: list[dict[str, Any]], pre: dict[str, Any] | No
         })
 
 
+def _spot_vol(session: Session) -> dict[str, Any] | None:
+    """2026-11-25 (monday1 #23, McElligott gap G5): yesterday's spot-vol regime label + streak."""
+    try:
+        from trading_intel.market.spot_vol import read_regime
+
+        r = read_regime(session, days=15)
+        return r if r.get("found") else None
+    except Exception:  # noqa: BLE001 - optional line
+        session.rollback()
+        log.warning("daily_brief.spot_vol_failed", exc_info=True)
+        return None
+
+
+def _odte_card(session: Session, today: date) -> dict[str, Any] | None:
+    """2026-11-24: the 0DTE card (one 08:35 book, one centre = the book's own forward) INSIDE the brief.
+    Its forward is the brief's pre-open spot, its straddle the day's expected move, its map replaces the
+    brief's own 0DTE gamma map + MAP sections - one set of numbers, so the two reports can't disagree."""
+    try:
+        from trading_intel.market.odte_card import build_odte_card
+
+        c = build_odte_card(session, _DOC_ROOT, as_of=today)
+    except Exception:  # noqa: BLE001 - the brief falls back to its own 0DTE panels
+        session.rollback()
+        log.warning("daily_brief.odte_card_failed", exc_info=True)
+        return None
+    if not c.get("found") or c.get("book_day") != today.isoformat():
+        log.warning("daily_brief.odte_card_missing", reason=c.get("reason"), book_day=c.get("book_day"))
+        return None
+    return c
+
+
+def _card_spot(card: dict[str, Any] | None, today: date) -> dict[str, Any] | None:
+    if not card:
+        return None
+    return {"spot": float(card["centre"]), "label": f"{card['label']} forward (put-call parity, the 0DTE card)",
+            "src": "card", "chain_spot": None, "ts": today.isoformat()}
+
+
+def _apply_card_em(doc: dict[str, Any], card: dict[str, Any] | None) -> None:
+    """The day's expected move = the card's 0DTE straddle around its forward (was the 1-7 DTE straddle
+    around yesterday's close: 7,155-7,321 = +/-83 on 11/24 against a +/-263 1-sigma day)."""
+    if not card or not card.get("straddle"):
+        return
+    c, st = float(card["centre"]), float(card["straddle"])
+    doc.update({"em_lo": round(c - st, 1), "em_hi": round(c + st, 1), "em_src": "0DTE straddle (card)"})
+
+
+def _data_dates(session: Session, vix: dict[str, Any]) -> dict[str, Any]:
+    """The dates the tape / vol sections actually stand on (the freshness gate)."""
+    out: dict[str, Any] = {"vix": vix.get("asof"), "vix_newest_row": vix.get("newest_row"), "spx_bar": None}
+    try:
+        from trading_intel.scheduler.jobs.brief_prefill import spx_bar_date
+
+        d = spx_bar_date(session)
+        out["spx_bar"] = d.isoformat() if d else None
+    except Exception:  # noqa: BLE001
+        session.rollback()
+    return out
+
+
+def _stale_letter_sources(session: Session, newsletter: dict[str, Any] | None) -> dict[str, str]:
+    """Sources whose extracted levels are older than their newest stored letter -> {label: levels date}.
+    Their if-then triggers are yesterday's plan (Doc 11/19 levels on 11/24, under today's letter)."""
+    from trading_intel.memory.models import ResearchNote
+    from trading_intel.synthesis.brief_checks import _SOURCES
+
+    out: dict[str, str] = {}
+    srcs = (newsletter or {}).get("sources") or {}
+    for key, label in _SOURCES.items():
+        try:
+            newest = session.execute(select(func.max(ResearchNote.as_of)).where(ResearchNote.symbol == key)).scalar()
+        except Exception:  # noqa: BLE001
+            session.rollback()
+            continue
+        lv = str((srcs.get(label) or {}).get("as_of") or "")
+        if newest is not None and lv and lv < newest.isoformat():
+            out[label] = lv
+    return out
+
+
+def _drop_stale_triggers(market_read: dict[str, Any] | None, stale: dict[str, str]) -> list[str]:
+    if not market_read or not stale:
+        return []
+    keep, dropped = [], []
+    for t in market_read.get("triggers") or []:
+        src = str(t.get("source") or "")
+        hit = next((lab for lab in stale if src == lab or src.startswith(lab + " ")), None)
+        (dropped if hit else keep).append(t if not hit else f"{hit} {t.get('trigger')}")
+    market_read["triggers"] = keep
+    market_read["dropped_triggers"] = [f"{lab} levels {d} (newer letter not extracted yet)" for lab, d in stale.items()]
+    return dropped
+
+
 def _book_read(ctx: dict[str, Any]) -> list[dict[str, str]]:
     """Today's numbers read in the dealer-flow frame (Alma / OptionsDepth, 2026-10-22 corpus).
 
@@ -1033,8 +1165,28 @@ def _book_read(ctx: dict[str, Any]) -> list[dict[str, str]]:
                 "between the walls, so extremes mean-revert. The read dies on a close below "
                 f"{f0(flip)}; structure holds only while the book keeps its shape.")})
 
-    # 2. the 0DTE book — intraday line, not the EOD one
-    if z.get("flip") or z.get("range"):
+    # 1b. spot-vol regime (McElligott, 2026-11-25): price x fear x skew, with how long it has held
+    sv = ctx.get("spot_vol") or {}
+    if sv.get("today"):
+        t = sv["today"]
+        three = sv.get("three_day") or {}
+        tail = f" Over 3 sessions: {three['name']}." if three.get("name") and three["name"] != t["name"] else ""
+        out.append({"t": f"Spot-vol: {t['name']}" + (f" ({sv['streak']} sessions)" if sv.get("streak", 0) > 1 else ""),
+                    "s": f"{t['read'][0].upper()}{t['read'][1:]}.{tail} The read changes when price and fear stop "
+                         "moving this way."})
+
+    # 2. the 0DTE book — intraday line, not the EOD one (2026-11-24: the card's numbers when it is in)
+    card = ctx.get("odte_card") or {}
+    if card:
+        lv = card.get("levels") or {}
+        sw, bsw = card.get("switch_0dte"), card.get("board_switch")
+        r80, s1 = (card.get("ranges") or {}).get("80%") or [None, None], card.get("one_sigma") or [None, None]
+        out.append({"t": "0DTE book (the card)", "s": (
+            f"{(card.get('regime') or {}).get('line', '').split(' · ')[0].capitalize()}: forward {f0(card.get('centre'))}, "
+            f"today's switch {f0(sw)}, board switch {f0(bsw)}; floor {f0((lv.get('floor') or {}).get('strike'))} / "
+            f"cap {f0((lv.get('cap') or {}).get('strike'))}. Straddle ±{f0(card.get('straddle'))}, 1σ {f0(s1[0])}–{f0(s1[1])}, "
+            f"80% close {f0(r80[0])}–{f0(r80[1])} — all from the {card.get('label')}.")})
+    elif z.get("flip") or z.get("range"):
         rng = z.get("range") or (None, None)
         out.append({"t": "0DTE book", "s": (
             f"Today's expiry alone is {z.get('net_sign') or 'flat'} with its own flip at {f0(z.get('flip'))} "
@@ -1123,11 +1275,14 @@ def build_brief_context(session: Session, settings: Settings | None = None) -> d
     session_date = _prev_session(today - timedelta(days=1))
     indices = [b for s in _INDEX_ROOTS if (b := _index_block(session, s)) is not None]
     spx_close = next((ix.get("prev_close") for ix in indices if ix.get("symbol") == _DOC_ROOT), None)
-    pre_open = _pre_open_spot(session, today, spx_close) if not is_market_holiday(today) else None
+    card = _odte_card(session, today) if not is_market_holiday(today) else None
+    pre_open = _card_spot(card, today) or (
+        _pre_open_spot(session, today, spx_close) if not is_market_holiday(today) else None)
     _apply_pre_open_spot(indices, pre_open, today)
     vix = _vix_block(session)
     doc_index = next((ix for ix in indices if ix["symbol"] == _DOC_ROOT), None)
     doc = _doc_block(session, doc_index, vix.get("vix"), today)
+    _apply_card_em(doc, card)
     em_levels = _em_levels_block(session, (doc_index or {}).get("spot"))
     recap = _recap_block(indices, em_levels, vix, doc)
     mag7 = _mag7_block(session)
@@ -1149,6 +1304,12 @@ def build_brief_context(session: Session, settings: Settings | None = None) -> d
         newsletter = _sanitize_levels(build_newsletter_signals(session), (doc_index or {}).get("spot"), filtered_levels)
     except Exception:  # noqa: BLE001
         newsletter = None
+    stale_srcs = _stale_letter_sources(session, newsletter)
+    _drop_stale_triggers(market_read, stale_srcs)
+    if market_read and card:
+        em = (market_read.setdefault("mechanics", {}).get("expected_move") or {})
+        em.update({"lower": doc.get("em_lo"), "upper": doc.get("em_hi"), "src": "0DTE straddle (card)"})
+        market_read["mechanics"]["expected_move"] = em
     if market_read and pre_open and (doc_index or {}).get("spot"):
         # The fused read is built from the aggregate snapshot (yesterday's close
         # pre-open); re-mark its spot + distance-to-flip to the chain-implied one.
@@ -1160,6 +1321,10 @@ def build_brief_context(session: Session, settings: Settings | None = None) -> d
         for lv in market_read.get("levels") or []:
             if (lv.get("name") or "").lower() == "spot":
                 lv["value"] = sp
+            elif card and (lv.get("name") or "").lower() == "em low":
+                lv["value"] = doc.get("em_lo")
+            elif card and (lv.get("name") or "").lower() == "em high":
+                lv["value"] = doc.get("em_hi")
     ctx: dict[str, Any] = {
         "as_of": today.isoformat(),
         "session_date": session_date.isoformat(),
@@ -1183,6 +1348,9 @@ def build_brief_context(session: Session, settings: Settings | None = None) -> d
         "market_read": market_read,
         "newsletter": newsletter,
         "zero_dte": zero_dte,
+        "odte_card": card,
+        "spot_vol": _spot_vol(session),
+        "data_dates": _data_dates(session, vix),
         "recap": recap,
         "indices": indices,
         "mag7": mag7,
@@ -1260,6 +1428,19 @@ def build_brief_context(session: Session, settings: Settings | None = None) -> d
         ctx["tape"]["vol_read"] = brief_line(vol_read_build(session))
     except Exception:  # noqa: BLE001 - additive
         log.warning("daily_brief.tape_failed", exc_info=True)
+    # 2026-11-24 freshness gate: the tape pillar (price board, bottom checklist, rally state) is built on
+    # SPX daily bars and VIX. When either stops short of the last session it would describe Friday as if it
+    # were yesterday (11/24 brief: SPX 6,910 -3.70% on a +4.7% day). Hide it and say why.
+    dd = ctx["data_dates"]
+    sd = ctx["session_date"]
+    gaps = []
+    if not dd.get("spx_bar") or dd["spx_bar"] < sd:
+        gaps.append(f"SPX daily bar stops at {dd.get('spx_bar') or 'none'}")
+    if not dd.get("vix") or str(dd["vix"]) < sd:
+        gaps.append(f"VIX close stops at {dd.get('vix') or 'none'}")
+    ctx["stale_gaps"] = gaps
+    if gaps and ctx.get("tape") is not None:
+        ctx["tape_hidden"] = f"Hidden — {'; '.join(gaps)} (last session {sd}). Rebuilt when the rows land."
     try:
         ctx["book_read"] = _book_read(ctx)
     except Exception:  # noqa: BLE001 — additive

@@ -63,9 +63,23 @@ def session_lean(buy: float, sell: float, d_oi: float, ivl: float) -> tuple[floa
 
 
 def step(
-    line: Line | None, oi_before: float | None, oi_after: float, lean: float, weight: float
+    line: Line | None,
+    oi_before: float | None,
+    oi_after: float,
+    lean: float,
+    weight: float,
+    net: float | None = None,
 ) -> Line:
-    """Apply one session. ``line`` None = first time we see the contract (its open OI becomes seed_oi)."""
+    """Apply one session. ``line`` None = first time we see the contract (its open OI becomes seed_oi).
+
+    Opening vs closing (Mithil 2026-11-23: "sometimes we think it's a buy but it might be closing a short"):
+    * OI fell: customers buying = buying back shorts, selling = selling out longs. They can't close more than the
+      ledger holds on that side (``|pos|``); a close in the SAME direction as the ledger (buying while the ledger
+      says customers are long) can only come from holders we never signed, so it is capped at ``seed_oi``.
+    * OI rose: the rise is opened in the tape's direction (as before). If the measured customer ``net`` (buy - sell
+      contracts) is bigger than the rise and points against the ledger, the excess is read as closing - it shrinks
+      the opposite position, never past zero.
+    """
     if line is None:
         before = float(oi_before or 0.0)
         line = Line(pos=0.0, known=0.0, oi=before, seed_oi=before)
@@ -76,14 +90,22 @@ def step(
     if d < 0 and before > 0:
         scale = after / before
         neutral = pos * scale  # closes spread evenly over holders
-        signed = pos + lean * abs(d)  # customers selling = closing longs, buying = closing shorts
+        move = lean * abs(d)  # customers selling = closing longs, buying = closing shorts
+        cap = abs(pos) if pos * move < 0 else seed  # can't close more than the ledger holds on that side
+        move = max(-cap, min(cap, move))
+        signed = pos + move
         a = abs(lean)
         pos = (1 - a) * neutral + a * signed
         known *= scale
         seed *= scale
     elif d > 0:
+        prev = pos
         pos += lean * d
         known += abs(lean) * weight * d
+        if net is not None and prev * net < 0:
+            excess = (abs(net) - d) * weight  # measured net flow the OI rise can't explain = closing
+            if excess > 0:
+                pos += max(-abs(prev), min(abs(prev), excess if net > 0 else -excess))
     pos = max(-after, min(after, pos))
     known = min(known, after)
     seed = min(seed, max(0.0, after - known))

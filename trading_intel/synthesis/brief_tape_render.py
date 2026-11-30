@@ -43,10 +43,15 @@ def tape_section(ctx: dict[str, Any]) -> str:
         for r in t.get("board") or [])
     shock = ""
     if sh.get("n"):
+        n20 = sh.get("shock_20d_n") or 0
+        pend = sh["n"] - n20
         shock = (f'<div class="note"><b>After a VIX jump of +30% or more in a day</b> ({sh["n"]} times in our data, '
-                 f'last {_esc(sh.get("last"))}): SPX 20 days later averaged {_pct(sh.get("shock_20d"), 1)} '
-                 f'(up {_pct(sh.get("shock_20d_up"))} of the time) vs {_pct(sh.get("base_20d"), 1)} on any day. '
-                 f'Small sample - read as a hint, not a rule.</div>')
+                 f'last {_esc(sh.get("last"))}'
+                 + (f'; {pend} too recent to score' if pend > 0 else '') + '): '
+                 + (f'SPX 20 days later averaged {_pct(sh.get("shock_20d"), 1)} (up {_pct(sh.get("shock_20d_up"))} '
+                    f'of {n20} scored) vs {_pct(sh.get("base_20d"), 1)} on any day. '
+                    if n20 else 'none has 20 days of data after it yet. ')
+                 + 'Small sample - read as a hint, not a rule.</div>')
     fbl = ""
     if fb:
         fbl = (f'<div class="note"><b>Dealer gamma, full book (all expiries):</b> {_esc(fb.get("label"))} '
@@ -59,7 +64,7 @@ def tape_section(ctx: dict[str, Any]) -> str:
 <div class="note">Why: {_esc(why)}. Press = add risk; selective = only the best setups; stand aside = protect.</div>
 <div style="font-size:16px;margin-top:8px"><b>{_esc(t.get("vol_read") or "")}</b></div>
 <div style="font-size:17px;margin:12px 0 6px"><b>Bottom checklist: {t.get("checked", 0)} of {t.get("checkable", 0)}</b>
-<span class="note"> (items marked – need data we don't collect, or are manual)</span></div>
+<span class="note"> (– = that data is not banked yet)</span></div>
 <table style="width:100%;border-collapse:collapse;font-size:14px">{rows}</table>
 <div class="note"><b>Washout score {_fmt(w.get("score"), 1)} / 6</b> ({witems}). Lows without a washout get retested more often.</div>
 <div class="note"><b>Rally state:</b> {_esc(ftd.get("state") or "–")}{f" - day {ftd['attempt_day']}" if ftd.get("attempt_day") else ""}.

@@ -8,7 +8,7 @@ One page instead of three (Mithil 2026-11-22: Risk tab + Fuse tab + zone cards m
           means, and what usually came next (same event as the score: a 3%+ drop within 5 sessions)
   bottom  combinations of gauges that are on now, links to the full Fuse detail and the zone (z-score) view, method
 Reads only the evening files already written next to it: risktab.json (risk_tab.py), fusetab.json + zonecards.json
-(fuse_tab.py / zone_cards.py), stagetab.json (stage_breadth job), convexity.json (convexity job). Static HTML, every number and chart written in at build time; a few lines of script
+(fuse_tab.py / zone_cards.py), stagetab.json (stage_breadth job), convexity.json (convexity job), compass.json levels block + stagetab.json adbb (levels_page.assemble). Static HTML, every number and chart written in at build time; a few lines of script
 only make a card big on click. Rebuilt at the end of BOTH risk_tab.py and fuse_tab.py, so it never waits for the
 other. Descriptor only (CLAUDE.md rule 4). No LLM, no Convex, no network.
 
@@ -91,6 +91,13 @@ CARDS = [
      "Share of stocks so far above their 50-day average that they usually need a rest. High = overheated.", 1, 1),
     ("breadth", "x:moves", "Today's breakouts and breakdowns", "new Stage 2 / Stage 4",
      "Biggest stocks that broke out into a rising stage today, and those that broke down into a falling stage.", 0, 0),
+    ("breadth", "x:adbb", "Is market breadth washed out?", "S&P 1500 advance-decline line, weekly bands",
+     "The advance-decline line adds up stocks rising minus stocks falling. A weekly close under its lower band (the "
+     "normal range of the last 20 weeks) has often come near short-term lows; in a bear market it can come early.", 0, 0),
+    ("breadth", "x:belowhigh", "How far stocks sit below their highs", "% of S&P 500 stocks under their high",
+     "The index can sit near its high while most stocks are in their own bear market. Nomura flagged 59% of S&P 500 "
+     "stocks more than 20% under their high in October 2026 with the index flat - an internal correction under a "
+     "calm index.", 0, 0),
     ("breadth", "x:wmix", "The long-term picture (weekly)", "30-week stage mix",
      "The same four stages on weekly charts with a 30-week average, the classic slow version. It changes much less "
      "often than the daily picture, so a shift here matters more.", 0, 0),
@@ -133,6 +140,9 @@ CARDS = [
      "falling. Low = weakness is spread across most of the market, not just a few corners.", -1, 1),
     ("appetite", "x:industry", "Industry groups: strongest and weakest", "share of each group rising / falling",
      "Where money is flowing inside the sectors. Green = share of the group's stocks rising, red = falling.", 0, 0),
+    ("appetite", "x:levels", "Big volume and price shelves", "dollar-volume records + SPY busy zone",
+     "Prices where a lot of shares changed hands often act as support or resistance. A record-volume day marks a level "
+     "to watch, not a direction: daily data cannot tell who bought and who sold.", 0, 0),
     ("appetite", "x:convex", "Where options look mispriced", "convexity lists, S&P 1500",
      "Stocks whose options look cheap or rich against their own trend: cheap calls on rising stocks, cheap puts on "
      "falling ones, rich premium on strong ones, and falling stocks where options underprice the moves. Full lists, "
@@ -217,10 +227,11 @@ def from_zone(z: dict, stress: int) -> dict:
             "base": y.get("base5"), "n_on": rec.get("n"), "fast": abs(z.get("z") or 0) >= 2, "z": z.get("z")}
 
 
-NEEDS = {"where": "sectors", "wmix": "weekly", "wmoves": "weekly", "industry": "industries", "rot": "rotation", "secstage": "sectors"}
+NEEDS = {"belowhigh": "below_high", "where": "sectors", "wmix": "weekly", "wmoves": "weekly", "industry": "industries", "rot": "rotation", "secstage": "sectors"}
 
 
-def build(risk: dict, fuse: dict, zones: dict, stage: dict | None = None, convex: dict | None = None) -> dict:
+def build(risk: dict, fuse: dict, zones: dict, stage: dict | None = None, convex: dict | None = None,
+          levels: dict | None = None) -> dict:
     base5 = 0.09
     tiles = {t["id"]: t for t in risk.get("tiles") or []}
     zc = {c["id"]: c for c in zones.get("cards") or []}
@@ -245,6 +256,11 @@ def build(risk: dict, fuse: dict, zones: dict, stage: dict | None = None, convex
             if not (fuse.get("width") or {}).get("vix"):
                 continue
             c = {"value": None, "rank": None, "role": "special", "width": fuse["width"], "stage": stage}
+        elif kind == "x" and key in ("adbb", "levels"):
+            lv = levels or {}
+            if not ((lv.get("breadth") or {}).get("read") if key == "adbb" else (lv.get("index") or lv.get("unusual"))):
+                continue
+            c = {"value": None, "rank": None, "role": "special", "levels": levels, "stage": stage}
         elif kind == "x" and key == "convex":
             if not (convex or {}).get("picks"):
                 continue
@@ -272,7 +288,10 @@ def write(data_dir: Path = DATA_DIR) -> dict:
         convex = json.loads((data_dir / "convexity.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         convex = {}
-    o = build(risk, fuse, zones, stage, convex)
+    from levels_page import _read, assemble  # same folder (scripts/)
+
+    levels = assemble(_read(data_dir / "compass.json"), stage) or {}
+    o = build(risk, fuse, zones, stage, convex, levels)
     tmp = data_dir / "risk.html.tmp"
     tmp.write_text(page(o), encoding="utf-8", newline="\n")
     tmp.replace(data_dir / "risk.html")

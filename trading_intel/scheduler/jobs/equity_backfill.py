@@ -74,7 +74,6 @@ def main(argv: list[str] | None = None) -> None:
                 write_days=260,
                 gate_days=800,
                 factor_days=None,
-                prune_days=0,
             )
             print("model:", {k: v for k, v in res.items() if k in ("day", "gate")}, flush=True)
         if step(8, "first report"):

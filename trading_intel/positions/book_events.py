@@ -112,10 +112,52 @@ def print_events(d: date, prints: list[dict], spot: float | None) -> list[dict]:
     return out
 
 
+def label_actions(events: list[dict]) -> list[dict]:
+    """Say whether a line was opened or closed, and from which side (2026-11-23). A customer BUY on a line whose OI
+    fell is a buy-to-close (shorts covering), not a new long. Singles: BTO / STO / BTC / STC (side unknown keeps
+    build / unwind); pairs: open / close."""
+    out = []
+    for e in events:
+        a = e.get("action")
+        if a not in ("build", "unwind"):
+            out.append(e)
+            continue
+        if e.get("structure") == "single":
+            s = e.get("side") or 0
+            lab = a if not s else ("B" if s > 0 else "S") + ("TO" if a == "build" else "TC")
+        else:
+            lab = "open" if a == "build" else "close"
+        out.append(dict(e, action=lab))
+    return out
+
+
 PAIR_SIZE_TOL = 0.10  # two single-leg builds within 10% in size, same day / expiry / type ...
 PAIR_MAX_WIDTH = (
     250.0  # ... and at most 250 points apart = one spread (no package data before 2026-11-05)
 )
+
+
+RATIO_STEPS = (2.0, 3.0, 0.5, 1 / 3, 1.5, 2 / 3)  # cheap / dear lots: 1:2, 1:3, 2:1, 3:1, 2:3, 3:2
+
+
+def _size_ratio(dear_lots: float, cheap_lots: float) -> float | None:
+    """1.0 for equal legs (within PAIR_SIZE_TOL), the ratio for 1:2-type legs (same tolerance), else None."""
+    if dear_lots <= 0 or cheap_lots <= 0:
+        return None
+    if abs(dear_lots - cheap_lots) <= PAIR_SIZE_TOL * max(dear_lots, cheap_lots):
+        return 1.0
+    x = cheap_lots / dear_lots
+    for r in RATIO_STEPS:
+        if abs(x - r) <= PAIR_SIZE_TOL * r:
+            return r
+    return None
+
+
+def _ratio_name(r: float) -> str:
+    from fractions import Fraction
+
+    f = Fraction(r).limit_denominator(3)
+    return f"ratio{f.denominator}x{f.numerator}"
 
 
 def pair_lines(events: list[dict], leans: dict) -> list[dict]:
@@ -140,11 +182,11 @@ def pair_lines(events: list[dict], leans: dict) -> list[dict]:
             ):
                 continue
             w = abs(a["strike"] - b["strike"])
-            if 0 < w <= PAIR_MAX_WIDTH and abs(a["lots"] - b["lots"]) <= PAIR_SIZE_TOL * max(
-                a["lots"], b["lots"]
-            ):
-                if best is None or w < best[1]:
-                    best = (j, w)
+            if 0 < w <= PAIR_MAX_WIDTH and _size_ratio(a["lots"], b["lots"]) is not None:
+                # prefer equal-size pairs, then the narrowest width
+                rank = (_size_ratio(a["lots"], b["lots"]) != 1.0, w)
+                if best is None or rank < best[2]:
+                    best = (j, w, rank)
         if best is None:
             out.append(a)
             continue
@@ -153,14 +195,16 @@ def pair_lines(events: list[dict], leans: dict) -> list[dict]:
         dear, cheap = (a, b) if ((a["strike"] > b["strike"]) == (a["cp"] == "P")) else (b, a)
         diff = leans.get(dear["legs"][0], 0.0) - leans.get(cheap["legs"][0], 0.0)
         side = 1 if diff >= 0.2 else (-1 if diff <= -0.2 else 0)
+        r = _size_ratio(dear["lots"], cheap["lots"])
+        structure = "vertical" if r == 1.0 else _ratio_name(r)
         out.append(
             dict(
                 dear,
                 ref="pair|" + dear["ref"] + "|" + f"{cheap['strike']:g}",
-                structure="vertical",
+                structure=structure,
                 strike2=cheap["strike"],
                 width=best[1],
-                lots=min(a["lots"], b["lots"]),
+                lots=min(a["lots"], b["lots"]) if r == 1.0 else dear["lots"],
                 side=side,
                 premium=None,
                 legs=[dear["legs"][0], cheap["legs"][0]],

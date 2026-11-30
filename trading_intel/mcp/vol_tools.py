@@ -352,26 +352,45 @@ def get_implied_correlation(
         "dspx": _num(latest.dspx),
         "dspx_pctile": _num(latest.dspx_pctile_252d),
         "vixeq_vix_spread": _num(latest.vixeq_vix_spread),
-        "regime": _correlation_regime(cor1m, _num(latest.cor1m_pctile_252d)),
+        "dspx_chg_5d": _dspx_chg(series, 5),
+        "regime": _correlation_regime(cor1m, _num(latest.cor1m_pctile_252d), _dspx_chg(series, 5),
+                                      _num(latest.dspx_pctile_252d)),
         "series": series,
         "count": len(series),
     }
 
 
-def _correlation_regime(cor1m: float | None, pctile: float | None) -> str | None:
-    """One-word regime label from 1-month correlation + its percentile."""
+def _dspx_chg(series: list[dict[str, Any]], n: int) -> float | None:
+    """DSPX change over the last ``n`` rows of the (oldest-first) series."""
+    xs = [r.get("dspx") for r in series if r.get("dspx") is not None]
+    return round(xs[-1] - xs[-1 - n], 2) if len(xs) > n else None
+
+
+DSPX_RISE_PTS = 2.0   # expected stock-vs-stock spread up >= 2 points in a week = sectors splitting apart
+
+
+def _correlation_regime(cor1m: float | None, pctile: float | None, dspx_chg_5d: float | None = None,
+                        dspx_pctile: float | None = None) -> str | None:
+    """Plain-English read from TWO numbers (2026-11-23, Cboe digest): how much stocks move together (COR1M
+    percentile) and whether they are splitting apart (DSPX, expected dispersion). High together + splitting apart
+    = a crowded theme unwinding / rotation, not a sell-everything macro move."""
     if cor1m is None:
         return None
+    apart = (dspx_chg_5d is not None and dspx_chg_5d >= DSPX_RISE_PTS) or (
+        dspx_pctile is not None and dspx_pctile >= 0.85)
     if pctile is not None:
         if pctile > 0.85:
-            return "extreme correlation — macro-driven, hedging heavy"
+            if apart:
+                return ("theme unwind - the big names move together while sectors split apart: "
+                        "money is rotating, not leaving stocks")
+            return "macro move - almost everything moves together: broad risk-off / risk-on, hedging heavy"
         if pctile > 0.65:
-            return "elevated correlation — index-level risk dominates"
-        if pctile < 0.15:
-            return "extreme dispersion — single-stock alpha regime"
+            return "index moves lead - stocks move together more than usual"
         if pctile < 0.35:
-            return "low correlation — stock-picker's market"
-    return "normal correlation range"
+            if dspx_pctile is not None and dspx_pctile >= 0.65:
+                return "stock-picker market - names move on their own news while the index stays calm"
+            return "low correlation - stocks move on their own"
+    return "normal - no strong move-together or split-apart pattern"
 
 
 # ---------------------------------------------------------------------------

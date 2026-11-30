@@ -21,6 +21,10 @@ Method (checked on that 11/19 roll):
    >= +OPEN_CUT open, <= -CLOSE_CUT close, else unknown. A roll pair = close on one expiry + open on the
    other in the same event; the open half gets ``roll_key`` = the close half's key (holder carried). Rolls can
    be done for a debit or a credit; the net price is NOT used to decide them.
+6. RATIO spreads (Mithil 2026-11-23: "look for 1:2"): a fill whose 2 legs (same expiry + call/put, 2 strikes)
+   print in the same second with DIFFERENT sizes in a small whole-number ratio (1:2, 1:3, 2:3 and the reverse)
+   is one RATIO package, e.g. buy 500 7000C / sell 1000 7050C = ``ratio1x2``. ``size`` = dear-leg lots, the cheap
+   leg carries size x ``ratio``. Side / action are read per lot of each leg, so the bigger leg can't outvote.
 Pure functions (no DB): the job ``trading_intel.scheduler.jobs.pos_packages`` feeds them.
 """
 
@@ -29,6 +33,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from fractions import Fraction
 
 CLUSTER_MIN = 10        # fills of the same structure within 10 minutes = one package event
 AGG_W = 0.5             # weight of the aggressor tag vs the quote position
@@ -36,6 +41,7 @@ OPEN_CUT = 0.5          # mean dOI/size >= +0.5 -> open
 CLOSE_CUT = 0.5         # mean dOI/size <= -0.5 -> close
 LOC = {"in_hi": 1, "in_lo": -1}
 AGG = {"buy": 1, "sell": -1}
+RATIOS = {Fraction(2), Fraction(3), Fraction(1, 2), Fraction(1, 3), Fraction(3, 2), Fraction(2, 3)}
 
 Leg = tuple  # (root, expiry: date, strike: float, cp: 'C'|'P')
 
@@ -51,6 +57,7 @@ class Event:
     net_x: float = 0.0             # sum(net price x lots), net = dear - cheap
     fills: int = 0
     roll_with: set = field(default_factory=set)   # keys of verticals traded in the same 4-leg fills
+    ratio: Fraction = Fraction(1)  # cheap-leg lots per dear-leg lot (1 = plain vertical / calendar)
 
     @property
     def side(self) -> int:
@@ -79,6 +86,47 @@ def _fills(prints: list[dict]) -> list[list[dict]]:
         for p in grp:
             per[(p["root"], p["expiry"], float(p["strike"]), p["cp"])].append(p)
         if len(per) >= 2 and len({len(v) for v in per.values()}) == 1:
+            out.append(grp)
+    return out + _ratio_fills(prints)
+
+
+def leg_ratio(a_lots: float, b_lots: float) -> Fraction | None:
+    """b / a as an allowed ratio (1:2, 1:3, 2:3 and reverses); None when equal or not a clean ratio."""
+    if a_lots <= 0 or b_lots <= 0 or a_lots == b_lots:
+        return None
+    r = Fraction(int(b_lots), int(a_lots))
+    return r if r in RATIOS else None
+
+
+def ratio_of(structure: str | None) -> float:
+    """Cheap-leg lots per dear-leg lot from a stored structure name ('ratio1x2' -> 2.0); 1.0 for anything else."""
+    if not structure or not structure.startswith("ratio"):
+        return 1.0
+    try:
+        d, c = structure[5:].split("x")
+        return int(c) / int(d)
+    except ValueError:
+        return 1.0
+
+
+def _ratio_fills(prints: list[dict]) -> list[list[dict]]:
+    """Seconds with exactly 2 contracts (same expiry + call/put, 2 strikes) whose lot totals form a ratio."""
+    by: dict = defaultdict(list)
+    for p in prints:
+        if not p.get("size") or p.get("price") is None or p.get("strike") is None:
+            continue
+        by[p["ts"].replace(microsecond=0)].append(p)
+    out = []
+    for grp in by.values():
+        per: dict = defaultdict(int)
+        for p in grp:
+            per[(p["root"], p["expiry"], float(p["strike"]), p["cp"])] += int(p["size"])
+        if len(per) != 2:
+            continue
+        (a, la), (b, lb) = per.items()
+        if a[1] != b[1] or a[3] != b[3] or a[2] == b[2]:
+            continue
+        if leg_ratio(la, lb) is not None:
             out.append(grp)
     return out
 
@@ -125,18 +173,23 @@ def events_for_day(prints: list[dict]) -> list[Event]:
         for structure, a, b in pairs:
             sa, sb = _leg_stats(per[a]), _leg_stats(per[b])
             dear, cheap, sd, sc = (a, b, sa, sb) if sa[0] >= sb[0] else (b, a, sb, sa)
-            lots = min(sd[3], sc[3])
+            ratio = leg_ratio(sd[3], sc[3]) if structure == "vertical" else None
+            if ratio is not None:
+                structure = f"ratio{ratio.denominator}x{ratio.numerator}"
+            ratio = ratio or Fraction(1)
+            lots = sd[3] if ratio != 1 else min(sd[3], sc[3])
             t = min(p["ts"] for p in grp)
             lst = events.setdefault((structure, (dear, cheap)), [])
             ev = lst[-1] if lst and (t - lst[-1].last_ts).total_seconds() <= CLUSTER_MIN * 60 else None
             if ev is None:
-                ev = Event(structure, (dear, cheap), t, t)
+                ev = Event(structure, (dear, cheap), t, t, ratio=ratio)
                 lst.append(ev)
             ev.last_ts = max(ev.last_ts, t)
             ev.size += lots
             ev.fills += 1
-            ev.vote += (sd[1] - sc[1]) + AGG_W * (sd[2] - sc[2])
-            ev.net_x += (sd[0] - sc[0]) * lots
+            # per-lot quote / aggressor read of each leg, scaled to package lots: the bigger leg can't outvote
+            ev.vote += lots * ((sd[1] / sd[3] - sc[1] / sc[3]) + AGG_W * (sd[2] / sd[3] - sc[2] / sc[3]))
+            ev.net_x += (sd[0] - float(ratio) * sc[0]) * lots
             made.append(ev)
         if len(made) == 2:                       # 4-leg fill = two verticals traded together (roll candidate)
             made[0].roll_with.add(id(made[1]))
@@ -149,11 +202,11 @@ def oi_score(ev: Event, doi: dict) -> float | None:
     if not ev.size:
         return None
     vals = []
-    for lg in ev.legs:
+    for lg, mult in zip(ev.legs, (1.0, float(ev.ratio))):
         d = doi.get(lg)
         if d is None:
             return None
-        vals.append(max(-1.0, min(1.0, d / ev.size)))
+        vals.append(max(-1.0, min(1.0, d / (ev.size * mult))))
     return round(sum(vals) / len(vals), 3)
 
 

@@ -6,6 +6,11 @@ CDN (via ``clients.cboe``). Full recompute each run (5 years), upserted per date
 so the first run is the backfill and re-runs are idempotent (rule 5). Maths in
 ``market/beta_reset.py``. Descriptor only (rule 4). DSM ~17:50 ET.
 
+2026-11-22: Cboe posts the day's row in the COR history CSVs only after our 17:50 run, so the
+newest row always had COR3M / COR10D / COR90D = NULL (11/20 blank on a big correlation day).
+``fill_latest`` now fills the newest SPX date from ``prices.fetch_cboe_index_close`` (Cboe quote,
+then FMP). The next night's full recompute overwrites it with the official CSV close.
+
 Manual run:
     python -m trading_intel.scheduler.jobs.beta_reset
 """
@@ -14,6 +19,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
+from collections.abc import Callable
 from typing import Any
 
 import structlog
@@ -49,6 +55,39 @@ def _cor(cboe: Any) -> dict[str, dict[date, float]]:
     return out
 
 
+def _fetch_one(name: str, day: date) -> float | None:
+    from trading_intel.clients.prices import fetch_cboe_index_close
+
+    return fetch_cboe_index_close(f"_{name}", fmp_sym=f"^{name}", as_of=day)
+
+
+def fill_latest(
+    cor: dict[str, dict[date, float]], day: date | None,
+    fetch: Callable[[str, date], float | None] = _fetch_one,
+) -> list[str]:
+    """Fill ``day`` (the newest SPX close) for any COR series the history CSV does not have yet.
+
+    Only the newest day: a live quote is today's value, so it must never fill an older gap.
+    Returns the names filled.
+    """
+    filled: list[str] = []
+    if day is None:
+        return filled
+    for name in COR_NAMES:
+        series = cor.setdefault(name, {})
+        if day in series:
+            continue
+        try:
+            v = fetch(name, day)
+        except Exception as exc:  # noqa: BLE001 - context only; never block the job
+            log.warning("beta_reset.cor_fill_failed", name=name, error=str(exc))
+            v = None
+        if v is not None:
+            series[day] = float(v)
+            filled.append(name)
+    return filled
+
+
 def upsert(session: Session, rows: list[br.BetaResetRow]) -> int:
     for r in rows:
         session.merge(
@@ -64,6 +103,7 @@ def run(session: Session, price_source: Any, cboe: Any) -> dict:
     splv = _closes(price_source, "SPLV")
     sphb = _closes(price_source, "SPHB")
     cor = _cor(cboe)
+    filled = fill_latest(cor, max(spx) if spx else None)
     rows = br.compute(spx, splv, sphb, cor)
     n = upsert(session, rows)
     last = rows[-1] if rows else None
@@ -73,6 +113,7 @@ def run(session: Session, price_source: Any, cboe: Any) -> dict:
         last=last.date.isoformat() if last else None,
         label=last.label if last else None,
         cor_rows={k: len(v) for k, v in cor.items()},
+        cor_filled_latest=filled,
     )
     return {"rows": n, "read": br.plain_read(last), "last": last.as_dict() if last else None}
 

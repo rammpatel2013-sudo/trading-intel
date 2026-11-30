@@ -16,7 +16,8 @@ stand-in) into at most one of four lists, by price trend (equity_stages) x optio
 Names with earnings in the next EARN_DAYS calendar days are left out (event IV is not "rich", and an event
 gap is not "cheap"). Liquidity: $ option premium >= MIN_PREM when known. Top TOP_N per list by score.
 
-Paper track: every list is stored (equity_convex_picks) and scored at 5 / 10 / 20 sessions against equity_bars
+Stored ONLY as Compass scanner flags (compass_daily.flags: cx_up / cx_down / cx_rich / cx_avoid, set by the
+Compass build) - compass_daily is the single per-name daily table. Paper track: every flagged day is scored at 5 / 10 / 20 sessions against equity_bars
 with the move IV30 implied for that horizon (sigma_h = IV30 * sqrt(h / 252)):
     cheap_up   hit = the high touched spot * (1 + sigma_h)            (normal base rate ~32%)
     cheap_down hit = the low touched spot * (1 - sigma_h)             (~32%)
@@ -82,40 +83,54 @@ def classify(r: dict) -> tuple[str, float] | None:
     return None
 
 
+FLAG = {"cheap_up": "cx_up", "cheap_down": "cx_down", "rich_sell": "cx_rich", "avoid": "cx_avoid"}
+BUCKET_OF_FLAG = {v: k for k, v in FLAG.items()}
+
+
+def bucket(r: dict, day: date, next_earn: date | None = None) -> tuple[str | None, str | None, float | None]:
+    """(bucket, skip reason, score) for one merged row: compass_daily fields + code / wstage / mrs (equity_stages).
+    Used by the Compass build to set the cx_* scanner flags (compass_daily.flags = the one stored copy)."""
+    if r.get("grp") not in (None, "stock"):
+        return None, "etf", None
+    if r.get("iv_src") not in REAL_IV:
+        return None, "no_real_iv", None
+    prem = _f(r.get("prem_usd"))
+    if prem is not None and prem < MIN_PREM:
+        return None, "illiquid", None
+    if next_earn is not None and day <= next_earn <= day + timedelta(days=EARN_DAYS):
+        return None, "earnings", None
+    c = classify(r)
+    return (None, None, None) if c is None else (c[0], None, c[1])
+
+
 def pick(rows: Sequence[dict], day: date, earnings: dict[str, date] | None = None,
          top_n: int = TOP_N) -> tuple[list[dict], dict]:
     """(picks, counts). ``rows`` = merged per-name rows for ``day``; ``earnings`` = next report date per symbol."""
     earnings = earnings or {}
-    horizon = day + timedelta(days=EARN_DAYS)
     out: dict[str, list[dict]] = {b: [] for b in BUCKETS}
     skipped = {"earnings": 0, "illiquid": 0, "no_real_iv": 0}
     for r in rows:
-        if r.get("grp") not in (None, "stock"):
-            continue
-        if r.get("iv_src") not in REAL_IV:
-            skipped["no_real_iv"] += 1
-            continue
-        prem = _f(r.get("prem_usd"))
-        if prem is not None and prem < MIN_PREM:
-            skipped["illiquid"] += 1
-            continue
         e = earnings.get(r["symbol"])
-        if e is not None and day <= e <= horizon:
-            skipped["earnings"] += 1
+        b, why, sc = bucket(r, day, e)
+        if why in skipped:
+            skipped[why] += 1
+        if b is None:
             continue
-        c = classify(r)
-        if c is None:
-            continue
-        b, sc = c
         iv = _f(r.get("iv30"))
         out[b].append({"symbol": r["symbol"], "bucket": b, "score": sc, "spot": _f(r.get("close")), "iv30": iv,
                        "iv_rank": _f(r.get("iv_rank")), "hv10": _f(r.get("hv10")), "carry": _f(r.get("carry")),
                        "ts_30_90": _f(r.get("ts_30_90")), "skew25": _f(r.get("skew25")),
                        "skew_rank": _f(r.get("skew_rank")), "code": r.get("code"), "wstage": r.get("wstage"),
                        "mrs": _f(r.get("mrs")), "ret20": _f(r.get("ret20")), "move20": move(iv, 20),
-                       "next_earn": e.isoformat() if e else None})
+                       "next_earn": e.isoformat() if e else None,
+                       # context from the same compass_daily row (shown, not part of the rules)
+                       "dark_z": _f(r.get("dark_z")), "tas_buy_pct": _f(r.get("tas_buy_pct")),
+                       "tas_prem_usd": _f(r.get("tas_prem_usd")), "prem_x20": _f(r.get("prem_x20")),
+                       "call_share": _f(r.get("call_share")), "vp_poc_3m": _f(r.get("vp_poc_3m")),
+                       "vp_val_3m": _f(r.get("vp_val_3m")), "vp_vah_3m": _f(r.get("vp_vah_3m")),
+                       "dv_rank": r.get("dv_rank")})
     picks: list[dict] = []
-    counts = {"skipped": skipped}
+    counts: dict = {"skipped": skipped}
     for b in BUCKETS:
         lst = sorted(out[b], key=lambda p: -p["score"])
         counts[b] = len(lst)

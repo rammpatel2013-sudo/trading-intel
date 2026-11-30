@@ -169,3 +169,36 @@ def stage_rows(dates: list[date], symbols: list[str], code: np.ndarray, xatr: np
                         "wstage": int(ws[t, i]) or None,
                         "mrs": None if not np.isfinite(rs[t, i]) else round(float(rs[t, i]), 2)})
     return out
+
+
+# ── McElligott gap G6 (2026-11-25, monday1 #24): how far S&P 500 stocks sit below their highs ────────────
+BELOW_HIGH_STEPS = (10, 20, 30, 40, 50)
+
+
+def below_high_ladder(dates: list, symbols: list[str], close: np.ndarray, sp500: set[str],
+                      hist_days: int = 260) -> dict:
+    """Share of today's S&P 500 members more than 10 / 20 / 30 / 40 / 50% under their highest close in the
+    stored history (from 2023 - "high" = high since then, labelled as such), plus a daily history of the
+    >20% share (Nomura 10/13/26: 59% of S&P 500 names > 20% under their high while the index sat flat =
+    "internal bear market"). Market-level read -> stagetab.json, no table."""
+    cols = [i for i, s in enumerate(symbols) if s in sp500]
+    if not cols or not len(dates):
+        return {}
+    c = close[:, cols].astype(float)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        hi = np.fmax.accumulate(np.where(np.isnan(c), -np.inf, c), axis=0)
+        dd = np.where(np.isfinite(hi) & (hi > 0), 1.0 - c / hi, np.nan)
+    last = dd[-1]
+    ok = ~np.isnan(last)
+    n = int(ok.sum())
+    if n == 0:
+        return {}
+    steps = [{"pct": k, "share": round(100.0 * float((last[ok] > k / 100.0).sum()) / n, 1)} for k in BELOW_HIGH_STEPS]
+    hist = []
+    for i in range(max(0, len(dates) - hist_days), len(dates)):
+        row = dd[i]
+        m = ~np.isnan(row)
+        if m.sum() >= 50:
+            hist.append([str(dates[i])[:10], round(100.0 * float((row[m] > 0.20).sum()) / int(m.sum()), 1)])
+    return {"asof": str(dates[-1])[:10], "n": n, "since": str(dates[0])[:10], "steps": steps,
+            "median_dd": round(100.0 * float(np.nanmedian(last)), 1), "hist20": hist}

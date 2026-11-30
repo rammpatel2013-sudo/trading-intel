@@ -15,11 +15,12 @@ function btn(id,lb,tid,ver,help){ const v=TG[id]; const on=!!v; const sel=TG_SEL
    toggles stay under "All single toggles" (scoring still records each). A group is ON when every flag in it is set. */
 /* 2026-11-21: Clock, 0DTE IV clean, Week IV, Data check and Close pin moved to the main cockpit (Mithil Q2/Q3/Q5/Q6). */
 const TG_GROUPS=[["Smile path","SG shadow IV path + E2 smooth beta (transition zones)",{sg:true,e2:true}],
-  ["Real charm","D4",{d4:true}],["Levels","F2 raw levels + FX labels",{f2:true,fx:true}]];
+  ["Real charm","D4",{d4:true}],["Books 30d","MAP30: Week = 1-7 days, All = 0DTE + to 31 days, OI + live volume, ±300 pts",{b30:true}],["Levels","F2 raw levels + FX labels",{f2:true,fx:true}]];
 function grpOn(g){ return Object.entries(g[2]).every(([k,v])=>TG[k]===v); }
 function grpBtn(g,i){ const on=grpOn(g); return `<button class="tgb${on?" on":""}" data-grp="${i}" title="${g[1].replace(/"/g,"&quot;")}">${g[0]} <b>${on?"ON":"off"}</b></button>`; }
 function setGrp(i){ const g=TG_GROUPS[i], on=grpOn(g); for(const [k,v] of Object.entries(g[2])) TG[k]=on?(k in TG_SEL?"":false):v; tgApply(); tgSave(); clearCaches(); post("note",Object.assign({type:"group",group:g[0],value:!on},ctx())); render(); draw(); }
 function stats(){ const p=[]; const on=tgOn();
+  if(TG.b30) p.push(tgB30Note());
   if(TG.b3) p.push(`B3 dropped ${TG_STATS.rej} quote side${TG_STATS.rej===1?"":"s"} now`);
   if(TG.b6) p.push(`B6 filled ${TG_STATS.fill} strike${TG_STATS.fill===1?"":"s"}`);
   if(TG.b5) p.push(`B5 Week IV live ${TG_STATS.wkLive} / fallback ${TG_STATS.wkFb}`);

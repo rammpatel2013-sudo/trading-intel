@@ -357,9 +357,10 @@ def combos(o: dict) -> str:
 def _stage_css() -> str:
     from risk_page_stage import STAGE_CSS  # same folder (scripts/)
     from risk_page_convex import CONVEX_CSS
+    from risk_page_levels import LEVELS_CSS
     from risk_page_width import WIDTH_CSS
 
-    return STAGE_CSS + WIDTH_CSS + CONVEX_CSS
+    return STAGE_CSS + WIDTH_CSS + CONVEX_CSS + LEVELS_CSS
 
 
 def page(o: dict) -> str:
@@ -380,7 +381,7 @@ def page(o: dict) -> str:
     return (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
             f'<title>Risk</title><!-- risk.html - written by scripts/risk_page.py ({esc(o.get("built"))}); display only (rule 4). -->'
             f'<style>{CSS}{_stage_css()}</style></head><body><header><h1>Risk</h1><span class="asof">closing data of {esc(asof)}</span>'
-            f'<span class="links"><a href="fuse.html">Correlation fuse detail</a><a href="zones.html">Speed view (z-scores)</a><a href="convexity.html">Convexity</a></span></header>'
+            f'<span class="links"><a href="fuse.html">Correlation fuse detail</a><a href="zones.html">Speed view (z-scores)</a><a href="convexity.html">Convexity</a><a href="levels.html">Levels &amp; breadth</a></span></header>'
             f'<p class="intro">{intro}</p>{flags(o)}<div class="top">{verdict(o)}{fuse_box(o)}</div>'
             f'{"".join(secs)}{combos(o)}'
             f'<p class="foot">How it was built: the drop chance is a model of three readings (fear level, fear now vs 3 months, '

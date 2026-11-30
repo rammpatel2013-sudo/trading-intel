@@ -6,8 +6,11 @@ a half day), then every 2 minutes until 6 min after the close:
 
 1. shares outstanding per fund: today's ``letf_shares_snapshots`` row, else one CVForge FMP call per fund
    (``shares-float``) written to that table first (first pass of the day only).
-2. 1-minute bars for every S&P 500 / Nasdaq-100 leveraged + inverse fund and the two indexes
-   (``^GSPC`` -> SPX, ``^NDX`` -> NDX) from FMP via CVForge -> ``bars_1m`` (source ``fmp``).
+2. 1-minute bars for every registered leveraged + inverse fund and each group's underlying (indexes as SPX /
+   NDX / RUT / DJI, the rest as their own ticker - etf_flows/close_flow.UNDERLYINGS) from FMP via CVForge ->
+   ``bars_1m`` (source ``fmp``). 2026-11-25 (monday1 #21): all of Nomura's groups (semis, tech, Mag7 + other
+   single stocks, Russell, Dow, financials, bitcoin, gold, silver, VIX ETPs) + a ``VOLCTL`` row (vol-control
+   same-day re-size, model) + the net end-of-day imbalance (computed, not stored).
 3. reads them back FROM THE DB and computes the forced rebalance (``etf_flows/close_flow.py``) ->
    ``letf_close_flow`` (one row per index per pass).
 4. the page ``scripts/cvxmap/data/close_flow.html`` -> http://192.168.1.211:8899/close_flow.html
@@ -122,8 +125,9 @@ def one_pass(session: Session, cvf, now: datetime, settings=None) -> dict:  # no
 
     shares = ensure_shares(session, cvf, fund_syms, day, settings)
 
+    unds = sorted({m.underlying for ms in groups.values() for m in ms} & set(cf.UNDERLYINGS))
     pulls = [(m.symbol, m.symbol) for m in (x for ms in groups.values() for x in ms)]
-    pulls += [(cf.GROUPS[g]["fmp"], g) for g in cf.GROUPS]
+    pulls += [(cf.UNDERLYINGS[u][1], cf.UNDERLYINGS[u][0]) for u in unds]
     if cvf is not None:
         for fmp_sym, sym in pulls:
             frm = day if has_day(session, sym, prev) else prev
@@ -135,6 +139,15 @@ def one_pass(session: Session, cvf, now: datetime, settings=None) -> dict:  # no
 
     # everything below reads the DB only
     prev_close_t = cf.session_close(prev)
+
+    def und_px(u: str) -> tuple[float | None, float | None, datetime | None]:
+        sym = cf.UNDERLYINGS.get(u, (u, u))[0]
+        ip = official_close(session, sym, prev) or (bar_at(session, sym, prev, prev_close_t) or (None,))[0]
+        il = bar_at(session, sym, day, upto)
+        return ip, (il[0] if il else None), (il[1] if il else None)
+
+    und = {u: und_px(u) for u in unds}
+    und_ret = {u: (v[1] / v[0] - 1.0) if v[0] and v[1] else None for u, v in und.items()}
     out_groups = []
     for g, metas in groups.items():
         funds = []
@@ -142,12 +155,26 @@ def one_pass(session: Session, cvf, now: datetime, settings=None) -> dict:  # no
             p = bar_at(session, m.symbol, prev, prev_close_t)
             last = bar_at(session, m.symbol, day, upto)
             funds.append(cf.FundIn(m.symbol, m.leverage, shares.get(m.symbol),
-                                   p[0] if p else None, last[0] if last else None, last[1] if last else None))
-        ip = official_close(session, g, prev) or (bar_at(session, g, prev, prev_close_t) or (None,))[0]
-        il = bar_at(session, g, day, upto)
-        res = cf.group_flow(g, funds, ip, il[0] if il else None, now)
-        res["index_ts"] = il[1].isoformat() if il else None
+                                   p[0] if p else None, last[0] if last else None, last[1] if last else None,
+                                   und_ret.get(m.underlying)))
+        gu = cf.GROUPS[g]["unds"]
+        ip, il, its = und.get(gu[0], (None, None, None)) if len(gu) == 1 else (None, None, None)
+        res = cf.group_flow(g, funds, ip, il, now)
+        res["index_ts"] = its.isoformat() if its else None
         out_groups.append(res)
+
+    # G3: the vol-control cohort's same-day re-size on SPX (target vol 10%, cap 1.5x, configured AUM)
+    vc = None
+    spx_now = und.get("SPX", (None, None, None))[1]
+    if spx_now is not None:
+        hist = [float(c) for (c,) in session.execute(
+            select(QuoteDaily.close).where(QuoteDaily.symbol == "SPX", QuoteDaily.date <= prev)
+            .order_by(QuoteDaily.date.desc()).limit(300)).all() if c][::-1]
+        from trading_intel.flows.registry import cohort_for
+
+        coh = cohort_for("vol_control")
+        aum = float(getattr(settings, "VOL_CONTROL_AUM", None) or coh.aum_usd)
+        vc = cf.vol_control_today(hist, spx_now, target_vol=coh.target_vol, w_max=coh.w_max, aum_usd=aum)
 
     rows = [
         {
@@ -160,8 +187,21 @@ def one_pass(session: Session, cvf, now: datetime, settings=None) -> dict:  # no
         }
         for r in out_groups
     ]
+    if vc is not None:
+        usd = vc["rebalance_usd"]
+        rows.append({
+            "grp": "VOLCTL", "ts": now.replace(microsecond=0), "date": day,
+            "index_prev": vc["index_prev"], "index_last": vc["index_last"], "index_ret": vc["index_ret"],
+            "rebalance_usd": usd, "futures": usd / (50.0 * vc["index_last"]), "per_1pct_usd": None,
+            "aum_usd": vc["aum_usd"], "direction": "FLAT" if abs(usd) < cf.FLAT_USD else ("BUY" if usd > 0 else "SELL"),
+            "strength": cf.strength(usd), "n_funds": None, "n_index_fallback": None, "n_missing": None,
+            "funds": [{k: vc[k] for k in ("rv_prev", "rv_now", "w_prev", "w_now", "target_vol")}],
+            "source": "model", "ingested_at": eastern_now(),
+        })
     upsert(session, LetfCloseFlow, rows, ["grp", "ts"])
-    return {"day": day, "ts": now, "close": close_t, "groups": out_groups, "errors": errors}
+    net = cf.net_imbalance(out_groups, vc["rebalance_usd"] if vc else None)
+    return {"day": day, "ts": now, "close": close_t, "groups": out_groups, "errors": errors,
+            "vol_control": vc, "net": net}
 
 
 def history(session: Session, day: date) -> dict[str, list[tuple[datetime, float]]]:
@@ -196,7 +236,12 @@ def maybe_telegram(res: dict, settings, folder: Path = COCKPIT_DATA) -> bool:  #
         return False
     from trading_intel.clients.telegram import TelegramClient
 
-    text = cf.telegram_line(res["groups"], res["ts"]) + "\nhttp://192.168.1.211:8899/close_flow.html"
+    net = res.get("net") or {}
+    tail = ""
+    if net:
+        tail = (f"\nAll LETF groups {cf.fmt_usd(net['letf_usd'])} + vol control "
+                f"{cf.fmt_usd(net.get('vol_control_usd'))} = net {net['direction']} {cf.fmt_usd(abs(net['net_usd']))}")
+    text = cf.telegram_line(res["groups"], res["ts"]) + tail + "\nhttp://192.168.1.211:8899/close_flow.html"
     ok = TelegramClient(settings).send_message(text)
     if ok:
         mark.write_text(res["ts"].isoformat(), encoding="utf-8")

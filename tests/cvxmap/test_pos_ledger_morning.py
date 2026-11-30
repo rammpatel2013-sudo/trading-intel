@@ -40,3 +40,26 @@ def test_morning_refresh_keeps_health_and_gives_up(tmp_path, monkeypatch):
     _raw(tmp_path, [{"pull": "idx", "symbols": ["SPX"], "ts": "2026-11-23T09:12:03"}])
     assert pl.morning_refresh(None, DAY, wait_s=0, poll_s=1) == 7
     assert calls == [("rec", DAY), ("exp", DAY, {"n": 5})]
+
+
+def test_morning_oi_from_db_whole_chain():
+    """2026-11-23 fix: today's OI comes from the 08:35 DB book (whole chain), PM rows only, summed per contract."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from trading_intel.memory.models import OiChainEod
+
+    e = create_engine("sqlite://")
+    OiChainEod.__table__.create(e)
+    ts = datetime.datetime(2026, 11, 23)
+    exp = datetime.date(2026, 11, 27)
+    with Session(e) as s:
+        for k, cp, oi, src in [(6900.0, "C", 100, "convex_am"), (7400.0, "P", 50, "convex_am"),   # 7400 = outside +-3.5%
+                               (6900.0, "C", 999, "convex_am_set"), (6900.0, "C", 7, "convex_eod")]:
+            s.add(OiChainEod(symbol="SPX", ts=ts, expiry=exp, strike=k, cp=cp, oi=oi, source=src))
+        s.add(OiChainEod(symbol="SPX", ts=datetime.datetime(2026, 11, 20), expiry=exp, strike=6900.0, cp="C",
+                         oi=1, source="convex_am"))
+        s.commit()
+    got = pl.morning_oi_from_db(e, DAY)
+    assert got == {("2026-11-27", 6900.0, "C"): 100, ("2026-11-27", 7400.0, "P"): 50}
+    assert pl.morning_oi_from_db(None, DAY) == {}        # no DB -> empty (falls back to the raw pull)

@@ -16,7 +16,8 @@ Run manually (FRED key in .env; CBOE reached over HTTP):
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import structlog
@@ -34,6 +35,7 @@ log = structlog.get_logger(__name__)
 
 #: Underlying whose realized vol anchors the variance risk premium (VRP = VIX - RV).
 VRP_SYMBOL = "SPX"
+_ET = ZoneInfo("America/New_York")
 
 
 def _latest_realized_vol(session: Session, *, symbol: str = VRP_SYMBOL) -> float | None:
@@ -171,6 +173,7 @@ def run(
     *,
     as_of: date | None = None,
     move_close: Callable[[date], float | None] | None = None,
+    index_close: Callable[[str, date], float | None] | None = None,
     live: bool = True,
 ) -> None:
     """Fetch today's macro vol snapshot and upsert it into ``vix_data``.
@@ -204,6 +207,26 @@ def run(
         log.warning("vix_snapshot.quote_gaps_filled_from_history", date=as_of.isoformat(),
                     live=live, missing=missing,
                     still_missing=[k for k in missing if (vvix if k == "VVIX" else term.get(k)) is None])
+    # 2026-11-23: third source = FMP through CVForge (the path MOVE and the cockpit VIX tab already use).
+    # Cboe's live quotes answer 403 from the NAS since 11/20 and its history file only gets the day's row
+    # the next morning, so the 16:xx run filed VIX / VVIX / term = empty on 11/20 and 11/23.
+    if index_close is not None:
+        gaps = [k for k in _HISTORY_NAMES if (vvix if k == "VVIX" else term.get(k)) is None]
+        for k in gaps:
+            try:
+                v = index_close(k, as_of)
+            except Exception as exc:  # noqa: BLE001 - one missing index never kills the snapshot
+                log.warning("vix_snapshot.fmp_failed", name=k, error=str(exc)[:120])
+                v = None
+            if v is None:
+                continue
+            if k == "VVIX":
+                vvix = float(v)
+            else:
+                term[k] = float(v)
+        if gaps:
+            log.warning("vix_snapshot.gaps_filled_from_fmp", date=as_of.isoformat(), missing=gaps,
+                        still_missing=[k for k in gaps if (vvix if k == "VVIX" else term.get(k)) is None])
     vix = term.get("VIX")
     if vix is None:
         vix = _fred_same_day_vix(fred, as_of)
@@ -260,6 +283,53 @@ def run(
     )
 
 
+def build_feeds(settings: object) -> tuple[FredClient, CboeClient, Callable | None, Callable | None]:
+    """The four sources ``run`` takes (FRED, Cboe, MOVE close, FMP index close) - shared by ``main`` and the
+    pre-brief refill (``brief_prefill``, 2026-11-24)."""
+    fred = FredClient(settings)
+    cboe = CboeClient()
+    move_close = None
+    index_close = None
+    try:
+        from trading_intel.clients.cvforge import CVForgeClient
+
+        cvf = CVForgeClient(settings)
+
+        today = eastern_now().date()
+
+        def index_close(name: str, d: date) -> float | None:
+            """FMP close for a Cboe index (^VIX, ^VVIX, ^VIX9D, ^VIX3M, ^VIX6M): the live quote when
+            ``d`` is today (run after 16:15 ET = the close), else the end-of-day history row."""
+            sym = "^" + name
+            if d == today:
+                data = cvf.fmp("quote", {"symbol": sym})
+                r = data[0] if isinstance(data, list) and data else {}
+                ts = r.get("timestamp")
+                if ts is not None and datetime.fromtimestamp(float(ts), _ET).date() != d:
+                    return None  # a stale quote from an earlier session is never filed under today
+                v = r.get("price")
+                return float(v) if v not in (None, 0) else None
+            data = cvf.fmp("historical-price-eod/light",
+                           {"symbol": sym, "from": d.isoformat(), "to": d.isoformat()})
+            for r in data if isinstance(data, list) else []:
+                if str(r.get("date", ""))[:10] == d.isoformat():
+                    v = r.get("price", r.get("close"))
+                    return float(v) if v not in (None, 0) else None
+            return None
+
+        def move_close(d: date) -> float | None:
+            data = cvf.fmp("historical-price-eod/light",
+                           {"symbol": "^MOVE", "from": d.isoformat(), "to": d.isoformat()})
+            for r in data if isinstance(data, list) else []:
+                if str(r.get("date", ""))[:10] == d.isoformat():
+                    v = r.get("price", r.get("close"))
+                    return float(v) if v is not None else None
+            return None
+    except Exception as exc:  # no CVForge key on this box: MOVE stays empty, as before
+        log.warning("vix_snapshot.move_client_unavailable", error=str(exc)[:120])
+    return fred, cboe, move_close, index_close
+
+
 def main() -> None:
     from trading_intel.config import get_settings
     from trading_intel.memory.db import make_session_factory
@@ -273,25 +343,8 @@ def main() -> None:
         ]
     )
     settings = get_settings()
-    fred = FredClient(settings)
-    cboe = CboeClient()
+    fred, cboe, move_close, index_close = build_feeds(settings)
     session_factory = make_session_factory(settings)
-    move_close = None
-    try:
-        from trading_intel.clients.cvforge import CVForgeClient
-
-        cvf = CVForgeClient(settings)
-
-        def move_close(d: date) -> float | None:
-            data = cvf.fmp("historical-price-eod/light",
-                           {"symbol": "^MOVE", "from": d.isoformat(), "to": d.isoformat()})
-            for r in data if isinstance(data, list) else []:
-                if str(r.get("date", ""))[:10] == d.isoformat():
-                    v = r.get("price", r.get("close"))
-                    return float(v) if v is not None else None
-            return None
-    except Exception as exc:  # no CVForge key on this box: MOVE stays empty, as before
-        log.warning("vix_snapshot.move_client_unavailable", error=str(exc)[:120])
     import argparse
 
     ap = argparse.ArgumentParser(description="VIX / VVIX / term / credit snapshot")
@@ -299,7 +352,8 @@ def main() -> None:
     args = ap.parse_args()
     as_of = date.fromisoformat(args.as_of) if args.as_of else None
     with session_factory() as session:
-        run(session, fred, cboe, as_of=as_of, move_close=move_close, live=as_of is None)
+        run(session, fred, cboe, as_of=as_of, move_close=move_close, index_close=index_close,
+            live=as_of is None)
 
 
 if __name__ == "__main__":

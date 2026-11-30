@@ -5,7 +5,8 @@ Steps (default both):
   collect  vendors -> DB: daily bars for the 48 into equity_bars (FMP via CVForge, the equity pipeline),
            today's 1-minute bars into bars_1m (FMP historical-chart/1min via CVForge; skipped when already
            there), the 48 into symbol_map with tag alt_etf_selects + trades_24h.
-  build    DB only: equity_bars + bars_1m + flow_und_daily (Convex und, 16:25 flow_bank) -> etf_board_daily,
+  build    DB only: equity_bars + bars_1m + flow_und_daily (Convex und, 16:25 flow_bank) -> the board's own
+           numbers on each ETF's compass_daily row (models_etf.BOARD_COLS; was etf_board_daily until 0077),
            then scripts/cvxmap/data/etf_board.json + etf_board.html -> http://192.168.1.211:8899/etf_board.html
 Run: python -m trading_intel.scheduler.jobs.etf_board [--day YYYY-MM-DD] [--steps collect,build] [--force]
 DSM "TI etf board" Mon-Fri 16:45: run_job.sh etf_board   (after flow_bank 16:25). Descriptors only (rule 4).
@@ -30,8 +31,11 @@ from trading_intel.clients.symbols import map_row
 from trading_intel.config import Settings, get_settings
 from trading_intel.equity.store import upsert
 from trading_intel.etf_board import CORR_REF, ETF_LIST, TAG, TRADES_24H, calc
+from trading_intel.etf_board import under
+from trading_intel.etf_board.under import ROT_KEYS  # noqa: F401  (MCP tool reads job.ROT_KEYS)
 from trading_intel.memory.models_equity import EquityBar
-from trading_intel.memory.models_etf import FLOAT_COLS, EtfBoardDaily
+from trading_intel.memory.models_compass import CompassDaily
+from trading_intel.memory.models_etf import BOARD_COLS, FLOAT_COLS
 from trading_intel.memory.models_flow import Bars1m, FlowUndDaily
 from trading_intel.memory.models_ref import SymbolMap
 from trading_intel.timeutils import eastern_now, is_trading_session
@@ -89,6 +93,7 @@ def collect(session: Session, settings: Settings, day: date) -> dict:
         got += bank.save_bars_1m(session, r1) if r1 else 0
     out["minute_rows"] = got
     out["minute_failed"] = bad
+    out.update(under.collect_holdings(session, default_source(settings), day))
     return out
 
 
@@ -106,7 +111,7 @@ def _daily(session: Session, syms: list[str], day: date) -> dict[str, list[tuple
         )
         .where(
             EquityBar.symbol.in_(syms),
-            EquityBar.date >= day - timedelta(days=130),
+            EquityBar.date >= day - timedelta(days=150),  # >= 70 sessions for the rotation tail
             EquityBar.date <= day,
         )
         .order_by(EquityBar.date)
@@ -182,14 +187,14 @@ def _und(session: Session, syms: list[str], day: date) -> tuple[dict, dict]:
 def _net_hist(session: Session, syms: list[str], day: date) -> dict[str, list[float]]:
     q = (
         select(
-            EtfBoardDaily.symbol, EtfBoardDaily.date, EtfBoardDaily.buy_usd, EtfBoardDaily.sell_usd
+            CompassDaily.symbol, CompassDaily.date, CompassDaily.buy_usd, CompassDaily.sell_usd
         )
         .where(
-            EtfBoardDaily.symbol.in_(syms),
-            EtfBoardDaily.date < day,
-            EtfBoardDaily.date >= day - timedelta(days=20),
+            CompassDaily.symbol.in_(syms),
+            CompassDaily.date < day,
+            CompassDaily.date >= day - timedelta(days=20),
         )
-        .order_by(EtfBoardDaily.date)
+        .order_by(CompassDaily.date)
     )
     out: dict[str, list[float]] = defaultdict(list)
     for s, _d, b, se in session.execute(q).all():
@@ -280,7 +285,9 @@ def board_row(
     return row
 
 
-def build(session: Session, day: date, write_page: bool = True) -> list[dict]:
+def build(session: Session, day: date, write_page: bool = True, store: bool = True) -> list[dict]:
+    """Full board rows for ``day`` from owner tables. ``store`` writes ONLY the board's own numbers onto each ETF's
+    compass_daily row (BOARD_COLS; one row per symbol per session); everything else stays in its owner table."""
     syms = list(dict.fromkeys([*ETF_LIST, CORR_REF]))
     daily = _daily(session, syms, day)
     mins = _minutes(session, syms, day)
@@ -289,37 +296,20 @@ def build(session: Session, day: date, write_page: bool = True) -> list[dict]:
     ref = {b[0]: b[4] for b in daily.get(CORR_REF, [])}
     if mins.get(CORR_REF) and (not daily.get(CORR_REF) or daily[CORR_REF][-1][0] < day):
         ref[day] = mins[CORR_REF][-1][3]
-    now = eastern_now().replace(microsecond=0)
-    rows = []
-    for s in ETF_LIST:
-        r = board_row(
-            s,
-            day,
-            daily.get(s, []),
-            mins.get(s, []),
-            ref,
-            und.get(s),
-            ivh.get(s, []),
-            net.get(s, []),
-        )
-        r["computed_at"] = now
-        rows.append(
-            {
-                k: r.get(k)
-                for k in (
-                    "date",
-                    "symbol",
-                    "mo3",
-                    "n_minutes",
-                    "trades_24h",
-                    "computed_at",
-                    *FLOAT_COLS,
-                )
-            }
-        )
-    upsert(session, EtfBoardDaily, rows, ["date", "symbol"])
+    keys = ("date", "symbol", "mo3", "n_minutes", "trades_24h", *FLOAT_COLS, *under.ROT_KEYS)
+    sk = under.skew(session, list(ETF_LIST), day)
+    rows = [board_row(s, day, daily.get(s, []), mins.get(s, []), ref, und.get(s), ivh.get(s, []), net.get(s, []))
+            for s in ETF_LIST]
+    under.add_components(rows, session, day)
+    rows = [under.add_rotation(r, daily.get(r["symbol"], []), daily.get(under.RS_REF, []), sk.get(r["symbol"], []), day)
+            for r in rows]
+    rows = [{k: r.get(k) for k in keys} for r in rows]
+    if store:
+        upsert(session, CompassDaily,
+               [{"symbol": r["symbol"], "date": day, **{col: r.get(k) for k, col in BOARD_COLS.items()}} for r in rows],
+               ["symbol", "date"])
     if write_page:
-        write_outputs(rows, day, COCKPIT_DATA)
+        write_outputs(rows, day, COCKPIT_DATA, under.paper_track(session, day))
     return rows
 
 
@@ -335,13 +325,14 @@ def _jsonable(r: dict) -> dict:
     return out
 
 
-def write_outputs(rows: list[dict], day: date, folder: Path) -> Path:
+def write_outputs(rows: list[dict], day: date, folder: Path, track: dict | None = None) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     j = {
         "v": 1,
         "date": day.isoformat(),
         "tag": TAG,
         "rows": [_jsonable(r) for r in rows],
+        "track": track or {},
         "note": "Our definitions where ToS's are unknown (Strength, Building, Buying|Selling, Stretch, Mo1-3) - "
         "see trading_intel/etf_board/calc.py. Options columns from Convex und after the close.",
     }

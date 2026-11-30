@@ -366,7 +366,7 @@ body.phone .vxlines>.k{padding-top:6px}
 .vxicspread{font-size:13px;font-weight:600;margin-top:2px}
 .vxicdiv{width:1px;background:#333;height:48px}
 /* ── Exposure Board tab ──────────────────────────────── */
-.exwrap{max-width:900px;margin:0 auto;padding:12px 16px}
+.exwrap{max-width:none;width:100%;box-sizing:border-box;margin:0;padding:12px 16px}
 .exhead{margin-bottom:8px}
 .exsec{margin-bottom:16px;background:var(--card,#181A1E);border-radius:8px;padding:12px 16px}
 .exsec .exh{display:flex;align-items:baseline;gap:8px;margin-bottom:8px}
@@ -394,19 +394,19 @@ body.phone .vxlines>.k{padding-top:6px}
 .extoggle{text-align:center;margin:6px 0 2px}
 .extoggle button{background:var(--bg2,#222);border:1px solid var(--rule,#444);color:var(--fg,#ccc);padding:3px 14px;font-size:11px;cursor:pointer;border-radius:3px;margin:0 2px}
 .extoggle button.active{background:var(--r4,#5FE0C0);color:#111;font-weight:700;border-color:var(--r4,#5FE0C0)}
-.bfcol-title{text-align:center;font-size:13px;font-weight:600;color:var(--fg,#ccc);margin-bottom:4px}
+.bfcol-title{text-align:center;font-size:15px;font-weight:600;color:var(--fg,#ccc);margin-bottom:4px}
 /* butterfly row: bar-left | strike label | bar-right */
-.bfrow{display:grid;grid-template-columns:1fr 44px 1fr;align-items:center;height:16px;margin:1px 0;position:relative}
+.bfrow{display:grid;grid-template-columns:1fr 58px 1fr;align-items:center;height:20px;margin:1px 0;position:relative}
 .bfrow.bfspot{background:rgba(255,210,63,0.08)}
-.bfrow .bf-left{display:flex;justify-content:flex-end;align-items:center;height:14px;gap:2px}
-.bfrow .bf-right{display:flex;justify-content:flex-start;align-items:center;height:14px;gap:2px}
-.bfrow .bf-strike{text-align:center;font-size:9px;font-variant-numeric:tabular-nums;color:var(--fg,#aaa)}
+.bfrow .bf-left{display:flex;justify-content:flex-end;align-items:center;height:18px;gap:2px}
+.bfrow .bf-right{display:flex;justify-content:flex-start;align-items:center;height:18px;gap:2px}
+.bfrow .bf-strike{text-align:center;font-size:12px;font-variant-numeric:tabular-nums;color:var(--fg,#aaa)}
 .bfrow.bfspot .bf-strike{color:#FFD23F;font-weight:700}
-.bfbar{height:12px;border-radius:2px;min-width:0}
-.bfval{font-size:8px;color:#888;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bfbar{height:15px;border-radius:2px;min-width:0}
+.bfval{font-size:11px;color:#bbb;font-variant-numeric:tabular-nums;white-space:nowrap}
 /* horizontal marker lines */
 .bfmarker{position:absolute;left:0;right:0;height:0;border-top:1px dashed;z-index:2;pointer-events:none}
-.bfmarker-label{position:absolute;right:4px;top:-12px;font-size:8px;font-weight:600}
+.bfmarker-label{position:absolute;right:4px;top:-13px;font-size:11px;font-weight:600}
 #tabMap .body{position:relative;min-height:0}#tabMap canvas{width:100%;height:100%;display:block}
 #mapBreakPane{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
 .mapread{padding:6px 10px 8px;font-size:13px;line-height:1.5;border-top:1px solid var(--rule);flex:1 1 auto;min-height:0;overflow:auto}
@@ -601,6 +601,19 @@ select.strike{background:var(--pane);border:1px solid var(--rule);border-radius:
 .skewgrid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);grid-template-rows:minmax(0,1.6fr) minmax(0,1fr);min-height:0}
 #smilePane{grid-column:1;grid-row:1}#termPane{grid-column:1;grid-row:2}#skewPane{grid-column:2;grid-row:1/3;border-right:0}
 .skread{padding:2px 12px 6px}
+/* 2026-11-25 Skew tab Tilt + flex (OFF by default) */
+#tabSkew.tfon{display:block;overflow:auto} #tabSkew.tfon .skewgrid{height:720px}
+#skTf{position:relative;padding:8px 12px 12px;border-bottom:1px solid var(--rule)}
+.tfrow{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:10px 22px;padding:10px 14px;background:var(--pane);border:1px solid var(--rule);border-radius:10px}
+.tfb{font-size:24px;font-weight:800;line-height:1.2} .tfw{font-size:17px;color:#E6EDF5;margin-top:4px;line-height:1.4}
+.tfchips{display:flex;flex-wrap:wrap;gap:8px;align-content:flex-start} .tfchip{font-size:16px;font-weight:600;padding:7px 11px;border-radius:8px;border:1px solid var(--rule);color:#9fb0c6}
+.tfchip.on{color:#06120a;background:#3DF07A;border-color:#3DF07A}
+.tftiles{display:flex;gap:10px;margin:10px 0 4px} .tftile{flex:1;background:var(--pane);border:1px solid var(--rule);border-radius:10px;padding:8px 12px;font-size:15px;color:#C9D5E3}
+.tftile b{display:block;font-size:28px;color:#fff;font-variant-numeric:tabular-nums} .tfnote{font-size:15px;color:#C9D5E3;margin:4px 2px 8px}
+.tfgrid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1fr);gap:10px} .tfgrid h3{font-size:18px;margin:6px 0 4px;color:#fff}
+.tfleg{font-size:15px;color:#E6EDF5} .tfleg i{display:inline-block;width:18px;height:4px;border-radius:2px;vertical-align:middle;margin:0 5px 0 10px}
+#tfTiltC{width:100%;height:400px;display:block} #tfFlexC{width:100%;height:300px;display:block} #tfQuadC{width:100%;height:300px;display:block}
+#tfCard{position:absolute;z-index:5;pointer-events:none;background:#0a0f16ee;border:1px solid #3a4c66;border-radius:9px;padding:9px 12px;font-size:15px;line-height:1.45;color:#fff;min-width:230px}
 .skread .quad{font-size:15px}
 #pageTabs button{font-weight:600}
 /* Doc plan + trading-intel */
@@ -982,6 +995,18 @@ body.phone .orpane canvas{height:460px}
 #tabVix #vxGauge .vxnote,#tabVix #vxStack .vxnote,#tabVix #vxMap .vxnote{font-size:16px;color:#E8EFF8}
 /* ---- VIX tab > Options > Vol board (2026-11-14, OFF by default): vf-v2 fade signal + vol across markets (cards) */
 #vxBoard{padding:12px 14px 16px}
+/* 2026-11-22 (monday1 #6) VIX tab > Options > "VIX beta live" (OFF by default) */
+#vxBeta{padding:12px 14px 16px}
+#vxBeta .vbtitle{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 14px;margin-bottom:10px}
+#vxBeta .vbtitle h2{margin:0;font-size:21px;color:#fff}
+#vxBeta .vbtitle span{font-size:15px;color:#DCE6F2}
+.vbtcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-bottom:12px}
+.vbtc{border:2px solid #2E4470;border-radius:12px;padding:10px 14px;background:#0E1B33}
+.vbtc small{display:block;font-size:15px;color:#DCE6F2}
+.vbtc b{display:block;font-size:34px;line-height:1.15;font-weight:800}
+.vbtc span{display:block;font-size:15px;color:#E8EFF8}
+.vbtbig{font-size:18px;line-height:1.45;color:#fff;margin:4px 0 10px}
+.vbtchart{width:100%;height:auto;display:block;background:#0A1426;border-radius:10px;margin-top:8px}
 #vxBoard .vbtitle{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 14px;margin-bottom:10px}
 #vxBoard .vbtitle h2{margin:0;font-size:21px;color:#fff}
 #vxBoard .vbtitle span{font-size:15px;color:#DCE6F2}
@@ -1167,7 +1192,7 @@ body.phone #navPhone{display:inline-flex;align-items:center;justify-content:cent
         <button data-tab="premium" aria-pressed="false" title="Where today&rsquo;s option premium actually went: top call and put strikes by dollars, bought vs sold, and the biggest minutes (key $)">Premium</button>
         <button data-tab="bets" aria-pressed="false" title="Today&rsquo;s biggest bullish and bearish option bets on single stocks: mega caps next to small + micro caps, top 5 each, from the market-wide tape. Updated every 5 minutes. Off until you press ON.">Bets</button>
         <button data-tab="constel" aria-pressed="false" title="Flow Constellation: where option premium went by expiry and strike (SPX, SPY, QQQ, VIX), bullish vs bearish, with a 5-minute replay and cumulative gamma / vanna / flow lines">Constellation</button>
-        <button data-tab="ledger" aria-pressed="false" title="Signed-position ledger: running buy/sell accumulation per contract over its life (0–11 DTE). Second view beside the MAP — MAP never changes.">Ledger</button>
+        <button data-tab="ledger" aria-pressed="false" title="Signed-position ledger: running buy/sell accumulation per contract over its life (0–30 DTE since 2026-11-30). Second view beside the MAP — MAP never changes.">Ledger</button>
       </div>
       <div class="nvgrp" data-g="pos"><div class="nvh">Positioning</div>
         <button data-tab="strikes" aria-pressed="false">Strikes</button>
@@ -1353,7 +1378,20 @@ body.phone #navPhone{display:inline-flex;align-items:center;justify-content:cent
       <div class="seg" role="group" aria-label="Smile x-axis" id="smileX">
         <span class="lbl">Smile by</span><button data-v="k" aria-pressed="true">Strike</button><button data-v="m" aria-pressed="false">Moneyness</button>
       </div>
+      <button class="btn" id="skTfBtn" aria-pressed="false" title="Tilt + flex (off by default): how rich calls and puts are vs normal for this minute of the day, put vs call buying, dealer re-price spikes from the trade tape, a 2x2 map and a plain read with its past record. Display only.">Tilt + flex</button>
       <span class="sp"></span><span class="hint">0DTE chain · IV of the out-of-the-money side at each strike · 25Δ from Black-Scholes with minutes to the close</span>
+    </div>
+    <div id="skTf" hidden>
+      <div id="tfRead"></div>
+      <div class="tfgrid">
+        <div><h3>How rich are calls and puts vs normal for this minute <span class="tfleg"><i style="background:#3DF07A"></i>calls<i style="background:#C58CFF"></i>puts<i style="background:#fff;height:2px"></i>price</span></h3>
+          <div class="seg" role="group" aria-label="Tilt view" id="tfMode"><button data-v="z" aria-pressed="true">vs normal</button><button data-v="raw" aria-pressed="false">raw tilt</button></div>
+          <canvas id="tfTiltC"></canvas></div>
+        <div><h3>Where we are now</h3><canvas id="tfQuadC"></canvas></div>
+      </div>
+      <h3 style="font-size:18px;margin:8px 0 4px;color:#fff">Who is buying, and when dealers re-price <span class="tfleg"><i style="background:#3DF07A"></i>call buying<i style="background:#FF4FD8"></i>put buying<i style="background:#FFB020"></i>re-price spike · map levels: <b style="color:#3DF07A">■</b> biggest long gamma <b style="color:#FFD23F">■</b> biggest short gamma <b>■</b> flip</span></h3>
+      <canvas id="tfFlexC"></canvas>
+      <div id="tfCard" hidden></div>
     </div>
     <div class="skewgrid">
       <section class="pane" id="smilePane"><div class="phead"><h2>Smile now vs then</h2><span class="sp"></span><span class="legend" id="smileLeg"></span></div>
@@ -1407,6 +1445,7 @@ body.phone #navPhone{display:inline-flex;align-items:center;justify-content:cent
       <section class="vxhead" id="vxHead"></section>
       <section class="vxsec optsec" id="vxOpts"></section>
       <section class="vxsec" id="vxBoard" hidden></section>
+      <section class="vxsec" id="vxBeta" hidden></section>
       <section class="vxsec vxreadbox" id="vxRead"></section>
       <section class="vxsec" id="vxGauge" hidden></section>
       <section class="vxsec" id="vxStack" hidden></section><section class="vxsec vxsplit" id="vxSplit" hidden></section>
@@ -2201,7 +2240,7 @@ st.weekSrc=load("weekSrc","convex");
 st.rangeOn=load("rangeOn","0")==="1"; st.rangeDet=load("rangeDet","0")==="1";   // 2026-11-13 Range card, OFF by default
 // 2026-11-09: Density options DN1-DN6 and VIX options VX1 / VX2 / VIX map - all OFF by default (moved from the test cockpit)
 st.dno=(()=>{ try{ const j=JSON.parse(load("dnOpt","{}"))||{}; return {dn1:!!j.dn1,dn2:!!j.dn2,dn3:!!j.dn3,dn5:!!j.dn5,dn6:!!j.dn6,dn7:!!j.dn7}; }catch(e){ return {dn1:false,dn2:false,dn3:false,dn5:false,dn6:false,dn7:false}; } })();
-st.vxo=(()=>{ try{ const j=JSON.parse(load("vxOpt","{}"))||{}; return {vx1:!!j.vx1,vx2:!!j.vx2,vmap:!!j.vmap,split:!!j.split,vb:!!j.vb}; }catch(e){ return {vx1:false,vx2:false,vmap:false,split:false,vb:false}; } })(); // convex (08:35 OI, VIX9D re-mark) | tos (Week_SPX live) — the 1–7 DTE book source
+st.vxo=(()=>{ try{ const j=JSON.parse(load("vxOpt","{}"))||{}; return {vx1:!!j.vx1,vx2:!!j.vx2,vmap:!!j.vmap,split:!!j.split,vb:!!j.vb,vbeta:!!j.vbeta}; }catch(e){ return {vx1:false,vx2:false,vmap:false,split:false,vb:false,vbeta:false}; } })(); // convex (08:35 OI, VIX9D re-mark) | tos (Week_SPX live) — the 1–7 DTE book source
 function saveSlots(){ try{ localStorage.setItem(NS+"slots", JSON.stringify(st.slots)); }catch(e){} }
 function load(k,d){ try{ return localStorage.getItem(NS+k) || d; }catch(e){ return d; } }
 function save(k,v){ try{ localStorage.setItem(NS+k, v); }catch(e){} }
@@ -3444,6 +3483,169 @@ function bandChart(canvas, se, bands){ // stacked line bands that share the time
     y=bot+gap; }
   return {X,t0,t1,w,padL,padR,se,js}; }
 let smileGeo=null, skewGeo=null;
+/* ============================================================ Skew tab: TILT + FLEX (2026-11-25, rule tilt-v0)
+   Mithil 11/24 (gexbot / Fredy Sarmiento "SkewBot tilt" + "Flex"): calls rich vs normal for that minute of the day,
+   dealers re-price, then price goes where calls are NOT rich; confirmed when put buying runs ahead of call buying.
+   Button "Tilt + flex" on the Skew tab, OFF by default, display only (no Map maths touched). Same maths as
+   trading_intel/market/skew_tilt.py (the nightly job that writes skew_norm.json = "normal for each minute" from the
+   last 30 stored sessions + the running record of each signal) and scripts/cvxmap/reprice_feed.py (reprice_DAY.json =
+   dealer re-price spikes from the trade tape, 10-second buckets, SPX only).
+   Tested 11/24: calls rich near the high at 10:01 (+2.5 sigma) -> SPX -46.5 in 30 min; past 19 days 8 of 12 lower. */
+const TF={norm:null,normAt:0,rp:null,rpAt:0,rpDay:"",mode:load("skTfMode","z"),hov:null,key:"",pts:null,geo:{}};
+st.skTf=load("skTf","0")==="1";
+const TF_STEP={SPX:5,SPY:1,QQQ:1}, TF_STRONG=6;   // 11/24 tape: 4x+ fired ~50 times a day, so the setup step needs a 6x+ re-price
+const TF_KIND={calls_rich_high:"Calls rich near the day's high",calls_rich_low:"Calls rich near the day's low",calls_rich_mid:"Calls rich, price mid-range",
+  puts_rich_low:"Puts rich near the day's low",puts_rich_high:"Puts rich near the day's high",puts_rich_mid:"Puts rich, price mid-range",spike:"Dealers re-priced (spike)"};
+function tfFetch(){ const now=Date.now();
+  if(now-TF.normAt>30*60e3){ TF.normAt=now; fetch("skew_norm.json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).then(j=>{ if(j){ TF.norm=j; TF.key=""; if(st.tab==="skew") render(); } }).catch(()=>{}); }
+  const day=(liveClock().date||"").replace(/-/g,"");
+  if(day&&(now-TF.rpAt>60e3||TF.rpDay!==day)){ TF.rpAt=now; TF.rpDay=day; fetch("reprice_"+day+".json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).then(j=>{ TF.rp=j; if(st.tab==="skew") render(); }).catch(()=>{ TF.rp=null; }); } }
+function tfInterp(ks,vs,x){ let pa=null; for(let i=0;i<ks.length;i++){ const v=vs[i]; if(!(v>0.01&&v<3)) continue; const p=[ks[i],v];
+    if(pa&&pa[0]<=x&&x<=p[0]) return p[0]===pa[0]?pa[1]:pa[1]+(p[1]-pa[1])*(x-pa[0])/(p[0]-pa[0]); pa=p; } return null; }
+function tfMed(a){ const b=[...a].sort((x,y)=>x-y); return b[Math.floor(b.length/2)]; }
+function tfSeries(sym,n){ // minute log -> smoothed tilts + 10-minute near-money buys (skew_tilt.day_series)
+  const snaps=(st.flow[sym]||[]).slice(0,n), step=TF_STEP[sym]||5, key=sym+"|"+snaps.length+"|"+(snaps.length?snaps[snaps.length-1].t:"")+"|"+(TF.norm?TF.norm.asof:"");
+  if(TF.key===key&&TF.pts) return TF.pts;
+  const pts=[], raw=[];
+  for(const s of snaps){ const m=tmin(s.t), S=+s.x; if(!(m>=571&&m<=945&&S>0)) continue;
+    const ks=s.k.map(Number), a=tfInterp(ks,s.ci||[],S), b=tfInterp(ks,s.pi||[],S); if(a==null||b==null) continue;
+    const atm=(a+b)/2, sig=atm*Math.sqrt(Math.max(960-m,1)/525600)*S, dd=Math.min(Math.max(0.5*sig,2*step),8*step);
+    const c=tfInterp(ks,s.ci||[],S+dd), p=tfInterp(ks,s.pi||[],S-dd); if(c==null||p==null||!(atm>0)) continue;
+    const w=Math.max(sig,3*step); let cb=0,pb=0; ks.forEach((k,q)=>{ if(Math.abs(k-S)<=w){ cb+=+((s.cvb||[])[q]||0); pb+=+((s.pvb||[])[q]||0); } });
+    raw.push([(c-atm)/atm*2,(atm-p)/atm*2]); const W=raw.slice(-3);
+    pts.push({m,S,atm,tc:tfMed(W.map(x=>x[0])),tp:tfMed(W.map(x=>x[1])),cb,pb}); }
+  for(let i=0;i<pts.length;i++){ let c10=0,p10=0; for(let j=Math.max(0,i-9);j<=i;j++){ if(pts[i].m-pts[j].m>=10||j===0) continue;
+      c10+=Math.max(pts[j].cb-pts[j-1].cb,0); p10+=Math.max(pts[j].pb-pts[j-1].pb,0); } pts[i].c10=c10; pts[i].p10=p10; }
+  const N=TF.norm&&TF.norm.sym&&TF.norm.sym[sym]; let hi=-1e18, lo=1e18;
+  for(const p of pts){ hi=Math.max(hi,p.S); lo=Math.min(lo,p.S); p.pos=hi-lo>3*step/5?(p.S-lo)/(hi-lo):0.5;
+    const q=N&&N.m0!=null?p.m-N.m0:-1, at=a=>a&&q>=0&&q<a.length?a[q]:null;
+    const mc=at(N&&N.tc_mu), sc=at(N&&N.tc_sd), mp=at(N&&N.tp_mu), sp=at(N&&N.tp_sd), c10=at(N&&N.c10_mu), p10=at(N&&N.p10_mu);
+    p.mc=mc; p.sc=sc; p.mp=mp; p.sp=sp;
+    p.zc=mc!=null&&sc>0?(p.tc-mc)/sc:null; p.zp=mp!=null&&sp>0?(p.tp-mp)/sp:null; p.pr=p.zp!=null?-p.zp:null;
+    p.txc=c10>0?p.c10/c10:null; p.txp=p10>0?p.p10/p10:null; }
+  TF.key=key; TF.pts=pts; return pts; }
+function tfSpikes(sym){ const R=TF.rp; if(sym!=="SPX"||!R||!R.b||R.day!==liveClock().date) return []; const lvl=+R.spike_x||4, by=new Map();
+  for(const b of R.b){ if(b.x==null) continue; const m=tmin(b.t); const o=by.get(m); if(!o||b.x>o.x) by.set(m,{m,x:b.x,xc:b.xc,xp:b.xp,t:b.t}); }
+  return [...by.values()].filter(o=>o.x>=lvl).sort((a,b)=>a.m-b.m); }
+function tfEvents(pts,spikes){ const out=[], last={calls:-999,puts:-999}, byM=new Map(pts.map(p=>[p.m,p]));
+  for(const p of pts){ if(p.m<585||p.m>930||p.zc==null) continue;
+    for(const [side,z] of [["calls",p.zc],["puts",p.pr]]){ if(z>=1.5&&p.m-last[side]>=30){ last[side]=p.m;
+      out.push({m:p.m,kind:side+"_rich_"+(p.pos>=0.6?"high":p.pos<=0.4?"low":"mid"),z,S:p.S}); } } }
+  let ls=-999; for(const s of spikes){ if(s.m-ls<2||s.m<585||s.m>930||!byM.get(s.m)) continue; ls=s.m; out.push({m:s.m,kind:"spike",z:s.x,S:byM.get(s.m).S}); }
+  return out.sort((a,b)=>a.m-b.m); }
+function tfChain(pts,i,spikes){ const p=pts[i], step=TF_STEP[st.sym]||5, mm=p.m; const win=(k,f)=>pts.some(q=>q.m<=mm&&mm-q.m<=k&&f(q));
+  const s1=win(45,q=>q.zc!=null&&q.zc>=1.5), s2=spikes.some(s=>s.x>=TF_STRONG&&s.m<=mm&&mm-s.m<=30), s3=p.txp!=null&&p.txc!=null&&p.txp>p.txc&&p.txp>1;
+  let j=i; while(j>0&&mm-pts[j-1].m<=10) j--; const s4=p.S<pts[j].S-3*step/5; return [s1,s2,s3,s4]; }
+function tfScoreTxt(kind){ const sc=TF.norm&&TF.norm.score&&TF.norm.score[kind]; if(!sc||!sc.n) return "no past record yet";
+  return `on past days SPX was lower 30 min later <b>${sc.down} of ${sc.n}</b> times (average ${sc.avg>0?"+":""}${sc.avg} pts)${sc.n<20?" - small sample":""}`; }
+function tfBadge(pts,i,ev){ const p=pts[i]; let zc=-9,pr=-9; for(let j=i;j>=0&&p.m-pts[j].m<=10;j--){ if(pts[j].zc!=null){ zc=Math.max(zc,pts[j].zc); pr=Math.max(pr,pts[j].pr); } }
+  const f=x=>(x>=0?"+":"")+x.toFixed(1);
+  if(p.zc==null) return {b:"Waiting for the normal-for-this-minute file",c:"#C9D5E3",w:"skew_norm.json is written each evening by the skew_tilt job; it needs 5 stored sessions."};
+  if(zc>=1.5&&p.pos>=0.6) return {b:"Calls rich near the day's high - leans down",c:"#FF6B6B",w:`Calls ${f(zc)} sigma above normal for this minute with price in the top of today's range: price tends to drift to where calls are not rich. Record: ${tfScoreTxt("calls_rich_high")}.`};
+  if(zc>=1.5&&p.pos<=0.4) return {b:"Calls rich near the day's low - no bottom call",c:"#FFB020",w:`Calls ${f(zc)} sigma above normal near today's low. Record: ${tfScoreTxt("calls_rich_low")}.`};
+  if(pr>=1.5&&p.pos<=0.4) return {b:"Puts rich near the day's low - fear is priced",c:"#3DF07A",w:`Puts ${f(pr)} sigma above normal near today's low: protection is expensive. Record: ${tfScoreTxt("puts_rich_low")}.`};
+  if(pr>=1.5) return {b:"Puts rich",c:"#C58CFF",w:`Puts ${f(pr)} sigma above normal for this minute. Record: ${tfScoreTxt(p.pos>=0.6?"puts_rich_high":"puts_rich_mid")}.`};
+  if(zc>=1.5) return {b:"Calls rich, price mid-range",c:"#3DF07A",w:`Calls ${f(zc)} sigma above normal for this minute. Record: ${tfScoreTxt("calls_rich_mid")}.`};
+  const e0=[...ev].reverse().find(e=>e.kind.startsWith("calls_rich")&&e.m<=p.m&&p.m-e.m<=45);
+  if(e0) return {b:"Setup still running",c:"#FFB020",w:`Calls were rich at ${tlabel(e0.m)} (${TF_KIND[e0.kind]||e0.kind}). SPX since then: ${(p.S-e0.S>=0?"+":"")+(p.S-e0.S).toFixed(1)} pts. Now calls ${f(p.zc)}, puts ${f(p.pr)} sigma vs normal.`};
+  return {b:"Normal pricing - no skew signal",c:"#F2F6FB",w:`Calls ${f(p.zc)}, puts ${f(p.pr)} sigma vs normal for ${tlabel(p.m)} (up = richer).`}; }
+const TF_X0=9*60+30, TF_X1=16*60;
+function tfAxisX(w,pl,pr){ return m=>pl+(m-TF_X0)/(TF_X1-TF_X0)*(w-pl-pr); }
+function tfTimeAxis(ctx,X,w,h,top,bot){ ctx.font="14px "+C("--font"); ctx.fillStyle="#C9D5E3"; ctx.strokeStyle="rgba(255,255,255,.07)"; ctx.lineWidth=1;
+  for(let m=600;m<=960;m+=30){ const x=X(m); ctx.beginPath(); ctx.moveTo(x,top); ctx.lineTo(x,bot); ctx.stroke(); if(w>520||m%60===0) ctx.fillText(tlabel(m),x-17,h-6); } }
+function tfLine(ctx,pts,col,wd,dash){ ctx.strokeStyle=col; ctx.lineWidth=wd; ctx.setLineDash(dash||[]); polyline(ctx,pts); ctx.setLineDash([]); }
+function tfSpot(ctx,P,X,w,pr,top,bot){ let hi=-1e18,lo=1e18; for(const p of P){ hi=Math.max(hi,p.S); lo=Math.min(lo,p.S); } if(!(hi>lo)) return null; const pad=(hi-lo)*0.06; hi+=pad; lo-=pad;
+  const Y=v=>top+(hi-v)/(hi-lo)*(bot-top); tfLine(ctx,P.map(p=>[X(p.m),Y(p.S)]),"rgba(255,255,255,.6)",1.5);
+  const L=P[P.length-1]; ctx.font="bold 15px "+C("--font"); const y=Y(L.S); ctx.fillStyle="#fff"; ctx.fillRect(w-pr+2,y-10,pr-4,20); ctx.fillStyle="#000"; ctx.fillText(fmtN(L.S,0),w-pr+6,y+5);
+  ctx.fillStyle="#C9D5E3"; ctx.font="13px "+C("--font"); ctx.fillText(fmtN(hi,0),w-pr+6,top+12); ctx.fillText(fmtN(lo,0),w-pr+6,bot-2); return Y; }
+function tfDrawTilt(P,ev){ const cv=document.getElementById("tfTiltC"); if(!cv) return; const {ctx,w,h}=fitCanvas(cv); ctx.clearRect(0,0,w,h);
+  const pl=50,pr=70,top=10,bot=h-24,X=tfAxisX(w,pl,pr); TF.geo.tilt={X,pl,pr,w}; tfTimeAxis(ctx,X,w,h,top,bot);
+  if(TF.mode==="z"){ const R=4.5, Y=v=>top+(R-Math.max(-R,Math.min(R,v)))/(2*R)*(bot-top);
+    ctx.fillStyle="rgba(255,255,255,.06)"; ctx.fillRect(pl,Y(2),w-pl-pr,Y(-2)-Y(2)); ctx.fillStyle="rgba(255,176,32,.08)"; ctx.fillRect(pl,Y(R),w-pl-pr,Y(2)-Y(R));
+    tfLine(ctx,[[pl,Y(0)],[w-pr,Y(0)]],"#6b7c92",1.2,[5,4]); ctx.font="14px "+C("--font"); ctx.fillStyle="#E6EDF5";
+    for(const v of [-4,-2,0,2,4]) ctx.fillText((v>0?"+":"")+v+"σ",6,Y(v)+5); ctx.fillStyle="#FFC861"; ctx.fillText("rich",pl+6,Y(4.1)); ctx.fillStyle="#C9D5E3"; ctx.fillText("normal",pl+6,Y(0)-6); ctx.fillText("cheap",pl+6,Y(-4.1)+12);
+    tfSpot(ctx,P,X,w,pr,top,bot);
+    for(const [key,col,fill] of [["pr","#C58CFF","rgba(197,140,255,.22)"],["zc","#3DF07A","rgba(61,240,122,.22)"]]){ const Q=P.filter(p=>p[key]!=null); if(!Q.length) continue;
+      ctx.fillStyle=fill; ctx.beginPath(); ctx.moveTo(X(Q[0].m),Y(0)); for(const p of Q) ctx.lineTo(X(p.m),Y(p[key])); ctx.lineTo(X(Q[Q.length-1].m),Y(0)); ctx.closePath(); ctx.fill();
+      tfLine(ctx,Q.map(p=>[X(p.m),Y(p[key])]),col,2.4); } }
+  else { const vals=[]; for(const p of P){ vals.push(p.tc,p.tp); if(p.mc!=null){ vals.push(p.mc+2*p.sc,p.mp-2*p.sp); } }
+    let mx=Math.max(...vals), mn=Math.min(...vals); if(!(mx>mn)){ mx=mn+1; } const Y=v=>top+(mx-v)/(mx-mn)*(bot-top);
+    ctx.font="14px "+C("--font"); ctx.fillStyle="#E6EDF5"; for(let q=0;q<=4;q++){ const v=mn+(mx-mn)*q/4; ctx.fillText(v.toFixed(2),4,Y(v)+5); }
+    for(const [t,mu,sd,col,f] of [["tc","mc","sc","#3DF07A","rgba(61,240,122,.10)"],["tp","mp","sp","#C58CFF","rgba(197,140,255,.10)"]]){ const Q=P.filter(p=>p[mu]!=null);
+      if(Q.length){ ctx.fillStyle=f; ctx.beginPath(); Q.forEach((p,n)=>n?ctx.lineTo(X(p.m),Y(p[mu]+2*p[sd])):ctx.moveTo(X(p.m),Y(p[mu]+2*p[sd]))); for(let n=Q.length-1;n>=0;n--) ctx.lineTo(X(Q[n].m),Y(Q[n][mu]-2*Q[n][sd])); ctx.closePath(); ctx.fill();
+        tfLine(ctx,Q.map(p=>[X(p.m),Y(p[mu])]),col,1.4,[6,4]); }
+      tfLine(ctx,P.map(p=>[X(p.m),Y(p[t])]),col,2.2); }
+    tfSpot(ctx,P,X,w,pr,top,bot); }
+  for(const e of ev){ if(!e.kind.endsWith("high")&&!e.kind.endsWith("low")&&!e.kind.endsWith("mid")) continue; const x=X(e.m);
+    tfLine(ctx,[[x,top],[x,bot]],"rgba(255,176,32,.9)",1.5,[3,3]); const txt=TF_KIND[e.kind]||e.kind; ctx.font="bold 14px "+C("--font"); const tw=ctx.measureText(txt).width+14, bx=Math.min(x+4,w-pr-tw);
+    ctx.fillStyle="#FFB020"; ctx.fillRect(bx,top+2,tw,24); ctx.fillStyle="#120a00"; ctx.fillText(txt,bx+7,top+19); }
+  if(TF.hov!=null){ const x=X(TF.hov); tfLine(ctx,[[x,top],[x,bot]],"rgba(255,255,255,.7)",1); } }
+function tfMapLevels(se,d){ try{ const m=buildMap("gamma",se,d,"0dte"); if(!m||!m.grid) return null; const out=[];
+    m.grid.forEach((col,j)=>{ let iP=-1,iN=-1; col.forEach((v,i)=>{ if(v>0&&(iP<0||v>col[iP])) iP=i; if(v<0&&(iN<0||v<col[iN])) iN=i; });
+      const f=m.feats&&m.feats[j]; out.push({t:m.times[j],pk:iP>=0?m.prices[iP]:null,tr:iN>=0?m.prices[iN]:null,z:f&&f.z&&f.z.length?m.prices[0]+f.z[0]*m.dp:null}); });
+    return out; }catch(e){ return null; } }
+function tfDrawFlex(P,spikes,L){ const cv=document.getElementById("tfFlexC"); if(!cv) return; const {ctx,w,h}=fitCanvas(cv); ctx.clearRect(0,0,w,h);
+  const pl=50,pr=70,top=10,mid=Math.round(h*0.62),bot=h-24,X=tfAxisX(w,pl,pr); TF.geo.flex={X,pl,pr,w}; tfTimeAxis(ctx,X,w,h,top,bot);
+  let mx=3; for(const p of P){ if(p.txc!=null) mx=Math.max(mx,p.txc); if(p.txp!=null) mx=Math.max(mx,p.txp); } mx=Math.min(mx,6);
+  const Y=v=>top+(mx-Math.min(v,mx))/mx*(mid-top-10);
+  for(let i=1;i<P.length;i++){ const p=P[i]; if(p.txp!=null&&p.txc!=null&&p.txp>1.2*p.txc&&p.txp>1.2){ ctx.fillStyle="rgba(255,79,216,.6)"; ctx.fillRect(X(P[i-1].m),mid-12,X(p.m)-X(P[i-1].m)+.5,6); } }
+  ctx.font="14px "+C("--font"); ctx.fillStyle="#E6EDF5"; for(const v of [0,1,2,3,4,5,6]) if(v<=mx) ctx.fillText(v+"×",8,Y(v)+5);
+  tfLine(ctx,[[pl,Y(1)],[w-pr,Y(1)]],"#6b7c92",1,[5,4]); ctx.fillStyle="#C9D5E3"; ctx.fillText("normal",pl+6,Y(1)-6);
+  for(const [k,col,f] of [["txc","#3DF07A","rgba(61,240,122,.16)"],["txp","#FF4FD8","rgba(255,79,216,.18)"]]){ const Q=P.filter(p=>p[k]!=null); if(!Q.length) continue;
+    ctx.fillStyle=f; ctx.beginPath(); ctx.moveTo(X(Q[0].m),Y(0)); for(const p of Q) ctx.lineTo(X(p.m),Y(p[k])); ctx.lineTo(X(Q[Q.length-1].m),Y(0)); ctx.closePath(); ctx.fill();
+    tfLine(ctx,Q.map(p=>[X(p.m),Y(p[k])]),col,2.2); }
+  if(L&&P.length){ let hi=-1e18,lo=1e18; for(const p of P){ hi=Math.max(hi,p.S); lo=Math.min(lo,p.S); } const pad=Math.max((hi-lo)*0.35,10); hi+=pad; lo-=pad;
+    const Yp=v=>top+(hi-v)/(hi-lo)*(mid-top-10), seg=(t,v,col)=>{ if(v==null||v<lo||v>hi||t<TF_X0) return; ctx.fillStyle=col; ctx.fillRect(X(t)-1,Yp(v)-1.5,4,3); };
+    for(const o of L){ seg(o.t,o.pk,"#3DF07A"); seg(o.t,o.tr,"#FFD23F"); seg(o.t,o.z,"#FFFFFF"); }
+    tfLine(ctx,P.map(p=>[X(p.m),Yp(p.S)]),"rgba(255,255,255,.35)",1.2); }
+  ctx.font="bold 14px "+C("--font"); ctx.fillStyle="#FFC861"; ctx.fillText(st.sym==="SPX"?"dealer re-price spikes (trade tape)":"re-price spikes: SPX only",pl+6,mid+14);
+  const R=TF.rp, qb=v=>bot-Math.min(v,8)/8*(bot-mid-22);
+  if(st.sym==="SPX"&&R&&R.b&&R.day===liveClock().date){ const lvl=+R.spike_x||4, last=P.length?P[P.length-1].m:960;
+    for(const b of R.b){ if(b.x==null) continue; const m=tmin(b.t)+(+b.t.slice(6,8)||0)/60; if(m>last+1) continue; const x=X(m);
+      ctx.fillStyle=b.x>=lvl?"#FFB020":"#4a5a70"; ctx.fillRect(x-1,qb(b.x),2,bot-qb(b.x)); if(b.x>=lvl) tfLine(ctx,[[x,top],[x,mid]],"rgba(255,176,32,.5)",1,[2,3]); } }
+  if(TF.hov!=null){ const x=X(TF.hov); tfLine(ctx,[[x,top],[x,bot]],"rgba(255,255,255,.7)",1); } }
+function tfDrawQuad(P){ const cv=document.getElementById("tfQuadC"); if(!cv) return; const {ctx,w,h}=fitCanvas(cv); ctx.clearRect(0,0,w,h);
+  const R=3.5, cx=w/2, cy=h/2, s=Math.min(w,h)/2-18, X=v=>cx+Math.max(-R,Math.min(R,v))/R*s, Y=v=>cy-Math.max(-R,Math.min(R,v))/R*s;
+  const cells=[[1,1,"Both rich: fear + chase","rgba(255,176,32,.13)"],[1,-1,"Calls rich, puts cheap: chase","rgba(255,107,107,.13)"],[-1,1,"Puts rich, calls cheap: fear","rgba(197,140,255,.13)"],[-1,-1,"Both cheap: calm, vol sold","rgba(61,240,122,.10)"]];
+  ctx.font="bold 14px "+C("--font");
+  for(const [a,b,txt,f] of cells){ ctx.fillStyle=f; ctx.fillRect(a>0?cx:cx-s,b>0?cy-s:cy,s,s); ctx.fillStyle="#E6EDF5"; const [t1,t2]=txt.split(": ");
+    ctx.textAlign=a>0?"right":"left"; const tx=a>0?cx+s-6:cx-s+6, ty=b>0?cy-s+18:cy+s-26; ctx.font="bold 14px "+C("--font"); ctx.fillText(t1,tx,ty); ctx.font="13px "+C("--font"); ctx.fillStyle="#AFC0D3"; ctx.fillText(t2,tx,ty+17); }
+  ctx.textAlign="left";
+  ctx.fillStyle="rgba(255,255,255,.06)"; ctx.fillRect(X(-1),Y(1),X(1)-X(-1),Y(-1)-Y(1));
+  tfLine(ctx,[[cx-s,cy],[cx+s,cy]],"#6b7c92",1); tfLine(ctx,[[cx,cy-s],[cx,cy+s]],"#6b7c92",1);
+  ctx.font="13px "+C("--font"); ctx.fillStyle="#C9D5E3"; ctx.fillText("calls rich →",cx+s-86,cy-6); ctx.fillText("puts rich ↑",cx+6,cy-s+58);
+  const Q=P.filter(p=>p.zc!=null); if(!Q.length){ ctx.fillText("waits for skew_norm.json",cx-80,cy+30); return; } const tr=Q.filter(p=>Q[Q.length-1].m-p.m<=30);
+  tfLine(ctx,tr.map(p=>[X(p.zc),Y(p.pr)]),"rgba(255,255,255,.55)",1.6); const L=Q[Q.length-1];
+  ctx.fillStyle="#FFB020"; ctx.beginPath(); ctx.arc(X(L.zc),Y(L.pr),8,0,Math.PI*2); ctx.fill(); ctx.strokeStyle="#000"; ctx.lineWidth=2; ctx.stroke(); }
+function tfCard(P,m,which){ const el=document.getElementById("tfCard"); if(!el) return; if(m==null){ el.hidden=true; return; }
+  let p=null; for(const q of P) if(q.m<=m) p=q; if(!p){ el.hidden=true; return; } const f=x=>x==null?"–":(x>=0?"+":"")+x.toFixed(1);
+  const sp=tfSpikes(st.sym).filter(s=>Math.abs(s.m-p.m)<=1).map(s=>s.x).reduce((a,b)=>Math.max(a,b),0);
+  el.innerHTML=`<b>${tlabel(p.m)}</b> · ${st.sym} ${fmtN(p.S,1)}<br>Calls ${f(p.zc)} σ ${p.zc>=1.5?"(rich)":p.zc<=-1.5?"(cheap)":"(normal)"}<br>Puts ${f(p.pr)} σ ${p.pr>=1.5?"(rich)":p.pr<=-1.5?"(cheap)":"(normal)"}<br>`+
+    `Put buying ${p.txp!=null?p.txp.toFixed(1)+"×":"–"} · call buying ${p.txc!=null?p.txc.toFixed(1)+"×":"–"} normal<br>${sp?"Re-price spike "+sp.toFixed(1)+"×":"No re-price spike"}`;
+  el.hidden=false; const g=TF.geo[which]; const x=g?g.X(p.m):0; const cv=document.getElementById(which==="flex"?"tfFlexC":"tfTiltC");
+  el.style.left=(x>(g?g.w/2:0)?Math.max(8,x-260):x+14)+"px"; el.style.top=((cv?cv.offsetTop:0)+12)+"px"; }
+function tfRender(se,d){ const box=document.getElementById("skTf"), btn=document.getElementById("skTfBtn"), tab=document.getElementById("tabSkew");
+  if(btn) btn.setAttribute("aria-pressed",!!st.skTf); if(tab) tab.classList.toggle("tfon",!!st.skTf); if(!box) return; box.hidden=!st.skTf; if(!st.skTf) return;
+  tfFetch(); syncSeg("tfMode",TF.mode);
+  const P=tfSeries(st.sym,se?se.m:0); const rd=document.getElementById("tfRead");
+  if(!P.length){ rd.innerHTML=`<div class="tfb">Waiting for the minute log</div>`; return; }
+  const sp=tfSpikes(st.sym), ev=tfEvents(P,sp), i=P.length-1, B=tfBadge(P,i,ev), ch=tfChain(P,i,sp);
+  const chips=[["1 Calls rich",ch[0]],["2 Dealers re-price",ch[1]],["3 Put buying > call buying",ch[2]],["4 Price turning down",ch[3]]].map(([t,on])=>`<span class="tfchip${on?" on":""}">${on?"✓ ":""}${t}</span>`).join("");
+  const sk=se?skewSeries(se):null, j=se?se.m-1:-1, pc=v=>v!=null&&v>0?(v*100).toFixed(1)+"%":"–";
+  const tiles=sk?[["25Δ put IV",sk.p25[j]],["At the money",sk.atm[j]],["25Δ call IV",sk.c25[j]]].map(([l,v])=>`<div class="tftile"><span>${l}</span><b>${pc(v)}</b></div>`).join(""):"";
+  const nd=TF.norm?TF.norm.ndays:0;
+  rd.innerHTML=`<div class="tfrow"><div><div class="tfb" style="color:${B.c}">${B.b}</div><div class="tfw">${B.w}</div></div><div class="tfchips">${chips}</div></div>
+    <div class="tftiles">${tiles}</div><div class="tfnote">${tlabel(P[i].m)} ET · "normal" = the same minute over the last ${nd||"–"} stored sessions${nd&&nd<30?" (30 when history allows)":""} · up = richer for both lines · rule tilt-v0, not proven yet.</div>`;
+  const L=tfMapLevels(se,d); TF.last={P,ev,sp,L};
+  tfDrawTilt(P,ev); tfDrawQuad(P); tfDrawFlex(P,sp,L); tfCard(P,TF.hov,TF.hovW); }
+function tfHoverDraw(){ const T=TF.last; if(!T||!st.skTf) return; tfDrawTilt(T.P,T.ev); tfDrawFlex(T.P,T.sp,T.L); tfCard(T.P,TF.hov,TF.hovW); }
+function tfBind(){ const btn=document.getElementById("skTfBtn"); if(btn) btn.addEventListener("click",()=>{ st.skTf=!st.skTf; save("skTf",st.skTf?"1":"0"); render(); });
+  document.querySelectorAll("#tfMode button").forEach(b=>b.addEventListener("click",()=>{ TF.mode=b.dataset.v; save("skTfMode",TF.mode); render(); }));
+  for(const [id,which] of [["tfTiltC","tilt"],["tfFlexC","flex"]]){ const cv=document.getElementById(id); if(!cv) continue;
+    const mv=e=>{ const g=TF.geo[which]; if(!g) return; const r=cv.getBoundingClientRect(), x=e.clientX-r.left; if(x<g.pl) return;
+      TF.hov=Math.round(TF_X0+(x-g.pl)/(g.w-g.pl-g.pr)*(TF_X1-TF_X0)); TF.hovW=which; tfHoverDraw(); };
+    cv.addEventListener("pointermove",mv); cv.addEventListener("pointerdown",mv); cv.addEventListener("pointerleave",()=>{ TF.hov=null; tfHoverDraw(); }); } }
+
 function renderSkew(se,d){
   const empty=document.getElementById("smileEmpty"); empty.style.display=se&&se.m>=2?"none":"flex";
   const sk=se&&se.m>=2?skewSeries(se):null;
@@ -3766,7 +3968,7 @@ function render(){
   else if(st.tab==="orbs"){ if(typeof OR!=="undefined"&&OR) renderOrbs(); }
   else if(st.tab==="surface"){ if(typeof SF!=="undefined"&&SF) renderSurface(); }
   else if(st.tab==="bets"){ if(typeof BT!=="undefined"&&BT) renderBets(); }   // 2026-11-12 Bets
-  else { const R=frAt(se); renderSkew(R?R.se:se,d); frBar("frBarSkew",se); }   // 2026-11-12 Replay
+  else { const R=frAt(se); renderSkew(R?R.se:se,d); frBar("frBarSkew",se); try{ tfRender(R?R.se:se,d); }catch(e){ console.error(e); } }   // 2026-11-12 Replay; 2026-11-25 Tilt + flex
 }
 
 /* ============================================================ signed-position ledger */
@@ -3865,6 +4067,7 @@ document.getElementById("seqSndBtn").addEventListener("click",()=>{ st.seqSnd=!s
 document.getElementById("coneAmBtn").addEventListener("click",()=>{ st.coneAm=!st.coneAm; save("coneAm",st.coneAm?"1":"0"); render(); });
 document.getElementById("coneLiveBtn").addEventListener("click",()=>{ st.coneLive=!st.coneLive; save("coneLive",st.coneLive?"1":"0"); render(); });
 document.getElementById("gapBtn").addEventListener("click",()=>{ st.gapOn=!st.gapOn; save("gapOn",st.gapOn?"1":"0"); render(); });
+tfBind();   // 2026-11-25 Skew tab Tilt + flex
 for(const [id,k] of [["ledBtn","mapLed"],["zoomBtn","zoomOn"]]) document.getElementById(id).addEventListener("click",()=>{ st[k]=!st[k]; save(k,st[k]?"1":"0"); if(k==="zoomOn") st.zoomOff=0; if(k==="mapLed"&&st[k]) loadLedger(); render(); });
 for(const [id,k,num] of [["zoomWSeg","zoomW",1],["zoomTSeg","zoomT",0],["mapColSeg","mapCol",0],["mapScaleSeg","mapScale",0]]) document.querySelectorAll(`#${id} button[data-v]`).forEach(b=>b.addEventListener("click",()=>{ st[k]=num?+b.dataset.v:b.dataset.v; save(k,String(st[k])); render(); }));
 { let drag=null; const ladder=[25,50,100];
@@ -4952,13 +5155,15 @@ const TG_DEF=[ // id, short label, tracker ids, version, help
   ["d4","Real 5-min charm","D4","v1","Charm = the actual change in delta over the next 5 minutes (instead of rate × 5 min, which overstates the last 10–30 minutes)."],
   ["f2","Levels from raw","F2","v0","Peaks/troughs counted beyond 8% of the RAW field's 95th percentile, not of the colour field (so colour scaling and median removal don't decide which levels count)."],
   ["fx","Display labels","F1 F3–F5","v1","Legend says raw vs median-relative and day vs column scale; flat zone around troughs/peaks; how the lines are found; Smile OFF/ON zero-line check (model-sensitive ≥ 10 pts)."],
-  ["sg","Shadow","SG","v0","Alma's shadow greeks (2026-11-13): IV moves with price by our measured β (the Smile button's β file) along the path from that minute's price. Gamma = gamma + vanna × (IV change per point); Delta pane = the plain option delta at that moving IV, computed directly; charm / vanna use the path IV. Overrides Smile while on (Smile measures the min-variance hedge, a different object - never both). Needs the β file."]];
+  ["sg","Shadow","SG","v0","Alma's shadow greeks (2026-11-13): IV moves with price by our measured β (the Smile button's β file) along the path from that minute's price. Gamma = gamma + vanna × (IV change per point); Delta pane = the plain option delta at that moving IV, computed directly; charm / vanna use the path IV. Overrides Smile while on (Smile measures the min-variance hedge, a different object - never both). Needs the β file."],
+  ["b30","Books 30d","MAP30","v0","2026-11-25 (Mithil 11/24): Week = every expiry 1-7 days out, All = 0DTE + every expiry to 31 days, all books OI + today's live volume (Basis button), price axis ±300 pts. From book30_live.json (same minute pull, no extra vendor call). 0DTE unchanged (±100). Earlier columns use today's volume so far for the 1-31 day books. Turning it on sets left = 0DTE, right = All."]];
 // 2026-11-09: the Density DN1-DN6 and VIX VX1/VX2 toggles moved to the production page as options (OFF by default).
 const TG_SEL={};   // 2026-11-21: B2 retired (production runs one 16:00 clock)
 let TG={}; for(const [id] of TG_DEF) TG[id]=id in TG_SEL?"":false;
 let TG_ANYG=false, TG_GEND=16*60;
 const TG_STATS={rej:0,fill:0,wkLive:0,wkFb:0};
-function tgApply(){ TG_ANYG=!!(TG.c2||TG.d1||TG.d4||TG.sg); }
+let _tgB30Was=null;
+function tgApply(){ TG_ANYG=!!(TG.c2||TG.d1||TG.d4||TG.sg); if(_tgB30Was===false&&TG.b30) tgB30On(); _tgB30Was=!!TG.b30; }   // 2026-11-25 b30: panes 0DTE | All when switched on (not on page load)
 function tgLoad(){ try{ const j=JSON.parse(localStorage.getItem("tg_v1")||"{}"); for(const k in TG) if(k in j) TG[k]=j[k]; }catch(e){} tgApply(); }
 function tgSave(){ try{ localStorage.setItem("tg_v1",JSON.stringify(TG)); }catch(e){} }
 function tgOn(){ return TG_DEF.filter(([id])=>!!TG[id]).map(([id,lb,tid])=>tid+(TG_SEL[id]?" "+TG[id].slice(0,2)+":"+TG[id].slice(2):"")); }
@@ -4971,6 +5176,7 @@ function tgEarlySim(){ try{ return !!new URLSearchParams(location.search).get("e
 function tgClockSync(){ TG_GEND=MAP_T1; }   // 2026-11-21: production owns the clock (A5 half day, 16:00 feed clock)
 function tgRowsOn(){ return false; }   // B2 / B3 / A5 retired 2026-11-21 (production)
 function tgKey(){ const a=[]; for(const [id] of TG_DEF) if(TG[id]) a.push(id+(TG[id]===true?"":TG[id]));
+  if(TG.b30) a.push(tgB30Key());   // 2026-11-25 new 30-day file = new map
   if(TG.a5) a.push("ec"+tgEarly()); if(TG.c2){ const d=st.live&&st.live[st.sym]; a.push("s0"+(d&&d.spot||0).toFixed(1)); }
   return a.join(","); }
 function tgN(x){ return ncdf(x); }
@@ -5077,7 +5283,7 @@ function greekColTG(kind, rows, S, ty, cm){ // greekCol with the C2 / D1 / D4 / 
    Close / 1DTE / Friday prediction: zero line nearest spot on the profile at the target (target close − 10 min);
      equal distance → the lower price; no zero line on the grid → null (a miss, never dropped).
    The scorer (score_test.py) only joins these frozen records to later prices. */
-const TG_SCORE_V="score-v1"; const TG_PAGE_V="test-8dd17b9bef0d";
+const TG_SCORE_V="score-v1"; const TG_PAGE_V="test-9dcac8653442";
 const TG_CFGS=[["off",{}],["smp",{sg:true,e2:true}],["e2",{e2:true}],["d1",{d1:true}],["c2",{c2:true}],["sg",{sg:true}],["d4",{d4:true}]];   // 2026-11-21: off = production (Week IV, 0DTE IV clean, 16:00 clock now on main)
 function tgGrid(S,pct,dp){ const out=[]; for(let p=Math.round(S*(1-pct)/dp)*dp;p<=S*(1+pct)+1e-9;p+=dp) out.push(+p.toFixed(4)); return out; }
 function tgP95(col){ const a=col.map(Math.abs).sort((x,y)=>x-y); return Math.max(1e-12,a[Math.floor(a.length*0.95)]||1e-12); }
@@ -6015,6 +6221,52 @@ function tgOpStrip(){ const box=document.getElementById("tgOp"), cv=document.get
     `<br><span style="color:#9FB2CC">Top: green = dealers BUY as time passes, red = SELL (last 20 min cut: blows up at expiry). Bottom: orange = outside traders' net delta, blue = dealers forced by the move (model). Book = the Expiries button.</span>`;
   TG_OP.last={es:L.es,g:gNow,bars:B}; }
 
+/* ==== TEST: BOOKS 30d (2026-11-25, Mithil 11/24, ships Mon 2026-11-30) - toggle b30, OFF by default ====
+   "0DTE same, Week = true week, All = 30 days; every book OI + live volume; MAP +-300 pts."
+   Source: data/book30_live.json (book30_feed.py, written by cvx_live.py from the SAME minute pull - no extra vendor call).
+   With b30 ON:
+     0DTE  = unchanged (live.json 0DTE rows, +-20 strikes = +-100 pts: the MAP rule keeps the 0DTE book as it is)
+     Week  = every listed expiry 1-7 calendar days out (true week; was the 08:35 OI-only near_book)
+     All   = 0DTE + every listed expiry 1-31 days out
+     each contract's size = bookCP(OI, today's volume, buy/sell split) - the Basis button decides OI / vol / OI+vol / signed
+     IV = live Week IV where live.json has the contract (<= 16 DTE, re-timed), else the vendor IV re-timed the same way
+     price axis = +-300 pts around spot (the 0DTE book adds nothing past +-100; the other books do)
+   Caveat (shown in the read-out): history columns use today's volume SO FAR for the 1-31 DTE books (no minute log of
+   their volume yet), so earlier columns carry volume that traded later. The 0DTE book's history is unchanged.
+   Turning b30 on also sets the left pane to 0DTE and the right pane to All (the comparison Mithil asked for). */
+const TGB30={d:null,at:0,busy:false,err:""}, TGB30_W=300;
+function tgB30Fetch(){ const now=Date.now(); if(!TG.b30||TGB30.busy||now-TGB30.at<60e3) return; TGB30.busy=true; TGB30.at=now;
+  fetch("book30_live.json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).then(j=>{ TGB30.busy=false; TGB30.err=j?"":"book30_live.json not found";
+    if(j&&(!TGB30.d||j.ts!==TGB30.d.ts)){ TGB30.d=j; try{ clearCaches(); }catch(e){} render(); } }).catch(e=>{ TGB30.busy=false; TGB30.err=String(e); }); }
+function tgB30Sym(){ return TGB30.d&&TGB30.d.syms&&TGB30.d.syms[st.sym]||null; }
+function tgB30Key(){ return TG.b30?"b30"+(TGB30.d&&TGB30.d.ts||"none"):""; }
+function tgB30Rows(book){ // near-book rows in the shape nearRowsConvex() returns, or null (then the page falls back to its own book)
+  tgB30Fetch(); const B=tgB30Sym(); if(!B||!B.exps) return null;
+  const S=st.live&&st.live[st.sym]&&st.live[st.sym].spot||B.spot||0; if(!(S>0)) return null;
+  const maxD=book==="week"?7:31, open=mfLiveMin()>=MAP_OPEN+5, day=wkDayISO(), t=Math.max(mfLiveMin(),MAP_OPEN), out=[];
+  for(const x of B.exps){ if(!(x.dte>=1&&x.dte<=maxD)) continue; const set=x.set||"PM", exp_t=x.exp_t||(x.e+"T16:00"), r0={e:x.e,set,exp_t,dte:x.dte};
+    const tau=wkTauMin(r0,day,t); if(!(tau>0)) continue; const reT=Math.sqrt(x.dte*1440/tau);
+    for(let i=0;i<x.k.length;i++){ const k=x.k[i]; if(Math.abs(k-S)>TGB30_W) continue;
+      const a=(v)=>v&&v[i]!=null?v[i]:null;
+      const [cp,pp]=bookCP(a(x.cOI),a(x.pOI),a(x.cV),a(x.pV),a(x.cVb),a(x.cVs),a(x.pVb),a(x.pVs)); if(!cp&&!pp) continue;
+      const r={k,e:x.e,set,exp_t,dte:x.dte}; let sg=open?mfWeekLiveSg(r,S):null;
+      if(!(sg>0)){ const v=otmIV(k,S,a(x.cIVv)||0,a(x.pIVv)||0); sg=v>0?Math.max(0.01,v*reT):0; }
+      if(!(sg>0)) continue;
+      out.push({k,sg,cp,pp,dte:x.dte,e:x.e,set,exp_t,cal_ok:true,fb:mfB(r),s0:S}); } }
+  return out.length?out:null; }
+function tgB30Ks(d){ // price axis strikes: +-300 pts when b30 is on and the 30-day file is in, else the 0DTE strikes (production)
+  const ks=d.rows.map(r=>r.k).sort((a,b)=>a-b); if(!TG.b30) return ks; const B=tgB30Sym(); if(!B) return ks;
+  const S=d.spot, step=d.step||B.step||5, lo=Math.max(B.lo||-Infinity,S-TGB30_W), hi=Math.min(B.hi||Infinity,S+TGB30_W); if(!(hi>lo)) return ks;
+  const out=new Set(ks); for(let k=Math.ceil(lo/step)*step;k<=hi+1e-9;k+=step) out.add(+k.toFixed(4)); return [...out].sort((a,b)=>a-b); }
+function tgB30Note(){ if(!TG.b30) return ""; const B=tgB30Sym();
+  if(!B) return `Books 30d: ${TGB30.err||"waiting for book30_live.json"} - showing the normal books.`;
+  const n=B.exps.filter(x=>x.dte>=1&&x.dte<=31).length;
+  return `Books 30d (${(TGB30.d.ts||"").slice(11,16)}): Week = 1-7 days, All = 0DTE + ${n} expiries to 31 days, +-${TGB30_W} pts, OI + today's volume (Basis button). Earlier columns use today's volume so far.`; }
+function tgB30On(){ // called when the toggle turns on: left 0DTE, right All
+  try{ st.mapBook="0dte"; save("mapBook","0dte"); syncSeg("mapBookSeg","0dte"); }catch(e){}
+  try{ st.mapBookR="all"; save("mapBookR","all"); if(typeof syncSeg==="function") syncSeg("mapBookRSeg","all"); }catch(e){}
+  tgB30Fetch(); }
+
 /* Phase 3 (2026-11-04), both OFF by default (Map tab buttons; scored nightly before they are trusted):
    Smile  = shadow greeks: the smile moves with spot (sticky moneyness), so dσ/dS = −(K/S)·dσ/dK per strike.
             Δ_shadow = Δ + vega·σ_S → gamma adds 2·vanna·σ_S + volga·σ_S², charm adds −σ_S·d(vega)/dτ.
@@ -6041,7 +6293,7 @@ function greekCol(kind, rows, S, ty, cm){ // one price point: sum over strikes
   if(TG_ANYG||kind==="delta") return greekColTG(kind,rows,S,ty,cm);   // TEST toggles C2 / D1 / D4 / SG + the Delta map
   const sq=Math.sqrt(Math.max(ty,1e-7)); let tot=0; const sm=!!st.smileOn; if(sm) smileSlopes(rows);
   for(const r of rows){ if(!(r.sg>0)) continue; const pos=r.cp-r.pp; if(!pos) continue;
-    const F=S+(r.fb||0), d1=(Math.log(F/r.k)+0.5*r.sg*r.sg*ty)/(r.sg*sq), d2=d1-r.sg*sq, p=PHI(d1);   // fb = Week forward gap (0DTE rows: 0)
+    const F=S+(r.fb||0), d1=(Math.log(F/r.k)+0.5*r.sg*r.sg*ty)/(r.sg*sq), d2=d1-r.sg*sq, p=PHI(d1);   // fb = forward gap (Week: per expiry; 0DTE: per minute since 2026-11-28, 0a)
     const sS=sm?smileSS(r,S):0;
     if(kind==="gamma") tot+=pos*(p/(F*r.sg*sq) + (sm? 2*sS*(-p*d2/r.sg) + sS*sS*(S*p*sq*d1*d2/r.sg) : 0))*2.5;  // dealer Δ gained per 2.5-pt rise (exposure; blue = long gamma)
     else if(kind==="charm") tot-=pos*(p*d2/(2*ty) - (sm? sS*S*p*(d1*d2+1)/(2*sq) : 0))*(5/525600)*(cm||1);   // HEDGE FLOW per 5 min = −(dealer Δ drift); + = dealers buy (r=0: call/put charm equal)
@@ -6077,6 +6329,10 @@ function mapRowsAt(snapIdx, se, d){ // dealer book rows for minute j of the log 
     const [cp,pp]=mapCP(k,oiC,oiP,vC,vP, snap?_at(snap.cvb,q):(lr&&lr.cVb), snap?_at(snap.cvs,q):(lr&&lr.cVs), snap?_at(snap.pvb,q):(lr&&lr.pVb), snap?_at(snap.pvs,q):(lr&&lr.pVs));
     out.push({k,sg,cp,pp,s0:S}); });
   if(isLive) MF_STATS.rej=MF_STATS._rej||0; mfGapFill(out,isLive);
+  const S0=snap?snap.x:(d?d.spot:0), fb=mf0Basis(ks,S0,(k,q)=>{ const lr=live.get(k);   // 2026-11-28 (0a) 0DTE book at its forward
+    return snap?[_at(snap.cb,q),_at(snap.ca,q),_at(snap.pb,q),_at(snap.pa,q)]:(lr?[lr.cB,lr.cA,lr.pB,lr.pA]:[]); });
+  if(fb) for(const r of out) r.fb=fb;
+  if(isLive) MF_STATS.fwd0=fb;
   return out;
 }
 // Week-book IV re-mark: the 1–7 DTE book carries its 08:35 IVs; shift them in parallel by the
@@ -6130,9 +6386,20 @@ function nearRowsConvex(){ // 1–7 DTE book from the morning feed (ti.json near
    Data check (button, off): amber frame + first read-out line with the reasons; levels stay drawn.
    Close pin (button, off): rule cp-v0 on the gamma profile projected to 15:50.
    Doc: claude/week-book-check-20261120.md (project). */
-const MF_BQ_LO=0.03, MF_BQ_HI=1.5, MF_BQ_GAP=0.10, MF_BQ_REACH=3, MF_STATS={rej:0,fill:0,wkLive:0,wkBlend:0,nearTot:0,nearLive:0};
+const MF_BQ_LO=0.03, MF_BQ_HI=1.5, MF_BQ_GAP=0.10, MF_BQ_REACH=3, MF_STATS={rej:0,fill:0,wkLive:0,wkBlend:0,nearTot:0,nearLive:0,fwd0:0};
 function mfLiveMin(){ const c=liveClock(); return c.h*60+c.m; }
 function mfQuoteOK(b,a){ b=+b; a=+a; if(!(b>0)||!(a>b)) return false; return (a-b)/((a+b)/2)<=0.6; }
+/* 2026-11-28 (build-queue 0a; Mithil 11/21 "0DTE greeks on main at the FORWARD, same fix as the Week book"): the feed solves
+   cIV / pIV at the parity forward F (cvx_live.py implied(mid, F, k, T)), but the map priced the 0DTE book at spot, so its
+   gamma / charm / vanna profile sat ~2-3 SPX pts off (week-book-check 11/20: 0DTE F - S ~ +2.5). F per minute from that
+   minute's own quotes = median over strikes within 40 pts of spot, both sides quoted cleanly (mfQuoteOK), of K + C_mid - P_mid
+   (r = 0, as the writer). Fewer than 4 strikes, old logs without quotes, or |F - S| > 1% of S -> F = S (old behaviour).
+   Default ON; off: ?fwd0=0 or localStorage NS+"fwd0" = "0". */
+const MF_FWD0=(()=>{ try{ const q=new URLSearchParams(location.search).get("fwd0"); if(q!=null) return q!=="0"; }catch(e){} return load("fwd0","1")!=="0"; })();
+function mf0Basis(ks,S,get){ if(!MF_FWD0||!(S>0)) return 0; const v=[];
+  ks.forEach((k,q)=>{ if(Math.abs(k-S)>40) return; const x=get(k,q)||[]; const [cb,ca,pb,pa]=x;
+    if(!mfQuoteOK(cb,ca)||!mfQuoteOK(pb,pa)) return; v.push(k+(+cb + +ca)/2-(+pb + +pa)/2-S); });
+  if(v.length<4) return 0; v.sort((a,b)=>a-b); const b=v[Math.floor(v.length/2)]; return Math.abs(b)<=0.01*S?b:0; }
 function mfRowSg(k,S,civ,piv,snap,q,lr,isLive){ let c=civ||0, p=piv||0;
   const cb=snap?_at(snap.cb,q):(lr&&lr.cB), ca=snap?_at(snap.ca,q):(lr&&lr.cA), pb=snap?_at(snap.pb,q):(lr&&lr.pB), pa=snap?_at(snap.pa,q):(lr&&lr.pA);
   const hasQ=(cb!=null||ca!=null||pb!=null||pa!=null);   // old logs without quotes: unchanged
@@ -6205,7 +6472,7 @@ function mfWkGap(S){ const nb=st.ti&&st.ti.near_book&&st.ti.near_book[st.sym]; i
   if(g.length<5) return null; g.sort((a,b)=>a-b); return g[Math.floor(g.length/2)]; }
 function mfWkLine(){ const m=mfBasis(), open=mfLiveMin()>=MAP_OPEN+5;
   const bs=m?[...m.entries()].sort((a,b)=>a[1].dte-b[1].dte).slice(0,4).map(([id,o])=>`${id.slice(5,10)}${id.endsWith("AM")?" AM":""} +${o.b.toFixed(1)}`).join(" · "):"no live Week chain - forward = spot";
-  return `<div class="bl"><b>Week IV:</b> ${MF_STATS.wkLive} contracts on live Week IV · ${MF_STATS.wkBlend} on the 08:35 book delta-weighted${open?"":" (before 09:35: 08:35 only)"} · forward vs spot ${bs}.</div>`; }
+  return `<div class="bl"><b>Week IV:</b> ${MF_STATS.wkLive} contracts on live Week IV · ${MF_STATS.wkBlend} on the 08:35 book delta-weighted${open?"":" (before 09:35: 08:35 only)"} · forward vs spot ${bs} · 0DTE ${MF_FWD0?(MF_STATS.fwd0?(MF_STATS.fwd0>=0?"+":"")+MF_STATS.fwd0.toFixed(1):"at spot (no clean quotes)"):"at spot (forward off)"}.</div>`; }
 /* Data check (button "Data check", off by default) */
 function mfWarn(){ const w=[]; const d=st.live&&st.live[st.sym], S=d&&d.spot||0, c=liveClock(), now=c.h*60+c.m;
   if(!d||!(S>0)) return ["no live data"];
@@ -6335,15 +6602,15 @@ function buildMap(kind,se,d,bookArg,view){
   tgClockSync();   // TEST: TG_GEND = the map clock
   clockSync();   // A5
   const snaps=st.flow[st.sym]||[]; if(!snaps.length||!d||!d.rows) return null;
-  const book=bookArg||st.mapBook||"all"; const near=book==="0dte"?null:nearRows(); const use0=book!=="week"; let nearCol=null, wkF=null; const wkDay=wkDayISO();
+  const book=bookArg||st.mapBook||"all"; const near=book==="0dte"?null:((TG.b30&&tgB30Rows(book))||nearRows()); /* TEST b30 */ const use0=book!=="week"; let nearCol=null, wkF=null; const wkDay=wkDayISO();
   if(book==="week"&&!near) return null;
-  const S=d.spot, step=d.step||5, ks=d.rows.map(r=>r.k).sort((a,b)=>a-b); if(ks.length<5) return null;
+  const S=d.spot, step=d.step||5, ks=tgB30Ks(d); if(ks.length<5) return null;   // TEST b30: +-300 axis
   const V=view||null; let pLo=ks[0], pHi=ks[ks.length-1], dp=step/MAP_SUB;
   if(V){ dp=V.dp; const a=Math.max(pLo,Math.floor(V.p0/dp)*dp), b=Math.min(pHi,Math.ceil(V.p1/dp)*dp); if(b-a>=dp*4){ pLo=a; pHi=b; } }
   const prices=[]; for(let p=pLo;p<=pHi+1e-9;p+=dp) prices.push(p);
   const c=liveClock(), now=c.h*60+c.m; const times=[]; for(let t=V?V.t0:MAP_T0;t<=MAP_T1;t+=V?(t>=now?Math.max(2,V.step):V.step):MAP_STEP) times.push(t);   // zoom: 1-min history, 2-min projection
   const LB=st.mapLed?ledBook():null;
-  const key=kind+"|"+st.sym+"|"+st.basis+(st.vol1==="1"?"+n1":"")+"|"+(st.smileOn?"S"+(SMILE_MEASURED&&SB?SB.generated:""):"")+(st.clockVar?"V":"")+(LB?"L"+LB.key:"")+"|"+(V?[pLo,pHi,dp,times[0],V.step].join(","):"")+"|"+book+(WEEK_CLOCK_V2?"|W2"+wkDay:"")+(MAP_T1!==16*60?"|E"+MAP_T1:"")+"|"+snaps.length+"|"+(snaps[snaps.length-1].t)+"|"+ks.length+"|"+(near?near.length+"@"+(st.ti&&st.ti.asof)+"@"+weekIVShift().dv.toFixed(4)+"@"+("am")+"@"+(st.weekSrc==="tos"&&st.live&&st.live.ts||""):"0");
+  const key=kind+"|"+st.sym+"|"+st.basis+(st.vol1==="1"?"+n1":"")+"|"+(st.smileOn?"S"+(SMILE_MEASURED&&SB?SB.generated:""):"")+(st.clockVar?"V":"")+(LB?"L"+LB.key:"")+"|"+(V?[pLo,pHi,dp,times[0],V.step].join(","):"")+"|"+book+(WEEK_CLOCK_V2?"|W2"+wkDay:"")+(MAP_T1!==16*60?"|E"+MAP_T1:"")+(MF_FWD0?"|F0":"")+"|"+snaps.length+"|"+(snaps[snaps.length-1].t)+"|"+ks.length+"|"+(near?near.length+"@"+(st.ti&&st.ti.asof)+"@"+weekIVShift().dv.toFixed(4)+"@"+("am")+"@"+(st.weekSrc==="tos"&&st.live&&st.live.ts||""):"0");
   const _mapCache=mapCacheFor(key+"|TG"+tgKey());
   const liveRows=mapRowsAt(null,se,d); const byT=new Map(snaps.map((s,j)=>[tmin(s.t),j]));
   const grid=[]; let vmax=1e-9;
@@ -7978,7 +8245,8 @@ function exRender(){
     }
 
     let rowsHTML="";
-    for(const r of rows){
+    // Mithil 2026-11-22: highest strike on top, like a price chart (maths still on ascending rows)
+    for(const r of [...rows].reverse()){
       const isSpot=Math.abs(r.k-spot)<step/2;
       const kLbl=exN(r.k,0);
 
@@ -8006,7 +8274,7 @@ function exRender(){
       }
 
       const mk=markers.filter(m=>Math.abs(r.k-m.k)<step/2);
-      rowsHTML+=`<div class="bfrow${isSpot?" bfspot":""}" style="position:relative${mk.length?`;border-top:1px dashed ${mk[0].color}`:""}">`+(mk.length?`<span class="bfmarker-label" style="position:absolute;right:2px;top:-11px;color:${mk[0].color}">${mk.map(m=>m.label).join(" · ")}</span>`:"")
+      rowsHTML+=`<div class="bfrow${isSpot?" bfspot":""}" style="position:relative${mk.length?`;border-top:1px dashed ${mk[0].color}`:""}">`+(mk.length?`<span class="bfmarker-label" style="position:absolute;right:2px;top:-13px;color:${mk[0].color}">${mk.map(m=>m.label).join(" · ")}</span>`:"")
         +`<div class="bf-left">`
           +(leftVal?`<span class="bfval">${leftVal}</span>`:""  )
           +`<div class="bfbar" style="width:${leftPct.toFixed(1)}%;background:${leftCol}"></div>`
@@ -8037,8 +8305,8 @@ function exRender(){
     }
 
     const colLabel=exMode==="total"
-      ?`<div style="display:flex;justify-content:space-between;font-size:9px;color:#888;margin-bottom:2px"><span style="color:${EX_DN}">&larr; ${col.leftLabel}</span><span style="color:${EX_UP}">${col.rightLabel} &rarr;</span></div>`
-      :`<div style="display:flex;justify-content:space-between;font-size:9px;color:#888;margin-bottom:2px"><span style="color:${EX_DN}">&larr; Negative</span><span style="color:${EX_UP}">Positive &rarr;</span></div>`;
+      ?`<div style="display:flex;justify-content:space-between;font-size:12px;color:#bbb;margin-bottom:4px"><span style="color:${EX_DN}">&larr; ${col.leftLabel}</span><span style="color:${EX_UP}">${col.rightLabel} &rarr;</span></div>`
+      :`<div style="display:flex;justify-content:space-between;font-size:12px;color:#bbb;margin-bottom:4px"><span style="color:${EX_DN}">&larr; Negative</span><span style="color:${EX_UP}">Positive &rarr;</span></div>`;
 
     bfHTML+=`<section class="exsec" style="position:relative;overflow:hidden">`
       +`<div class="bfcol-title">${col.title}</div>`
@@ -9747,7 +10015,7 @@ function dnoStatus(ctx,padL,W,padT,S){ if(!st.dno.dn6) return; const LE=denLetf(
    Data = volx.json, written by volx.py in its own container cvxmap-volx (free delayed index quotes + daily history, no
    options-vendor calls). Fetched only while VX1 or VX2 is on with the VIX tab open, or DN6 with the Density tab open. */
 var VOLX=null, VOLX_AT=0;
-async function volxPoll(){ if(!(((st.vxo.vx1||st.vxo.vx2||st.vxo.vb)&&st.tab==="vix")||(st.dno.dn6&&st.tab==="density"))) return; VOLX_AT=Date.now();
+async function volxPoll(){ if(!(((st.vxo.vx1||st.vxo.vx2||st.vxo.vb||st.vxo.vbeta)&&st.tab==="vix")||(st.dno.dn6&&st.tab==="density"))) return; VOLX_AT=Date.now();
   try{ const r=await fetch("volx.json",{cache:"no-cache"}); if(!r.ok) throw new Error("HTTP "+r.status); VOLX=await r.json(); VOLX._err=null; }
   catch(e){ VOLX=VOLX||{}; VOLX._err=String(e&&e.message||e); }
   try{ if(st.tab==="vix") renderVix(); else if(st.tab==="density") renderDensity(series(st.sym)); }catch(e){} }
@@ -9766,6 +10034,8 @@ const VXO_PLAY={CALM:["Buy dips / trend-follow long: ES/MES or ATM–slightly IT
 function vxoRender(){ const g=document.getElementById("vxGauge"), s=document.getElementById("vxStack"); if(!g||!s) return;
   const vb=document.getElementById("vxBoard");
   if(vb){ vb.hidden=!st.vxo.vb; if(st.vxo.vb){ try{ vbRender(vb); }catch(e){ vb.innerHTML=`<div class="vxerr">Vol board error: ${esc(e.message||e)}</div>`; } } else if(vb.innerHTML) vb.innerHTML=""; }
+  const vt=document.getElementById("vxBeta");
+  if(vt){ vt.hidden=!st.vxo.vbeta; if(st.vxo.vbeta){ try{ vbtRender(vt); }catch(e){ vt.innerHTML=`<div class="vxerr">VIX beta error: ${esc(e.message||e)}</div>`; } } else if(vt.innerHTML) vt.innerHTML=""; }
   g.hidden=!st.vxo.vx1; s.hidden=!st.vxo.vx2; if(!st.vxo.vx1&&!st.vxo.vx2) return;
   try{ if(st.vxo.vx1) vxoGauge(g); }catch(e){ g.innerHTML=`<div class="vxerr">VX1 error: ${esc(e.message||e)}</div>`; }
   try{ if(st.vxo.vx2) vxoStack(s); }catch(e){ s.innerHTML=`<div class="vxerr">VX2 error: ${esc(e.message||e)}</div>`; } }
@@ -10013,6 +10283,63 @@ function vbRender(el){
     el.addEventListener("touchstart",e=>{ const t=e.target.closest&&e.target.closest("[data-vt]"); if(t&&el.contains(t)){ const p=e.touches[0]; show(t,p.clientX,p.clientY); } else hide(); },{passive:true}); }
 }
 
+/* ---- VIX tab > Options > "VIX beta live" (2026-11-22, monday1 #6, OFF by default). Display only: reads volx.json
+   "vbeta" (scripts/cvxmap/vbeta.py, unit-tested). Beta = % VIX move per 1% SPX move, sign flipped so SPX down / VIX
+   up is positive (fuse_tab F8 convention). Normal ~6.8 VIX / ~3.9 VVIX (or the last 250 closes when history is in). */
+const VBT_LEV={quiet:["#9DB0CA","SPX barely moved - no beta yet"],soft:["#7FB2FF","soft - VIX moving less than usual"],
+  normal:["#3FD0B0","normal"],firm:["#FFD23F","firm (1.3×+ normal)"],hot:["#FF9A3D","HOT (2×+ normal): hedgers paying up"],
+  extreme:["#FF5A5A","EXTREME (3×+ normal): the 10/16 kind"],"same way":["#E58CFF","SAME WAY - SPX and VIX moving together"]};
+function vbtCard(title,x,norm){ const L=VBT_LEV[(x&&x.level)||"quiet"]||VBT_LEV.quiet, b=x&&x.beta;
+  return `<div class="vbtc" style="border-color:${L[0]}"><small>${esc(title)}</small><b style="color:${L[0]}">${b==null?"—":vxN(b,1)+"×"}</b><span>${esc(L[1])}${b!=null&&norm?` · ${vxN(b/norm,1)}× normal`:""}</span></div>`; }
+function vbtPath(xs,ys,x0,x1,y0,y1,X0,W,Y0,H){ let d="",pen=false; for(let i=0;i<ys.length;i++){ const y=ys[i]; if(y==null||xs[i]==null){ pen=false; continue; }
+  const px=X0+(xs[i]-x0)/((x1-x0)||1)*W, py=Y0+H-(y-y0)/((y1-y0)||1)*H; d+=(pen?"L":"M")+px.toFixed(1)+" "+py.toFixed(1); pen=true; } return d; }
+function vbtChart(B){ const n=B.t.length; if(n<2) return `<div class="vbnote">Waiting for more minutes (the poller logs one a minute from 09:30).</div>`;
+  const W=1000,X0=64,PW=W-64-110, H1=260,H2=170, Y1=30, Y2=Y1+H1+52, HT=Y2+H2+40;
+  const tm=B.t.map(s=>{ const [h,m]=s.split(":").map(Number); return h*60+m; }), x0=570, x1=Math.max(975,tm[n-1]);
+  const fin=a=>(a||[]).filter(v=>v!=null);
+  const vv=[...fin(B.vix),...fin(B.vvix),0], lo=Math.min(...vv), hi=Math.max(...vv), pad=Math.max(0.5,(hi-lo)*0.08);
+  const sp=[...fin(B.spx),0], slo=Math.min(...sp), shi=Math.max(...sp), spad=Math.max(0.05,(shi-slo)*0.08);
+  const nv=(B.normal&&B.normal.VIX&&B.normal.VIX.v)||6.8;
+  const rv=[...fin(B.roll30&&B.roll30.VIX),...fin(B.roll30&&B.roll30.VVIX)];
+  const rlo=Math.min(0,...rv), rhi=Math.max(nv*3.3,...rv);
+  const xt=m=>X0+(m-x0)/(x1-x0)*PW;
+  let g="";
+  for(const m of [570,630,690,750,810,870,930]){ const x=xt(m); g+=`<line x1="${x}" x2="${x}" y1="${Y1}" y2="${Y2+H2}" stroke="#1B2C4C"/><text x="${x}" y="${HT-12}" fill="#DCE6F2" font-size="15" text-anchor="middle">${Math.floor(m/60)}:${String(m%60).padStart(2,"0")}</text>`; }
+  const ly=v=>Y1+H1-(v-(lo-pad))/((hi+pad)-(lo-pad))*H1, ry=v=>Y2+H2-(v-rlo)/((rhi-rlo)||1)*H2;
+  g+=`<line x1="${X0}" x2="${X0+PW}" y1="${ly(0)}" y2="${ly(0)}" stroke="#4A5D80" stroke-dasharray="4 4"/>`;
+  for(const k of [0.1,0.5,0.9]){ const v=lo-pad+k*((hi+pad)-(lo-pad)); g+=`<text x="${X0-8}" y="${ly(v)+5}" fill="#DCE6F2" font-size="14" text-anchor="end">${vxN(v,1)}%</text>`; }
+  for(const k of [0.1,0.5,0.9]){ const v=slo-spad+k*((shi+spad)-(slo-spad)), y=Y1+H1-k*H1; g+=`<text x="${X0+PW+8}" y="${y+5}" fill="#FFFFFF" font-size="14">${vxN(v,2)}%</text>`; }
+  g+=`<path d="${vbtPath(tm,B.spx,x0,x1,slo-spad,shi+spad,X0,PW,Y1,H1)}" fill="none" stroke="#FFFFFF" stroke-width="2.5"/>`;
+  g+=`<path d="${vbtPath(tm,B.vvix,x0,x1,lo-pad,hi+pad,X0,PW,Y1,H1)}" fill="none" stroke="#B78CFF" stroke-width="2.5"/>`;
+  g+=`<path d="${vbtPath(tm,B.vix,x0,x1,lo-pad,hi+pad,X0,PW,Y1,H1)}" fill="none" stroke="#FF9A3D" stroke-width="3"/>`;
+  g+=`<text x="${X0}" y="${Y1-10}" font-size="16" font-weight="700"><tspan fill="#FF9A3D">VIX %</tspan><tspan fill="#B78CFF" dx="14">VVIX %</tspan><tspan fill="#DCE6F2" dx="8">(left)</tspan><tspan fill="#FFFFFF" dx="14">SPX % (right)</tspan><tspan fill="#DCE6F2" dx="8" font-weight="400">· change from the open</tspan></text>`;
+  for(const [m,c,t] of [[1,"#3FD0B0","normal"],[2,"#FF9A3D","2× hot"],[3,"#FF5A5A","3× extreme"]]){ const v=nv*m; if(v>rhi) continue; const y=ry(v);
+    g+=`<line x1="${X0}" x2="${X0+PW}" y1="${y}" y2="${y}" stroke="${c}" stroke-dasharray="6 5" opacity=".8"/><text x="${X0+PW+8}" y="${y+5}" fill="${c}" font-size="14">${t} ${vxN(v,0)}</text>`; }
+  if(rlo<0) g+=`<line x1="${X0}" x2="${X0+PW}" y1="${ry(0)}" y2="${ry(0)}" stroke="#4A5D80"/>`;
+  g+=`<path d="${vbtPath(tm,B.roll30&&B.roll30.VVIX||[],x0,x1,rlo,rhi,X0,PW,Y2,H2)}" fill="none" stroke="#B78CFF" stroke-width="2"/>`;
+  g+=`<path d="${vbtPath(tm,B.roll30&&B.roll30.VIX||[],x0,x1,rlo,rhi,X0,PW,Y2,H2)}" fill="none" stroke="#FF9A3D" stroke-width="3"/>`;
+  g+=`<text x="${X0}" y="${Y2-12}" font-size="16" font-weight="700" fill="#FFFFFF">Rolling 30-minute beta <tspan fill="#FF9A3D">VIX</tspan> <tspan fill="#B78CFF">VVIX</tspan> <tspan fill="#DCE6F2" font-weight="400">(gaps = SPX moved under 0.15% in the window)</tspan></text>`;
+  g+=`<text x="${X0-8}" y="${Y2+12}" fill="#DCE6F2" font-size="14" text-anchor="end">${vxN(rhi,0)}</text><text x="${X0-8}" y="${Y2+H2}" fill="#DCE6F2" font-size="14" text-anchor="end">${vxN(rlo,0)}</text>`;
+  return `<svg class="vbtchart" viewBox="0 0 ${W} ${HT}" role="img" aria-label="VIX, VVIX and SPX percent change from the open, and the rolling 30 minute VIX beta">${g}</svg>`; }
+function vbtRender(el){
+  const head=`<div class="vbtitle"><h2>VIX beta live</h2><span>% VIX move per 1% SPX move, through the day · free delayed quotes (~15 min) · display only</span></div>`;
+  const B=VOLX&&VOLX.vbeta;
+  if(!B){ el.innerHTML=head+`<div class="vbnote">${VOLX&&VOLX._err?`Could not read volx.json (${esc(VOLX._err)}). Is <code>cvxmap-volx</code> running?`:VOLX?"No VIX beta in volx.json yet (it starts with the first minute after 09:30, or volx.py is older than 2026-11-22).":"Loading volx.json…"}</div>`; return; }
+  const nm=B.normal||{}, nv=(nm.VIX||{}).v||6.8, nvv=(nm.VVIX||{}).v||3.9, w=B.win||{}, nw=B.now||{};
+  const v30=(w.VIX||{})["30"]||{}, lev=v30.level||"quiet", L=VBT_LEV[lev]||VBT_LEV.quiet;
+  const say=lev==="extreme"||lev==="hot"?`VIX is over-reacting: <b style="color:${L[0]}">${vxN(v30.beta,1)}×</b> over the last 30 minutes vs <b>${vxN(nv,1)}×</b> normal. Hedgers are paying up for any protection - the stress tell that Fragility F8 counts (10/16/26 hit ~51× at 12:30–13:30). Watch for it fading back under 2× as the first sign the panic is cooling.`
+    :lev==="same way"?`SPX and VIX are moving the <b style="color:${L[0]}">same way</b> over the last 30 minutes${B.spot_up_vol_up?" (spot up, vol up: someone is buying upside or crash protection into strength)":""}. Unusual - read with the Vol board day tells.`
+    :lev==="quiet"?`SPX has moved under 0.15% in the last 30 minutes, so there is no meaningful beta yet.`
+    :`VIX is reacting <b style="color:${L[0]}">${esc(L[1])}</b>: ${vxN(v30.beta,1)}× over the last 30 minutes vs ${vxN(nv,1)}× normal.`;
+  const pk=B.peak30?`<span style="display:inline-block;margin-left:10px">Today's highest 30-min VIX beta: <b style="color:#fff">${vxN(B.peak30.beta,1)}×</b> at ${esc(B.peak30.t)} (delayed clock).</span>`:"";
+  const sg=v=>(v>0?"+":"")+vxN(v,v!=null&&Math.abs(v)<10?2:1);
+  const dn=nw.VIX?`Since yesterday's close: SPX ${sg(nw.VIX.spx_pct)}% · VIX ${sg(nw.VIX.pct)}%${nw.VVIX?` · VVIX ${sg(nw.VVIX.pct)}%`:""}.`:"";
+  el.innerHTML=head+`<div class="vbtbig">${say}${B.spot_up_vol_up&&lev!=="same way"?` <b style="color:#E58CFF">Spot up + vol up today</b> (SPX and VIX both higher from the open).`:""}</div>`+
+    `<div class="vbtcards">${vbtCard("VIX · last 30 min",v30,nv)}${vbtCard("VIX · last 60 min",(w.VIX||{})["60"],nv)}${vbtCard("VIX · since yesterday's close",nw.VIX,nv)}`+
+    `${vbtCard("VVIX · last 30 min",(w.VVIX||{})["30"],nvv)}${vbtCard("VVIX · since yesterday's close",nw.VVIX,nvv)}</div>`+
+    `<div class="vbnote">${dn}${pk}</div>`+vbtChart(B)+
+    `<div class="vbnote">Normal = ${vxN(nv,1)}× VIX, ${vxN(nvv,1)}× VVIX (${esc((nm.VIX||{}).src||"fixed")}). Levels: soft under 0.5×, normal, firm 1.3×+, hot 2×+, extreme 3×+ normal. Updated ${esc(String(VOLX.asof||"").replace("T"," ").slice(0,16))} ET. Not a signal on its own (rule 4): one input to the Fuse / Risk read.</div>`; }
+
 /* ---- Density + VIX option buttons (2026-11-09). Each is OFF by default and remembered per browser. OFF = nothing drawn
    or fetched for it. The buttons live in #denOpts (Density tab) and #vxOpts (VIX tab). */
 var DNO_DEF=[["dn1","Support + walls","Call wall = largest 1–7 DTE call open interest above price (to +8%), put wall = largest 1–7 DTE put open interest below (to −8%), round-number support = the round strike below price with the most put open interest (to −8%). Lines on the cone and the odds chart, plus the chance of touching each before the close."],
@@ -10025,6 +10352,7 @@ var VXO_DEF=[["vx1","Regime gauge","VIXM / VIXY ratio, 8-day vs 21-day average, 
   ["vx2","Variance stack","VIX² + DSPX² ≈ VIXEQ² through the day: how much of single-stock volatility is reaching the index. Needs the vol poller (cvxmap-volx)."],
   ["vmap","VIX map","Dealer gamma and vanna in VIX options by VIX level and time of day, like the SPX Map. Written by the Orbs feed (cvxmap-wide)."],
   ["vb","Vol board","VIX spike-fade signal (rule vf-v2: armed after a VIX close at 25+, fires when VIX9D drops back under VIX inside 20 sessions, strong = VVIX 110+; buy SVXY, hold 20 sessions), the day tells (Calm drop, Rally + fear up), volatility across markets as cards (most unusual first), the VIX curve with the VIX futures basis (cheap to enter / normal / crowded & expensive) and the vol funds. Display only; the alert is the 17:13 EOD job. Needs the vol poller (cvxmap-volx)."],
+  ["vbeta","VIX beta live","How hard VIX (and VVIX) moves for each 1% SPX move, through the day: last 30 and 60 minutes and since yesterday's close, against normal (~6.8 for VIX, ~3.9 for VVIX). 2x normal = hot, 3x = extreme (10/16/26 hit ~51 between 12:30 and 13:30). Spot up + vol up is flagged. Chart = VIX / VVIX / SPX % from the open plus the rolling 30-minute beta. Display only, ~15 min delayed. Needs the vol poller (cvxmap-volx)."],
   ["split","SPX IV move split","Today's 0DTE SPX ATM IV change split in two: sliding along the skew (price moved to strikes with a different IV - tends to snap back when price comes back) vs the curve itself moving (the IV of a fixed strike changed - real repricing of fear). From the minute log, no extra data."]];
 function optRow(id,defs,obj){ const el=document.getElementById(id); if(!el) return; const sig=defs.map(([k])=>k+(obj[k]?1:0)).join("");
   if(el.dataset.sig===sig) return; el.dataset.sig=sig;
@@ -10033,8 +10361,8 @@ function optRow(id,defs,obj){ const el=document.getElementById(id); if(!el) retu
     if(id==="denOpts"){ try{ denStop(); }catch(e){} } st._vxKey=null; st._vxoKey=null; VXM.key=""; if(k==="vmap"&&obj.vmap) vxmFetch(true);
     try{ volxPoll(); }catch(e){} render(); if(id==="denOpts"){ try{ denTick(); }catch(e){} } }); }
 function volxDue(){ if(Date.now()-VOLX_AT>60000) volxPoll(); }   // first open of the tab with an option already on
-function vxoUpdate(){ optRow("vxOpts",VXO_DEF,st.vxo); if(st.vxo.vx1||st.vxo.vx2||st.vxo.vb) volxDue(); try{ vxSplitRender(); }catch(e){ console.error(e); }
-  const key=[st.vxo.vx1,st.vxo.vx2,st.vxo.vb,VOLX&&(VOLX.asof||VOLX._err),st.vxo.vb&&st.live&&st.live.VIXR&&st.live.VIXR.asof,(document.getElementById("tabVix")||{}).clientWidth].join("|");
+function vxoUpdate(){ optRow("vxOpts",VXO_DEF,st.vxo); if(st.vxo.vx1||st.vxo.vx2||st.vxo.vb||st.vxo.vbeta) volxDue(); try{ vxSplitRender(); }catch(e){ console.error(e); }
+  const key=[st.vxo.vx1,st.vxo.vx2,st.vxo.vb,st.vxo.vbeta,VOLX&&(VOLX.asof||VOLX._err),st.vxo.vb&&st.live&&st.live.VIXR&&st.live.VIXR.asof,(document.getElementById("tabVix")||{}).clientWidth].join("|");
   if(key!==st._vxoKey){ st._vxoKey=key; vxoRender(); }
   vxmRender(); }
 
@@ -10665,11 +10993,12 @@ function btn(id,lb,tid,ver,help){ const v=TG[id]; const on=!!v; const sel=TG_SEL
    toggles stay under "All single toggles" (scoring still records each). A group is ON when every flag in it is set. */
 /* 2026-11-21: Clock, 0DTE IV clean, Week IV, Data check and Close pin moved to the main cockpit (Mithil Q2/Q3/Q5/Q6). */
 const TG_GROUPS=[["Smile path","SG shadow IV path + E2 smooth beta (transition zones)",{sg:true,e2:true}],
-  ["Real charm","D4",{d4:true}],["Levels","F2 raw levels + FX labels",{f2:true,fx:true}]];
+  ["Real charm","D4",{d4:true}],["Books 30d","MAP30: Week = 1-7 days, All = 0DTE + to 31 days, OI + live volume, ±300 pts",{b30:true}],["Levels","F2 raw levels + FX labels",{f2:true,fx:true}]];
 function grpOn(g){ return Object.entries(g[2]).every(([k,v])=>TG[k]===v); }
 function grpBtn(g,i){ const on=grpOn(g); return `<button class="tgb${on?" on":""}" data-grp="${i}" title="${g[1].replace(/"/g,"&quot;")}">${g[0]} <b>${on?"ON":"off"}</b></button>`; }
 function setGrp(i){ const g=TG_GROUPS[i], on=grpOn(g); for(const [k,v] of Object.entries(g[2])) TG[k]=on?(k in TG_SEL?"":false):v; tgApply(); tgSave(); clearCaches(); post("note",Object.assign({type:"group",group:g[0],value:!on},ctx())); render(); draw(); }
 function stats(){ const p=[]; const on=tgOn();
+  if(TG.b30) p.push(tgB30Note());
   if(TG.b3) p.push(`B3 dropped ${TG_STATS.rej} quote side${TG_STATS.rej===1?"":"s"} now`);
   if(TG.b6) p.push(`B6 filled ${TG_STATS.fill} strike${TG_STATS.fill===1?"":"s"}`);
   if(TG.b5) p.push(`B5 Week IV live ${TG_STATS.wkLive} / fallback ${TG_STATS.wkFb}`);

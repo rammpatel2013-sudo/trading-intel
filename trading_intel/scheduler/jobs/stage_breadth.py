@@ -6,7 +6,8 @@ S&P 1500 bars): ``run_job.sh equity_daily; run_job.sh stage_breadth; run_script.
 3. ``equity_stages`` rows (daily stage + weekly stage + Mansfield RS): every day on the first run (empty table), else the last 10 sessions (idempotent upsert)
 4. ``scripts/cvxmap/data/stagetab.json`` for the Risk page: stage mix, Stage 2 / Stage 4 share, net entries,
    stretched share, weight of evidence, today's breakouts / breakdowns, sector stage mix, sector rotation,
-   weekly (30-week Weinstein) stage mix + new weekly Stage 2 / 4, industry groups by stage (equity/stage_groups.py)
+   weekly (30-week Weinstein) stage mix + new weekly Stage 2 / 4, industry groups by stage (equity/stage_groups.py),
+   "adbb": S&P 1500 advance-decline line vs its 20-week bands + SPY divergence (equity/volume_levels.py)
 
 Skips non-sessions. Descriptor only (rule 4) - nothing here writes ``signals``.
 Manual: ``python -m trading_intel.scheduler.jobs.stage_breadth [--all]`` (``--all`` rewrites every day's rows).
@@ -33,6 +34,7 @@ from trading_intel.equity import store, universe
 from trading_intel.equity.panel import load_panel
 from trading_intel.equity.rotation import SECTOR_ETFS
 from trading_intel.equity.stage_groups import daily_weekly
+from trading_intel.equity.volume_levels import breadth_stretch
 from trading_intel.equity.stages import classify
 from trading_intel.memory.models_equity import EquityStage
 from trading_intel.timeutils import eastern_now, is_trading_session
@@ -77,6 +79,10 @@ def run(session: Session, settings: Settings | None = None, *, src: Any = None, 
     extra = {s: p.close[:, p.col(s)] for s in etfs if p.col(s) is not None}
     o = sb.compute(p.dates, syms, close, high, low, member, [p.sector[i] for i in cols], p.mcap[:, cols], extra,
                    code=code, xatr=xatr, industry=[getattr(profs.get(s), "industry", None) for s in syms])
+    o["adbb"] = breadth_stretch(p.dates, close, member, extra.get("SPY"))   # A-D line vs its 20-week bands
+    last_day = p.dates[-1]
+    sp500 = {iv.symbol for iv in ivs if iv.index_code == "SP500" and iv.contains(last_day)}
+    o["below_high"] = sb.below_high_ladder(p.dates, syms, close, sp500)    # McElligott gap G6 (2026-11-25)
     have = session.execute(select(func.count()).select_from(EquityStage)).scalar() or 0
     since = None if (rewrite_all or have == 0) else p.dates[max(0, len(p.dates) - REDO_DAYS)]
     ws, mrs = daily_weekly(p.dates, close, extra.get("SPY"))

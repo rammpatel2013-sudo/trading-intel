@@ -28,6 +28,7 @@ from trading_intel.timeutils import eastern_now, eastern_today
 log = structlog.get_logger(__name__)
 ROOT_KEY = "SPX*"
 THIN, HOLE = 50.0, 15.0
+GAP_MIN = 10  # RTH minutes in a row with no SPX print = a capture hole (11/25: 14:01-14:32 was rated only "thin")
 EARLY_CLOSE = {date(2026, 11, 27), date(2026, 12, 24), date(2027, 11, 26)}  # 13:00 ET close
 
 
@@ -59,6 +60,7 @@ def day_stats(session: Session, d: date) -> dict:
     q = text("SELECT ts, size FROM tas_prints WHERE trade_date = :d AND root IN ('SPX', 'SPXW')")
     slots = {s: 0 for s in rth_slots(d)}
     n, contracts, first, last = 0, 0.0, None, None
+    seen: set[int] = set()
     for ts, size in session.execute(q, {"d": d}):
         if isinstance(ts, str):
             ts = datetime.fromisoformat(ts)
@@ -71,13 +73,32 @@ def day_stats(session: Session, d: date) -> dict:
         slot = f"{et.hour:02d}:{0 if et.minute < 30 else 30:02d}"
         if slot in slots:
             slots[slot] += 1
+            seen.add(et.hour * 60 + et.minute)
+    empty = [s for s, c in slots.items() if c == 0] if n else rth_slots(d)
+    if n and slots:
+        gap = longest_gap(seen, 9 * 60 + 30, (13 if d in EARLY_CLOSE else 16) * 60)
+        if gap and gap[1] - gap[0] + 1 >= GAP_MIN:
+            empty.append(f"gap {gap[0] // 60:02d}:{gap[0] % 60:02d}-{gap[1] // 60:02d}:{gap[1] % 60:02d}")
     return {
         "prints": n,
         "contracts": contracts,
         "first": first,
         "last": last,
-        "empty": [s for s, c in slots.items() if c == 0] if n else rth_slots(d),
+        "empty": empty,
     }
+
+
+def longest_gap(seen: set[int], start: int, end: int) -> tuple[int, int] | None:
+    """Longest run of minutes in [start, end) with no print -> (first, last) minute of the run."""
+    best, run_start = None, None
+    for m in range(start, end + 1):
+        if m < end and m not in seen:
+            run_start = m if run_start is None else run_start
+        elif run_start is not None:
+            if best is None or (m - run_start) > (best[1] - best[0] + 1):
+                best = (run_start, m - 1)
+            run_start = None
+    return best
 
 
 def chain_volume(session: Session, d: date) -> float | None:

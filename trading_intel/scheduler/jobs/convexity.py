@@ -1,12 +1,14 @@
-"""Convexity scanner job (2026-11-22). NAS: chained on the "TI compass" task (Mon-Fri 18:50) after compass:
-``run_job.sh compass; run_job.sh convexity; run_script.sh convexity_page; run_script.sh risk_page``.
+"""Convexity page data (2026-11-22; reworked same day for single source of truth). NAS: chained on "TI compass"
+(Mon-Fri 18:50) after compass: ``run_job.sh compass; run_job.sh convexity; run_script.sh convexity_page;
+run_script.sh risk_page``.
 
-1. latest compass_daily date <= today (IV30, IV rank, carry, term, skew, $ premium per name)
-2. each name's daily code, weekly stage and Mansfield RS from equity_stages (latest date <= that day)
-3. next earnings date per name from earnings_events (names reporting within 25 days are left out)
-4. the four lists (equity/convexity.py) -> equity_convex_picks (idempotent upsert on date + symbol)
-5. paper track: every stored list from the last ~70 sessions scored at 5 / 10 / 20 sessions on equity_bars
-6. ``scripts/cvxmap/data/convexity.json`` (lists, cross-asset ETF vol board, track record) for the
+READS ONLY - writes no table. The convexity lists live in compass_daily.flags (cx_up / cx_down / cx_rich /
+cx_avoid, set by the Compass build via compass/enrich.py) next to the dark-pool ratio, option tape, skew and
+volume shelves of the same row.
+1. latest compass_daily date <= today: the flagged names + the ETF grid rows
+2. stage (daily code, weekly stage, Mansfield RS) from equity_stages and next earnings - display only
+3. paper track: every cx-flagged row of the last ~70 sessions scored at 5 / 10 / 20 sessions on equity_bars
+4. ``scripts/cvxmap/data/convexity.json`` (lists, cross-asset ETF vol board, track record) for the
    Convexity page (scripts/convexity_page.py) and the Risk page card
 
 Descriptor only (rule 4) - nothing here writes ``signals``.
@@ -23,32 +25,33 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import structlog
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from trading_intel.config import Settings, get_settings
 from trading_intel.equity import convexity as cx
-from trading_intel.equity import store
 from trading_intel.memory.models import EarningsEvent
 from trading_intel.memory.models_compass import COMPASS_FLOATS, CompassDaily
-from trading_intel.memory.models_equity import EquityBar, EquityConvexPick, EquityStage
+from trading_intel.memory.models_equity import EquityBar, EquityStage
 from trading_intel.timeutils import eastern_now, is_trading_session
 
 log = structlog.get_logger(__name__)
 COCKPIT_DATA = Path(__file__).resolve().parents[3] / "scripts" / "cvxmap" / "data"
 OUT = "convexity.json"
 TRACK_DAYS = 120          # calendar days of stored lists to score (~70 sessions + the 20-session horizon)
-PICK_COLS = ("bucket", "rank", "score", "spot", "iv30", "iv_rank", "hv10", "carry", "ts_30_90", "skew25",
-             "skew_rank", "code", "wstage", "mrs", "move20")
 
 
 def _compass(session: Session, day: date) -> tuple[date | None, list[dict]]:
-    d = session.execute(select(func.max(CompassDaily.date)).where(CompassDaily.date <= day)).scalar()
+    # rows the Compass build wrote (grp set); auction-only / board-only rows of the same table carry no read
+    d = session.execute(select(func.max(CompassDaily.date)).where(CompassDaily.date <= day,
+                                                                  CompassDaily.grp.is_not(None))).scalar()
     if d is None:
         return None, []
-    cols = [CompassDaily.symbol, CompassDaily.grp, CompassDaily.iv_src] + [getattr(CompassDaily, c) for c in COMPASS_FLOATS]
-    names = ["symbol", "grp", "iv_src", *COMPASS_FLOATS]
-    return d, [dict(zip(names, r, strict=True)) for r in session.execute(select(*cols).where(CompassDaily.date == d))]
+    cols = [CompassDaily.symbol, CompassDaily.grp, CompassDaily.iv_src, CompassDaily.flags, CompassDaily.dv_rank] + \
+        [getattr(CompassDaily, c) for c in COMPASS_FLOATS]
+    names = ["symbol", "grp", "iv_src", "flags", "dv_rank", *COMPASS_FLOATS]
+    return d, [dict(zip(names, r, strict=True)) for r in session.execute(select(*cols).where(CompassDaily.date == d,
+                                                                                    CompassDaily.grp.is_not(None)))]
 
 
 def _stages(session: Session, day: date) -> tuple[date | None, dict[str, dict]]:
@@ -66,12 +69,34 @@ def _earnings(session: Session, day: date) -> dict[str, date]:
     return {s: d for s, d in session.execute(q)}
 
 
+def _flagged(rows: list[dict], st: dict, earn: dict, day: date) -> tuple[list[dict], dict]:
+    """Lists from the stored cx_* flags (the one source); rule inputs and context shown alongside."""
+    merged = []
+    for r in rows:
+        f = set((r.get("flags") or "").split(","))
+        b = next((cx.BUCKET_OF_FLAG[x] for x in f if x in cx.BUCKET_OF_FLAG), None)
+        if b is not None:
+            merged.append({**r, **st.get(r["symbol"], {}), "_bucket": b})
+    picks, counts = cx.pick([{k: v for k, v in m.items() if k != "_bucket"} for m in merged], day, earn)
+    want = {(m["symbol"], m["_bucket"]) for m in merged}
+    picks = [p for p in picks if (p["symbol"], p["bucket"]) in want]
+    for b in cx.BUCKETS:   # counts = what the Compass build flagged
+        counts[b] = sum(1 for m in merged if m["_bucket"] == b)
+    lost = {(m["symbol"], m["_bucket"]) for m in merged} - {(p["symbol"], p["bucket"]) for p in picks}
+    if lost:
+        counts["rules_changed_since_flagged"] = len(lost)
+    return picks, counts
+
+
 def _track(session: Session, day: date) -> dict:
     since = day - timedelta(days=TRACK_DAYS)
-    picks = [{"date": d, "symbol": s, "bucket": b, "spot": sp, "iv30": iv}
-             for d, s, b, sp, iv in session.execute(
-                 select(EquityConvexPick.date, EquityConvexPick.symbol, EquityConvexPick.bucket, EquityConvexPick.spot,
-                        EquityConvexPick.iv30).where(EquityConvexPick.date >= since, EquityConvexPick.date < day))]
+    picks = []
+    for d, s, f, sp, iv in session.execute(
+            select(CompassDaily.date, CompassDaily.symbol, CompassDaily.flags, CompassDaily.close, CompassDaily.iv30)
+            .where(CompassDaily.date >= since, CompassDaily.date < day, CompassDaily.flags.like("%cx_%"))):
+        for x in (f or "").split(","):
+            if x in cx.BUCKET_OF_FLAG:
+                picks.append({"date": d, "symbol": s, "bucket": cx.BUCKET_OF_FLAG[x], "spot": sp, "iv30": iv})
     syms = sorted({p["symbol"] for p in picks})
     bars: dict[str, list] = defaultdict(list)
     for i in range(0, len(syms), 500):
@@ -96,14 +121,7 @@ def run(session: Session, settings: Settings | None = None, day: date | None = N
     if not rows:
         return {"skipped": "no_compass"}
     sdate, st = _stages(session, cdate)
-    merged = [{**r, **st.get(r["symbol"], {})} for r in rows]
-    picks, counts = cx.pick(merged, cdate, _earnings(session, cdate))
-    now = eastern_now().replace(tzinfo=None)
-    db_rows = [{"date": cdate, "symbol": p["symbol"], "computed_at": now, **{k: p.get(k) for k in PICK_COLS}}
-               for p in picks]
-    session.execute(delete(EquityConvexPick).where(EquityConvexPick.date == cdate))   # re-run = replace that day's lists
-    n = store.upsert(session, EquityConvexPick, db_rows, ["date", "symbol"], chunk=500)
-    session.commit()
+    picks, counts = _flagged(rows, st, _earnings(session, cdate), cdate)
     try:
         trk = _track(session, cdate)
     except Exception as exc:  # noqa: BLE001 - the track record is context; today's lists still publish
@@ -120,15 +138,8 @@ def run(session: Session, settings: Settings | None = None, day: date | None = N
     tmp = out.with_suffix(".tmp")
     tmp.write_text(json.dumps(o, separators=(",", ":"), default=str), encoding="utf-8")
     tmp.replace(out)
-    bound.info("convexity.done", asof=o["asof"], asof_stage=o["asof_stage"], rows=n,
-               **{b: counts[b] for b in cx.BUCKETS})
-    try:
-        from trading_intel.scheduler import track
-
-        track.report(rows_attempted=len(rows), rows_written=n)
-    except Exception:  # noqa: S110 - bookkeeping only
-        pass
-    return {"asof": o["asof"], "asof_stage": o["asof_stage"], "rows": n, "counts": counts}
+    bound.info("convexity.done", asof=o["asof"], asof_stage=o["asof_stage"], **{b: counts[b] for b in cx.BUCKETS})
+    return {"asof": o["asof"], "asof_stage": o["asof_stage"], "counts": counts}
 
 
 def main(argv: list[str] | None = None) -> int:

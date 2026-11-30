@@ -256,8 +256,9 @@ def test_collector_budget(monkeypatch, tmp_path):
             cyc += 1
         per_cycle.setdefault(cyc, []).append(name)
     assert all(len(v) <= 3 for v in per_cycle.values())
-    assert all("focus" not in v for c, v in per_cycle.items() if c % 5 == 0)
-    assert all("focus" in v for c, v in per_cycle.items() if c % 5)
+    # 2026-11-25: the ext pull is retired (idx carries 26 expiries) -> focus is pulled every minute
+    assert all("ext" not in v for v in per_cycle.values())
+    assert all(v == ["idx", "vix", "focus"] for v in per_cycle.values())
     assert all(syms == ("NVDA", "AMD") for _i, n, syms in seen if n == "focus")
     assert (tmp_path / "focus_raw_20261120.ndjson.gz").exists()
 

@@ -15,6 +15,7 @@ Manual run:
 """
 from __future__ import annotations
 
+import sys
 import uuid
 
 import structlog
@@ -119,6 +120,12 @@ def main() -> None:
     from trading_intel.clients.convex import ConvexClient
     from trading_intel.memory.db import make_session_factory
 
+    from trading_intel.timeutils import is_trading_session
+
+    if "--force" not in sys.argv and not is_trading_session():
+        # 2026-11-26: weekend runs banked Friday's chain again under Saturday / Sunday dates (11/21, 11/22).
+        print("gex_rolling: not a trading session - skipped (use --force)")
+        return
     settings = get_settings()
     structlog.configure(
         processors=[

@@ -4,8 +4,11 @@ Tao T1/T4/T5, Mithil's "Is it a bottom?" sheet).
 
 Reads banked rows only (quotes_daily, vix_data, breadth_snapshots, the EOD option book via
 get_profile) - no vendor calls. Every item that needs data we don't collect says "no data"
-instead of guessing (spike / new-lows-500 need NYSE+Nasdaq new-high/new-low counts; AAII,
-$DANC and CNBC are manual). Descriptive regime context only (rule 4).
+instead of guessing. 2026-11-22 (monday1 #6): NYSE+Nasdaq common-stock breadth (exchange_breadth job ->
+breadth_snapshots source nyse_nasdaq) turns on the spike / super-spike / new-lows items and the up-volume
+share; the Cboe equity put/call ratio (cboe_putcall job -> flow_snapshots CBOE_EQUITY) replaces the manual
+AAII item and the washout's retail item; the CNBC item reads banked Google-News headlines (news_flags job ->
+documents source cnbc_turmoil). $DANC (manual, no source) was removed. Descriptive regime context only (rule 4).
 """
 from __future__ import annotations
 
@@ -17,7 +20,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from trading_intel.market import bottom_math as bmx
-from trading_intel.memory.models import BreadthSnapshot, QuoteDaily, VixData
+from trading_intel.market import exchange_breadth as xb
+from trading_intel.memory.models import BreadthSnapshot, Document, FlowSnapshot, QuoteDaily, VixData
 
 log = structlog.get_logger(__name__)
 BOARD = ("SPX", "SPY", "QQQ", "IWM", "RSP", "SMH", "DIA")
@@ -55,6 +59,39 @@ def _breadth(session: Session, n: int = 15) -> list[BreadthSnapshot]:
     rows = session.execute(select(BreadthSnapshot).where(BreadthSnapshot.source == "fmp_sp500")
                            .order_by(BreadthSnapshot.ts.desc()).limit(n)).scalars().all()
     return list(reversed(rows))
+
+
+def _xbreadth(session: Session, n: int = 15) -> list[BreadthSnapshot]:
+    """NYSE+Nasdaq common-stock breadth (exchange_breadth job), oldest first."""
+    rows = session.execute(select(BreadthSnapshot).where(BreadthSnapshot.source == "nyse_nasdaq")
+                           .order_by(BreadthSnapshot.ts.desc()).limit(n)).scalars().all()
+    return list(reversed(rows))
+
+
+def _equity_pc(session: Session, n: int = 260) -> list[tuple[date, float]]:
+    """Cboe equity put/call ratio by session, oldest first (cboe_putcall job)."""
+    rows = session.execute(select(FlowSnapshot.ts, FlowSnapshot.put_call_ratio)
+                           .where(FlowSnapshot.symbol == "CBOE_EQUITY", FlowSnapshot.source == "cboe_pc")
+                           .order_by(FlowSnapshot.ts.desc()).limit(n)).all()
+    return [(t.date(), float(v)) for t, v in reversed(rows) if v is not None]
+
+
+def pc_fear(pc: list[tuple[date, float]]) -> dict[str, Any]:
+    """Crowd fear from the equity put/call ratio: 5-day average in the top 10% of its past year
+    (or any day >= 0.80 in the last 10 sessions when the year is not banked yet)."""
+    if not pc:
+        return {"ok": None}
+    vals = [v for _, v in pc]
+    avg5 = sum(vals[-5:]) / len(vals[-5:])
+    out: dict[str, Any] = {"ok": None, "avg5": avg5, "last": vals[-1], "last_day": pc[-1][0],
+                           "max10": max(vals[-10:])}
+    if len(vals) >= 120:
+        avgs = [sum(vals[i - 4:i + 1]) / 5 for i in range(4, len(vals))]
+        rank = sum(a < avg5 for a in avgs) / len(avgs)
+        out.update(rank=rank, ok=rank >= 0.90)
+    else:
+        out["ok"] = out["max10"] >= 0.80
+    return out
 
 
 def _box(item: str, ok: bool | None, detail: str) -> dict[str, Any]:
@@ -96,18 +133,42 @@ def tape_context(session: Session) -> dict[str, Any]:
         h = bmx.macd(c)[2] if len(c) >= 40 else []
         boxes.append(_box("Daily MACD histogram rising", (h[-1] > h[-2]) if h else None,
                           f"{h[-2]:+.1f} -> {h[-1]:+.1f}" if h else ""))
-        boxes.append(_box("Spike signal bounce", None, "needs NYSE+Nasdaq new-high/new-low counts (not collected)"))
-        lows = br[-1].new_lows if br else None
-        boxes.append(_box("New lows < 500", None, f"S&P 500 only: {lows} new lows" if lows is not None else ""))
+        xr = _xbreadth(session)[-10:]
+        spx_by = {x.date: float(x.close) for x in spx}
+        sp = xb.spike_reads([b.ts for b in xr], [b.new_lows for b in xr], [b.n_constituents for b in xr], spx_by)
+        ctx["spike"] = sp
+        if not xr:
+            boxes.append(_box("Spike signal bounce", None, "NYSE+Nasdaq breadth not banked yet (exchange_breadth job)"))
+        elif sp.get("spike_day"):
+            boxes.append(_box("Spike signal bounce", sp["bounce"],
+                              f"spike {sp['spike_lows']} new lows on {sp['spike_day']:%m/%d}; now {sp['latest_lows']}"
+                              + (" - bounced" if sp["bounce"] else " - no bounce yet")))
+        else:
+            boxes.append(_box("Spike signal bounce", False,
+                              f"no new-low spike in 10 sessions (peak {sp.get('peak_lows')} of ~{xr[-1].n_constituents} stocks)"))
+        if xr:
+            lows = xr[-1].new_lows
+            boxes.append(_box("New lows < 500", lows < 500,
+                              f"NYSE+Nasdaq stocks: {lows} new 52-week lows on {xr[-1].ts:%m/%d}"
+                              + (f" (peak {sp['peak_lows']} on {sp['peak_day']:%m/%d})" if sp.get("peak_day") else "")))
+        else:
+            boxes.append(_box("New lows < 500", None, "NYSE+Nasdaq breadth not banked yet"))
         p = bmx.ppo(c) if len(c) >= 30 else []
         boxes.append(_box("SPX 12/26 PPO turning up", (p[-1] > p[-2]) if p else None,
                           f"{p[-2]:+.2f} -> {p[-1]:+.2f}" if p else ""))
-        boxes.append(_box("$DANC trading model rolling over", None, "manual"))
-        shares = [(b.ts, _up_share(b)) for b in br[-10:]]
+        src_br = xr if xr else br
+        shares = [(b.ts, _up_share(b)) for b in src_br[-10:]]
         best = max((s for s in shares if s[1] is not None), key=lambda s: s[1], default=None)
         boxes.append(_box("80%+ up day (last 10 sessions)", None if best is None else best[1] >= 0.80,
-                          f"best {best[1]:.0%} on {best[0]:%m/%d}" if best else ""))
-        boxes.append(_box("AAII sentiment = bearish", None, "manual (aaii.com, Thursdays)"))
+                          (f"best {best[1]:.0%} up volume on {best[0]:%m/%d}"
+                           + (" (NYSE+Nasdaq)" if xr else " (S&P 500)")) if best else ""))
+        pcf = pc_fear(_equity_pc(session))
+        ctx["put_call"] = pcf
+        boxes.append(_box("Crowd buying puts (Cboe equity put/call)", pcf["ok"],
+                          (f"5-day avg {pcf['avg5']:.2f}" + (f", higher than {pcf['rank']:.0%} of the past year"
+                                                             if pcf.get("rank") is not None else "")
+                           + f"; last {pcf['last']:.2f} on {pcf['last_day']:%m/%d}") if pcf.get("avg5") else
+                          "put/call not banked yet (cboe_putcall job)"))
         ftd = bmx.follow_through(c[-40:], [float(x.volume) for x in spy[-40:]] if len(spy) >= 40 else [None] * 40)
         ctx["ftd"] = ftd
         boxes.append(_box("Rally attempt", ftd["state"] in ("rally attempt", "follow-through"),
@@ -116,8 +177,21 @@ def tape_context(session: Session) -> dict[str, Any]:
         boxes.append(_box("Follow-through day", fd is not None,
                           (f"{spx[-40:][fd].date:%m/%d}; gave back {ftd['ftd_gave_back']:.0%} since"
                            if fd is not None and ftd.get("ftd_gave_back") is not None else "")))
-        boxes.append(_box("CNBC 'Markets in Turmoil' (bonus)", None, "manual"))
-        boxes.append(_box("Super spike buy signal", None, "needs NYSE+Nasdaq new-high/new-low counts"))
+        since = spx[-10].date if len(spx) >= 10 else (spx[0].date if spx else date.min)
+        tv = [d for d in session.execute(select(Document).where(Document.source == "cnbc_turmoil")
+                                         .order_by(Document.ingested_at.desc()).limit(10)).scalars().all()
+              if d.ingested_at and d.ingested_at.date() >= since]
+        boxes.append(_box("CNBC 'Markets in Turmoil' (bonus)", bool(tv),
+                          f"aired / reported {tv[0].ingested_at:%m/%d}" if tv else "not aired in the last 10 sessions"))
+        if not xr:
+            boxes.append(_box("Super spike buy signal", None, "NYSE+Nasdaq breadth not banked yet"))
+        elif sp.get("super_day"):
+            boxes.append(_box("Super spike buy signal", sp["super_bounce"],
+                              f"super spike {sp['super_lows']} new lows on {sp['super_day']:%m/%d}"
+                              + (" - bounced" if sp["super_bounce"] else " - no bounce yet")))
+        else:
+            boxes.append(_box("Super spike buy signal", False,
+                              "no super spike (1,000+ or 20%+ of stocks at new lows) in 10 sessions"))
     except Exception:  # noqa: BLE001 - the brief must render without this pillar
         log.warning("brief_tape.checklist_failed", exc_info=True)
     ctx["checklist"] = boxes
@@ -131,11 +205,17 @@ def tape_context(session: Session) -> dict[str, Any]:
                 spx_lows=[float(x.low) for x in spx[-15:]], vix_closes=vc[-15:],
                 open_=float(last.open), low=float(last.low), close=float(last.close),
                 prev_close=float(spx[-2].close), pct50=[b.pct_above_50 for b in br])
+            pcv = (ctx.get("put_call") or {}).get("max10")
+            if pcv is not None:
+                w = ctx["washout"]
+                w["items"]["retail capitulation"] = 1.0 if pcv >= 1.0 else (0.5 if pcv >= 0.80 else 0.0)
+                w["score"] = sum(v for v in w["items"].values() if v is not None)
     except Exception:  # noqa: BLE001
         log.warning("brief_tape.washout_failed", exc_info=True)
     try:
-        by_d = {x.date: float(x.close) for x in spx}
-        pairs = [(v.date, float(v.vix), by_d[v.date]) for v in vix if v.date in by_d]
+        # all banked history, not the 400-row window the checklist uses (more +30% VIX days to score)
+        by_d = {x.date: float(x.close) for x in _bars(session, "SPX", 9000)}
+        pairs = [(v.date, float(v.vix), by_d[v.date]) for v in _vix(session, 9000) if v.date in by_d]
         if pairs:
             ctx["shock"] = bmx.shock_base_rate([p[0] for p in pairs], [p[1] for p in pairs], [p[2] for p in pairs])
     except Exception:  # noqa: BLE001

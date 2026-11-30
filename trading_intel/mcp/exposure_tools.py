@@ -4,7 +4,7 @@ Three tools powering the 6-panel exposure board:
 
     get_exposure_by_strike  — Net DEX + GEX by strike, call/put split
     get_vol_drift           — Intraday realized vol vs 0DTE ATM IV
-    get_net_premium_drift   — Cumulative call $ vs put $ flow
+    get_net_premium_drift   — Cumulative call $ vs put $ flow (tas_daily_flow, root family)
 
 All read from banked NAS data. READ-ONLY, no Convex calls, descriptor only
 (FlashAlpha rule 4). No cloud LLM calls (CLAUDE.md rule 7).
@@ -290,58 +290,52 @@ def get_net_premium_drift(
     *,
     days: int = 5,
 ) -> dict[str, Any]:
-    """Net premium drift: cumulative call vs put notional from flow snapshots.
+    """Net premium drift: cumulative call vs put premium over the last ``days`` sessions.
 
-    Uses ``flow_snapshots`` (one row per 5-min cycle with call/put notional
-    and net_premium). Takes the last snapshot per day over ``days`` trailing
-    days to show whether the tape's dollar flow is call- or put-heavy.
+    2026-11-23: reads ``tas_daily_flow`` (the option-tape roll-up, our owner table for daily flow)
+    summed over the root family (SPX = SPX + SPXW + SPXO). It used to read the 15:30
+    ``flow_snapshots`` pull, which filed $0 calls / $0 puts on 11/23 while the tape held $10B.
 
     Descriptor only (rule 4).
     """
-    from trading_intel.memory.models import FlowSnapshot
+    from trading_intel.flow.roots import root_family
+    from trading_intel.memory.models import TasDailyFlow
 
     sym = symbol.upper()
+    roots = root_family(sym)
     days_c = max(1, min(int(days), 30))
 
-    # Latest snapshot per day — func.date() works on both SQLite and Postgres
-    day_col = func.date(FlowSnapshot.ts)
-    rows = session.execute(
-        select(
-            day_col.label("day"),
-            func.max(FlowSnapshot.ts).label("last_ts"),
-        )
-        .where(FlowSnapshot.symbol == sym)
-        .group_by(day_col)
-        .order_by(day_col.desc())
+    day_rows = session.execute(
+        select(TasDailyFlow.trade_date)
+        .where(TasDailyFlow.root.in_(roots))
+        .group_by(TasDailyFlow.trade_date)
+        .order_by(TasDailyFlow.trade_date.desc())
         .limit(days_c)
-    ).all()
+    ).scalars().all()
+    if not day_rows:
+        return {"symbol": sym, "found": False, "reason": "no tas_daily_flow data"}
 
-    if not rows:
-        return {"symbol": sym, "found": False, "reason": "no flow_snapshot data"}
-
-    # Fetch the actual rows at those timestamps
-    ts_set = [r.last_ts for r in rows]
-    detail_rows = session.execute(
+    sums = session.execute(
         select(
-            FlowSnapshot.ts,
-            FlowSnapshot.call_notional,
-            FlowSnapshot.put_notional,
-            FlowSnapshot.net_premium,
+            TasDailyFlow.trade_date,
+            func.sum(TasDailyFlow.call_notional),
+            func.sum(TasDailyFlow.put_notional),
         )
-        .where(FlowSnapshot.symbol == sym, FlowSnapshot.ts.in_(ts_set))
-        .order_by(FlowSnapshot.ts)
+        .where(TasDailyFlow.root.in_(roots), TasDailyFlow.trade_date.in_(list(day_rows)))
+        .group_by(TasDailyFlow.trade_date)
+        .order_by(TasDailyFlow.trade_date)
     ).all()
 
     series = []
     cum_call = 0.0
     cum_put = 0.0
-    for r in detail_rows:
-        cn = float(r.call_notional) if r.call_notional is not None else 0.0
-        pn = float(r.put_notional) if r.put_notional is not None else 0.0
+    for d, cn, pn in sums:
+        cn = float(cn or 0.0)
+        pn = float(pn or 0.0)
         cum_call += cn
         cum_put += pn
         series.append({
-            "date": _iso_day(r.ts.date() if isinstance(r.ts, datetime) else r.ts),
+            "date": _iso_day(d),
             "call_notional": round(cn, 2),
             "put_notional": round(pn, 2),
             "net": round(cn - pn, 2),
@@ -350,21 +344,22 @@ def get_net_premium_drift(
             "cum_net": round(cum_call - cum_put, 2),
         })
 
-    latest = series[-1] if series else {"cum_net": 0}
+    latest = series[-1]
     return {
         "symbol": sym,
+        "roots": list(roots),
         "found": True,
-        "as_of": _iso_ts(detail_rows[-1].ts) if detail_rows else None,
+        "as_of": series[-1]["date"],
         "days": days_c,
-        "cum_call_notional": latest.get("cum_call", 0),
-        "cum_put_notional": latest.get("cum_put", 0),
-        "cum_net": latest.get("cum_net", 0),
+        "cum_call_notional": latest["cum_call"],
+        "cum_put_notional": latest["cum_put"],
+        "cum_net": latest["cum_net"],
         "bias": (
-            "call-heavy" if latest.get("cum_net", 0) > 0
-            else "put-heavy" if latest.get("cum_net", 0) < 0
+            "call-heavy" if latest["cum_net"] > 0
+            else "put-heavy" if latest["cum_net"] < 0
             else "balanced"
         ),
         "series": series,
         "count": len(series),
-        "units": "$ notional (vendor-scaled)",
+        "units": "$ option premium traded (tape roll-up, prints over the capture floor)",
     }

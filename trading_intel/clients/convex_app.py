@@ -71,6 +71,13 @@ class ConvexAppClient:
             self.login()
         try:
             resp = self._client.request(method, path, json=json, params=params)
+            if resp.status_code >= 500 and path != "/api/access/login":
+                # 2026-11-26: one retry - a single vendor 500 ("TokioPostgres ... Closed") cost the whole
+                # 11/25 desk_und_daily day (und is served for today only).
+                import time
+
+                time.sleep(getattr(self, "_retry_wait_s", 3.0))
+                resp = self._client.request(method, path, json=json, params=params)
             resp.raise_for_status()
             return resp.json()
         except httpx.HTTPStatusError as exc:

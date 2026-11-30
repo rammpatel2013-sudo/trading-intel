@@ -56,24 +56,25 @@ NOT_CHAIN_PARAMS = ["flownet","vflownet","flowratio","vflowratio",
 
 # Pull plan. One request per entry.
 PULLS = [
-    {"name":"idx", "symbols":["SPX","SPY","QQQ"], "exps":list(range(12)), "rng":0.035},
+    # 2026-11-25 (Mithil 11/24: "+-300 if no extra API call", "live vol to 30 days"): 26 listed expiries
+    # (~36 calendar days, so the next monthly is always in - what the old "ext" pull carried) and +-4.2%
+    # (~+-300 SPX pts). Still ONE request a minute; the reply is ~3x bigger. Each pull already logs its
+    # seconds + KB below - if replies get slow, step back to rng 0.035 / 22 expiries. NDX left out (11/24).
+    {"name":"idx", "symbols":["SPX","SPY","QQQ"], "exps":list(range(26)), "rng":0.042},
     # 2026-10-28: 10 expiries so the next monthly (Dec 16) is always in, and
     # rng 5.0 so VIX calls reach ~100 - strikes >=30 carried 10% of Nov 18's
     # implied variance and the old 1.30 stopped at 39. Still ONE request a minute.
     {"name":"vix", "symbols":["VIX"],             "exps":list(range(10)), "rng":5.0},
-    # 2026-11-04 (Straddle + Flow Constellation tabs): expiries 12-25 near the money,
-    # every 5th cycle only (~0.2 request/min, never more than 3 in a minute with the two
-    # above). Written to its OWN file ext_raw_YYYYMMDD.ndjson.gz so nothing that reads
-    # raw_*.ndjson.gz - the Map's All book included - ever sees it (MAP rule).
-    {"name":"ext", "symbols":["SPX","SPY","QQQ"], "exps":list(range(12, 26)), "rng":0.02,
-     "every":5, "file":"ext_raw"},
+    # 2026-11-25: the ext pull (expiries 12-25 every 5th minute, its own ext_raw_ file) is RETIRED - the idx
+    # pull above now carries those expiries every minute. Straddle / Constellation read idx minutes already;
+    # their ext_raw readers stay and simply find no file.
     # 2026-11-20 (focus names): Mithil's up-to-4 picks for today (database table focus_names, set in the
     # cockpit box; a name saved during the session is pulled from the next minute). ONE request for all of them: first 4 expiries (always covers 0-7 DTE), +-12% of spot,
-    # same PARAMS. Skipped on the ext minute so a minute never carries more than 3 requests (idx + vix +
-    # ext, or idx + vix + focus): each pick refreshes 4 minutes in 5. Its OWN file focus_raw_YYYYMMDD so
+    # same PARAMS. 2026-11-25: with the ext pull retired it runs every minute (idx + vix + focus = 3 requests
+    # a minute, the same ceiling as before). Its OWN file focus_raw_YYYYMMDD so
     # nothing that reads raw_*.ndjson.gz - the Map included - ever sees it (MAP rule). No picks = no request.
     {"name":"focus", "symbols":[], "exps":list(range(4)), "rng":0.12,
-     "dynamic":True, "skip_every":5, "file":"focus_raw"},
+     "dynamic":True, "file":"focus_raw"},
 ]
 
 POLL_S     = 60

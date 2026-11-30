@@ -12,13 +12,15 @@ const TG_DEF=[ // id, short label, tracker ids, version, help
   ["d4","Real 5-min charm","D4","v1","Charm = the actual change in delta over the next 5 minutes (instead of rate × 5 min, which overstates the last 10–30 minutes)."],
   ["f2","Levels from raw","F2","v0","Peaks/troughs counted beyond 8% of the RAW field's 95th percentile, not of the colour field (so colour scaling and median removal don't decide which levels count)."],
   ["fx","Display labels","F1 F3–F5","v1","Legend says raw vs median-relative and day vs column scale; flat zone around troughs/peaks; how the lines are found; Smile OFF/ON zero-line check (model-sensitive ≥ 10 pts)."],
-  ["sg","Shadow","SG","v0","Alma's shadow greeks (2026-11-13): IV moves with price by our measured β (the Smile button's β file) along the path from that minute's price. Gamma = gamma + vanna × (IV change per point); Delta pane = the plain option delta at that moving IV, computed directly; charm / vanna use the path IV. Overrides Smile while on (Smile measures the min-variance hedge, a different object - never both). Needs the β file."]];
+  ["sg","Shadow","SG","v0","Alma's shadow greeks (2026-11-13): IV moves with price by our measured β (the Smile button's β file) along the path from that minute's price. Gamma = gamma + vanna × (IV change per point); Delta pane = the plain option delta at that moving IV, computed directly; charm / vanna use the path IV. Overrides Smile while on (Smile measures the min-variance hedge, a different object - never both). Needs the β file."],
+  ["b30","Books 30d","MAP30","v0","2026-11-25 (Mithil 11/24): Week = every expiry 1-7 days out, All = 0DTE + every expiry to 31 days, all books OI + today's live volume (Basis button), price axis ±300 pts. From book30_live.json (same minute pull, no extra vendor call). 0DTE unchanged (±100). Earlier columns use today's volume so far for the 1-31 day books. Turning it on sets left = 0DTE, right = All."]];
 // 2026-11-09: the Density DN1-DN6 and VIX VX1/VX2 toggles moved to the production page as options (OFF by default).
 const TG_SEL={};   // 2026-11-21: B2 retired (production runs one 16:00 clock)
 let TG={}; for(const [id] of TG_DEF) TG[id]=id in TG_SEL?"":false;
 let TG_ANYG=false, TG_GEND=16*60;
 const TG_STATS={rej:0,fill:0,wkLive:0,wkFb:0};
-function tgApply(){ TG_ANYG=!!(TG.c2||TG.d1||TG.d4||TG.sg); }
+let _tgB30Was=null;
+function tgApply(){ TG_ANYG=!!(TG.c2||TG.d1||TG.d4||TG.sg); if(_tgB30Was===false&&TG.b30) tgB30On(); _tgB30Was=!!TG.b30; }   // 2026-11-25 b30: panes 0DTE | All when switched on (not on page load)
 function tgLoad(){ try{ const j=JSON.parse(localStorage.getItem("tg_v1")||"{}"); for(const k in TG) if(k in j) TG[k]=j[k]; }catch(e){} tgApply(); }
 function tgSave(){ try{ localStorage.setItem("tg_v1",JSON.stringify(TG)); }catch(e){} }
 function tgOn(){ return TG_DEF.filter(([id])=>!!TG[id]).map(([id,lb,tid])=>tid+(TG_SEL[id]?" "+TG[id].slice(0,2)+":"+TG[id].slice(2):"")); }
@@ -31,6 +33,7 @@ function tgEarlySim(){ try{ return !!new URLSearchParams(location.search).get("e
 function tgClockSync(){ TG_GEND=MAP_T1; }   // 2026-11-21: production owns the clock (A5 half day, 16:00 feed clock)
 function tgRowsOn(){ return false; }   // B2 / B3 / A5 retired 2026-11-21 (production)
 function tgKey(){ const a=[]; for(const [id] of TG_DEF) if(TG[id]) a.push(id+(TG[id]===true?"":TG[id]));
+  if(TG.b30) a.push(tgB30Key());   // 2026-11-25 new 30-day file = new map
   if(TG.a5) a.push("ec"+tgEarly()); if(TG.c2){ const d=st.live&&st.live[st.sym]; a.push("s0"+(d&&d.spot||0).toFixed(1)); }
   return a.join(","); }
 function tgN(x){ return ncdf(x); }

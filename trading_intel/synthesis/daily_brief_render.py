@@ -452,8 +452,13 @@ def _em_section(ctx: dict[str, Any]) -> str:
 
 def _vol_section(ctx: dict[str, Any]) -> str:
     v = ctx.get("vix") or {}
+    sd = str(ctx.get("session_date") or "")
+    asof = str(v.get("asof") or "")
+    # 2026-11-24: say WHICH session the numbers are, when it is not the last one
+    old = (f'<div class="note"><b class="warn">VIX row for {_esc(sd)} not banked — these are the '
+           f'{_esc(asof or "?")} closes.</b></div>') if sd and asof < sd else ""
     return f"""<h2 class="sec"><span class="n">06</span>Volatility state</h2>
-<div class="card"><div class="lvl">
+<div class="card">{old}<div class="lvl">
 <div class="chip"><span class="lab">VIX</span><b>{_fmt(v.get("vix"),2)}</b></div>
 <div class="chip"><span class="lab">VVIX</span><b>{_fmt(v.get("vvix"),1)}</b></div>
 <div class="chip"><span class="lab">VIX9d / 3m</span><b>{_fmt(v.get("vix9d"),1)} / {_fmt(v.get("vix3m"),1)}</b></div>
@@ -805,6 +810,7 @@ def _market_read_section(ctx: dict[str, Any]) -> str:
         + (f'<div class="lvl">{chips}</div>' if chips else "")
         + overlay
         + (f'<div class="trigs"><div class="hd">Triggers to watch</div>{trigs}</div>' if trigs else "")
+        + "".join(f'<div class="note">Left out: {_esc(d)}</div>' for d in (mr.get("dropped_triggers") or []))
         + flags
         + "</div>"
     )
@@ -907,18 +913,43 @@ def _audit_html(ctx: dict[str, Any]) -> str:
     return ("<br>".join(parts) + "<br>") if parts else ""
 
 
+def _odte_card_section(ctx: dict[str, Any]) -> str:
+    """2026-11-24: the 0DTE card inside the brief (replaces the brief's own MAP + 0DTE gamma map)."""
+    card = ctx.get("odte_card")
+    if not card:
+        return _map_section(ctx)
+    from trading_intel.market.odte_card_render import render_section
+
+    try:
+        body = render_section(card)
+    except Exception:  # noqa: BLE001 - a broken card never blanks the brief
+        return _map_section(ctx)
+    return (f'<h2 class="sec"><span class="n">00a</span>0DTE map — SPX, one book ({_esc(card.get("label"))})</h2>'
+            f'<div class="card" style="padding:6px">{body}</div>')
+
+
+def _tape_or_hidden(ctx: dict[str, Any]) -> str:
+    hidden = ctx.get("tape_hidden")
+    if not hidden:
+        return tape_section(ctx)
+    return ('<h2 class="sec"><span class="n">T</span>Tape pillar — is it a bottom?</h2>'
+            f'<div class="card"><b class="warn">{_esc(hidden)}</b><div class="note">The price board, posture, '
+            'bottom checklist and rally state read SPX daily bars + VIX; shown only when both reach the last '
+            'session.</div></div>')
+
+
 def render_html(ctx: dict[str, Any]) -> str:
     """Render the full daily-brief HTML from the context dict."""
     through = _esc(ctx.get("through_line") or "")
     body = (
         _book_read_html(ctx)
-        + _map_section(ctx)
+        + _odte_card_section(ctx)
         + _map_grade_html(ctx)
         + _expired_html(ctx)
         + _rolloff_html(ctx)
         + _market_read_section(ctx)
-        + tape_section(ctx)
-        + _zero_dte_section(ctx)
+        + _tape_or_hidden(ctx)
+        + ("" if ctx.get("odte_card") else _zero_dte_section(ctx))
         + _index_board(ctx)
         + _mag7_section(ctx)
         + _flows_section(ctx)

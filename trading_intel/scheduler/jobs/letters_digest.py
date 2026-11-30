@@ -131,6 +131,15 @@ def run(
     # Chain off letters_fetch (#13): ensure letter notes are fresh before
     # building the brief. Runs the fetch inline if needed, best-effort.
     _ensure_letters_fetched(session, settings, today)
+    # 2026-11-24: refill the last session's SPX bar / VIX row if the 16:xx collectors missed them
+    # (11/24 brief read 11/20 for both). Best-effort; the brief's freshness gate reports what is left.
+    try:
+        from trading_intel.scheduler.jobs import brief_prefill
+
+        brief_prefill.run(session, settings, today=today)
+    except Exception as exc:  # noqa: BLE001
+        session.rollback()
+        bound.warning("letters_digest.prefill_failed", error=str(exc)[:160])
     if not _upstream_fresh(session, today):
         bound.warning(
             "letters_digest.upstream_stale",

@@ -17,16 +17,21 @@ from pathlib import Path
 DATA_DIR = Path(__file__).resolve().parent / "cvxmap" / "data"
 INK, AX, GRN, RED, AMB, BLU = "#1F2328", "#6B7079", "#2F7D4F", "#B23A2E", "#9A6A12", "#3D63C9"
 BUCKET = {
-    "cheap_up": ("Cheap upside", GRN, "Calls are cheap on a stock in a rising trend. Options price less movement "
-                 "than usual for this name, and the stock is beating the market. Idea space: long calls / call spreads."),
-    "cheap_down": ("Cheap downside", RED, "Puts are cheap on a stock in a falling trend that is lagging the market. "
-                   "Idea space: long puts / put spreads, or a cheap hedge for a related holding."),
-    "rich_sell": ("Rich premium", BLU, "Options are expensive (top 20% of the year, well above recent realised moves) "
-                  "on a stock that is still rising. Idea space: sell puts / put spreads below support, covered calls."),
-    "avoid": ("Avoid selling", AMB, "Options are pricing LESS movement than the stock is actually making, short-dated "
-              "vol is above long-dated, and the trend is down. Selling premium here is picking up nickels."),
+    "cheap_up": ("Cheap upside", GRN, "Calls are cheap on a stock that is rising and beating the market. Options are "
+                 "pricing smaller moves than usual for this stock. Ideas: buy calls or call spreads."),
+    "cheap_down": ("Cheap downside", RED, "Puts are cheap on a stock that is falling and lagging the market. "
+                   "Ideas: buy puts or put spreads, or a cheap hedge for something related you own."),
+    "rich_sell": ("Rich premium", BLU, "Options are expensive (top 20% of the past year, well above how much the stock "
+                  "has really moved) on a stock that is still rising. Ideas: sell puts below support, or covered calls."),
+    "avoid": ("Avoid selling", AMB, "Options are priced for SMALLER moves than the stock is really making, next-month "
+              "options cost more than later ones, and the stock is falling. Selling options here is picking up pennies "
+              "in front of a steamroller."),
 }
 QUAD = {"sell premium": GRN, "buy options": BLU, "high IV, moving - stand aside": RED, "cheap, quiet - spreads": AMB}
+# plain words shown on the page for each quadrant key (the keys come from convexity.json)
+QUAD_PLAIN = {"sell premium": "sell premium: options pricey, ETF calm", "buy options": "buy options: options cheap, ETF moving",
+              "high IV, moving - stand aside": "stay out: options pricey and ETF moving",
+              "cheap, quiet - spreads": "use spreads: options cheap, ETF quiet"}
 
 
 def esc(s) -> str:
@@ -47,6 +52,13 @@ def vp(v) -> str:          # vol points
     return "–" if v is None else f"{100 * v:+.1f}"
 
 
+def _zone(p: dict) -> str:
+    c, lo, hi = p.get("spot"), p.get("vp_val_3m"), p.get("vp_vah_3m")
+    if c is None or lo is None or hi is None:
+        return "–"
+    return "above" if c > hi else "below" if c < lo else "inside"
+
+
 def _table(b: str, rows: list) -> str:
     name, col, about = BUCKET[b]
     if not rows:
@@ -61,10 +73,17 @@ def _table(b: str, rows: list) -> str:
                       f'<td>{esc(p.get("code") or "–")} / W{esc(p.get("wstage") or "–")}</td>'
                       f'<td>{fx(p.get("mrs"), "+.1f")}</td>'
                       f'<td>±{pct(p.get("move20"), 1)}</td><td>{pct(p.get("ret20"), 1, True)}</td>'
+                      f'<td>{fx(p.get("dark_z"), "+.1f", 1, "σ")}</td><td>{fx(p.get("tas_buy_pct"), ".0f", 100, "%")}</td>'
+                      f'<td>{_zone(p)}</td>'
                       f'<td class="e">{esc(p.get("next_earn") or "")}</td></tr>')
-        body = ('<div class="tw"><table><thead><tr><th>Name</th><th>IV30</th><th>IV rank</th><th>IV−HV10</th>'
-                '<th>30/90</th><th>Skew rank</th><th>Stage d/wk</th><th>RS</th><th>20d move priced</th>'
-                f'<th>Last 20d</th><th></th></tr></thead><tbody>{"".join(tr)}</tbody></table></div>')
+        body = ('<div class="tw"><table><thead><tr><th>Name</th><th>Option price</th><th>Price rank</th><th>Extra charge</th>'
+                '<th>Near vs far</th><th>Crash-cover rank</th><th>Stage d/wk</th><th>Strength</th><th>Move priced (20d)</th>'
+                f'<th>Last 20d</th><th>Dark pool</th><th>Tape bought</th><th>Busy zone</th><th></th></tr></thead>'
+                f'<tbody>{"".join(tr)}</tbody></table></div>'
+                '<p class="sm">Context from the same daily row, not part of the rules: <b>Dark pool</b> = off-exchange '
+                'short ratio vs its 20-day normal (FINRA); <b>Tape bought</b> = share of today\'s option money traded at '
+                'the ask (our option tape); <b>Busy zone</b> = where the close sits vs the 3-month price range holding 70% '
+                'of the volume.</p>')
     return f'<section class="bk" style="border-top:4px solid {col}"><h2 style="color:{col}">{esc(name)}</h2><p>{esc(about)}</p>{body}</section>'
 
 
@@ -109,27 +128,29 @@ def _board(board: list) -> str:
     if not board:
         return ""
     smap = _scatter([{**r, "vrp_pts": None if r.get("vrp") is None else 100 * r["vrp"]} for r in board],
-                    "iv_rank", "vrp_pts", (0, 1), (-15, 15), "IV rank (0 = cheapest of the year, 1 = richest)",
-                    "IV30 − HV30, vol pts", (0.5, 0))
-    tmap = _scatter(board, "ts_30_90", "iv_rank", (0.8, 1.2), (0, 1), "IV30 ÷ IV90 (above 1 = short-dated stress)",
-                    "IV rank", (1.0, 0.5))
-    keyh = "".join(f'<span><i style="background:{c}"></i>{esc(k)}</span>' for k, c in QUAD.items())
+                    "iv_rank", "vrp_pts", (0, 1), (-15, 15), "Price rank (0 = cheapest of the year, 1 = most expensive)",
+                    "Extra charge over real moves (points)", (0.5, 0))
+    tmap = _scatter(board, "ts_30_90", "iv_rank", (0.8, 1.2), (0, 1), "Near ÷ far option price (above 1 = worry is near-term)",
+                    "Price rank", (1.0, 0.5))
+    keyh = "".join(f'<span><i style="background:{c}"></i>{esc(QUAD_PLAIN[k])}</span>' for k, c in QUAD.items())
     tr = []
     for r in sorted(board, key=lambda r: (r["grp"], r["symbol"])):
         q = r.get("quad")
         tr.append(f'<tr><td class="s">{esc(r["symbol"])}</td><td>{esc(r["grp"])}</td><td>{pct(r.get("iv30"))}</td>'
                   f'<td>{pct(r.get("hv30"))}</td><td>{vp(r.get("vrp"))}</td><td>{pct(r.get("iv_rank"))}</td>'
                   f'<td>{fx(r.get("ts_30_90"), ".2f")}</td>'
-                  f'<td>{fx(r.get("z20"), "+.1f", 1, "σ")}</td>'
-                  f'<td><span class="q" style="color:{QUAD.get(q or "", AX)}">{esc(q or "–")}</span>'
-                  f'{"" if r.get("iv_src") != "hv20" else " <em>(no option IV: HV20 stand-in)</em>"}</td></tr>')
-    return (f'<section><h2>Cross-asset vol board</h2><p>Same read for the ETF grid (stocks, bonds, commodities, world, '
-            f'sectors, FX, vol). <b>VRP</b> = IV30 minus 30-day realised vol: above 0 = options cost more than the moves. '
-            f'<b>IV rank</b> = where IV30 sits in its own year.</p><div class="key">{keyh}</div>'
-            f'<div class="two"><figure><figcaption>Strategy map</figcaption>{smap}</figure>'
-            f'<figure><figcaption>Term structure vs IV rank</figcaption>{tmap}</figure></div>'
-            f'<div class="tw"><table><thead><tr><th>ETF</th><th>Group</th><th>IV30</th><th>HV30</th><th>VRP</th>'
-            f'<th>IV rank</th><th>30/90</th><th>20d move</th><th>Quadrant</th></tr></thead><tbody>{"".join(tr)}</tbody>'
+                  f'<td>{fx(r.get("z20"), "+.1f", 1, "× normal")}</td>'
+                  f'<td><span class="q" style="color:{QUAD.get(q or "", AX)}">{esc(QUAD_PLAIN.get(q or "", q or "–"))}</span>'
+                  f'{"" if r.get("iv_src") != "hv20" else " <em>(no option data: using past moves)</em>"}</td></tr>')
+    return (f'<section><h2>Across markets: the ETF board</h2><p>The same check for ETFs in stocks, bonds, commodities, '
+            f'countries, sectors, currencies and fear itself. Watch where option prices jump or fall: money often shows up '
+            f'in options before prices move, so this can hint at rotation early. <b>Extra charge</b> = option price minus how '
+            f'much the ETF really moved over 30 days (above 0 = options cost more than the moves). <b>Price rank</b> = how '
+            f'expensive options are vs the past year.</p><div class="key">{keyh}</div>'
+            f'<div class="two"><figure><figcaption>Strategy map: what option prices favour</figcaption>{smap}</figure>'
+            f'<figure><figcaption>Near-term worry vs price rank</figcaption>{tmap}</figure></div>'
+            f'<div class="tw"><table><thead><tr><th>ETF</th><th>Group</th><th>Option price</th><th>Real moves</th>'
+            f'<th>Extra charge</th><th>Price rank</th><th>Near vs far</th><th>20-day move vs normal</th><th>Read</th></tr></thead><tbody>{"".join(tr)}</tbody>'
             f'</table></div></section>')
 
 
@@ -148,11 +169,12 @@ def _track(t: dict) -> str:
                   f'<td>{pct(base)}</td><td style="color:{ec}">{fx(edge, "+.0f", 100, " pts")}</td>'
                   f'<td>{fx(r.get("rv_iv"), ".2f")}</td></tr>')
     return (f'<section><h2>Track record</h2><p>{t.get("lists", 0)} stored lists, {t.get("dates_scored", 0)} with enough '
-            f'history. <b>Hit</b>: cheap upside = touched +1σ (the move IV priced for that horizon); cheap downside = '
-            f'touched −1σ; rich premium = closed above −1σ (a −1σ short put kept); avoid = moved more than 1σ. '
-            f'<b>Base</b> = what a fairly priced option gives. <b>Realised ÷ IV</b> above 1 = options were cheap.</p>'
+            f'history. <b>Hit</b>: cheap upside = the stock rose as far as its options said it might; cheap downside = it fell '
+            f'that far; rich premium = it did not fall that far (a sold put kept its money); avoid = it moved more than '
+            f'options priced. <b>Base</b> = how often that happens when options are fairly priced. <b>Moves ÷ priced</b> '
+            f'above 1 = options were cheap.</p>'
             f'<div class="tw"><table><thead><tr><th>List</th><th>Sessions</th><th>Picks</th><th>Hit</th><th>Base</th>'
-            f'<th>Edge</th><th>Realised ÷ IV</th></tr></thead><tbody>{"".join(tr)}</tbody></table></div></section>')
+            f'<th>Edge</th><th>Moves ÷ priced</th></tr></thead><tbody>{"".join(tr)}</tbody></table></div></section>')
 
 
 CSS = (f"body{{margin:0;font:15px/1.45 system-ui,sans-serif;color:{INK};background:#F4F5F7}}"
@@ -169,6 +191,7 @@ CSS = (f"body{{margin:0;font:15px/1.45 system-ui,sans-serif;color:{INK};backgrou
        f"svg{{width:100%;height:auto}} svg text{{font:11px system-ui,sans-serif;fill:{AX}}} svg .pl{{font-size:10px;fill:{INK}}}"
        f"svg .al{{font-size:11px;fill:{INK}}} .key{{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;margin:4px 0}}"
        ".key i{display:inline-block;width:10px;height:10px;border-radius:5px;margin-right:4px} .q{font-weight:600}"
+       ".sm{font-size:13px;color:#6B7079;margin:6px 0 0}"
        f".rules{{font-size:13px;color:{AX}}}"
        "@media(max-width:820px){.grid,.two{grid-template-columns:1fr}}")
 
@@ -178,20 +201,23 @@ def page(o: dict) -> str:
     c = o.get("counts") or {}
     sk = c.get("skipped") or {}
     lists = "".join(_table(b, picks.get(b) or []) for b in BUCKET)
-    rules = (f'<p class="rules">Stocks: S&amp;P 1500 names with a real option IV (names on the HV20 stand-in are left out: '
+    rules = (f'<p class="rules">Stocks: S&amp;P 1500 names with real option prices (left out for lack of them: '
              f'{sk.get("no_real_iv", 0)}), $ option premium ≥ ${(o.get("rules") or {}).get("min_prem", 5e5) / 1e6:.1f}M '
              f'({sk.get("illiquid", 0)} too thin), no earnings in the next {(o.get("rules") or {}).get("earn_days", 25)} days '
              f'({sk.get("earnings", 0)} left out). Matches before the top-{(o.get("rules") or {}).get("top_n", 15)} cut: '
              + ", ".join(f'{BUCKET[b][0].lower()} {c.get(b, 0)}' for b in BUCKET) +
-             f'. Stages as of {esc(o.get("asof_stage"))}. Descriptors, not trade signals: size, strikes and exits are yours.</p>')
+             f'. Stages as of {esc(o.get("asof_stage"))}. For information only, not trade signals: size, strikes and exits are yours.</p>')
     return (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
             f'<title>Convexity</title><!-- convexity.html - written by scripts/convexity_page.py ({esc(o.get("built"))}); display only (rule 4). -->'
-            f'<style>{CSS}</style></head><body><header><h1>Convexity</h1><span class="asof">options data of {esc(o.get("asof"))}</span>'
+            f'<style>{CSS}</style></head><body><header><h1>Where options look cheap or expensive</h1><span class="asof">options data of {esc(o.get("asof"))}</span>'
             f'<a href="risk.html">Risk page</a></header><main>'
-            f'<section><p>Where options look mispriced against the stock&rsquo;s own trend. Each name lands in at most one list. '
-            f'<b>IV rank</b> = IV30 in its own year (0&ndash;100%). <b>IV&minus;HV10</b> = vol points options charge over the last '
-            f'10 days&rsquo; realised moves. <b>30/90</b> above 1 = short-dated options dearer than long. <b>Stage d/wk</b> = '
-            f'daily code / weekly 30-week stage. <b>RS</b> = Mansfield strength vs SPY (above 0 = beating it).</p>{rules}</section>'
+            f'<section><p>Stocks whose option prices look out of line with the stock&rsquo;s own trend. Each stock is in at most '
+            f'one list. <b>Option price</b> = what options expect the stock to move in a year (%). <b>Price rank</b> = how '
+            f'expensive options are vs the past year (0% cheapest, 100% most expensive). <b>Extra charge</b> = how many '
+            f'points options charge above the stock&rsquo;s real moves in the last 10 days. <b>Near vs far</b> above 1 = '
+            f'next-month options cost more than 3-month ones (worry is near-term). <b>Crash-cover rank</b> = how expensive '
+            f'puts are vs calls, vs the past year. <b>Stage</b> = trend stage (daily / weekly). <b>Strength</b> = vs the '
+            f'S&amp;P 500 (above 0 = beating it).</p>{rules}</section>'
             f'<div class="grid">{lists}</div>{_board(o.get("board") or [])}{_track(o.get("track") or {})}'
             f'</main></body></html>')
 

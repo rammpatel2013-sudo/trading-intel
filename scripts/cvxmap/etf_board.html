@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ETF board · Alt ETF Selects</title>
-<!-- etf_board.html - created 2026-11-19. Copied into scripts/cvxmap/data/ by the etf_board job; reads etf_board.json
+<!-- etf_board.html - created 2026-11-19; 2026-11-23 hidden-rotation view on top (quadrant vs SPY + flow / vol / skew / component-breadth legs). Copied into scripts/cvxmap/data/ by the etf_board job; reads etf_board.json
      (same folder, served by cvxmap-serve on :8899). Display only; every number comes from the NAS DB. -->
 <style>
 :root{--bg:#0b1220;--pane:#111a2e;--rule:#24324d;--fg:#f2f5f8;--dim:#b9c6d8;--up:#3ddc84;--dn:#ff6b6b;--font:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
@@ -22,44 +22,114 @@ tr:hover td{background:#16223a} .up{color:var(--up)} .dn{color:var(--dn)}
 #card .g{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px 14px;font-size:16px} #card b{font-size:20px}
 #card .x{float:right;cursor:pointer;font-size:22px;color:var(--dim)} .note{color:var(--dim);font-size:14px;padding:8px 16px}
 body.phone .ph{display:none}
+#rot{padding:10px 16px 4px;border-bottom:1px solid var(--rule)} #rot h2{font-size:19px;margin:0 0 4px} #rot .plain{color:var(--dim);font-size:15px;margin:0 0 8px}
+.rw{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start} .rw svg{flex:1 1 520px;max-width:760px;background:var(--pane);border-radius:6px}
+.lists{flex:1 1 300px;font-size:16px} .lists h3{font-size:16px;margin:8px 0 4px} .chip{display:inline-block;padding:3px 8px;margin:2px 4px 2px 0;border-radius:4px;cursor:pointer;font-weight:700}
+.qb{background:#0e6b73;color:#fff} .qs{background:#a85a12;color:#fff} .ci{background:#1f6b3d;color:#fff} .co{background:#7a2a2a;color:#fff} .mx{background:#2a3550;color:#cdd}
+.leg{font-weight:700;letter-spacing:2px} .lin{color:var(--up)} .lout{color:var(--dn)} .l0{color:#6b7a93}
 </style>
 </head>
 <body>
 <header><h1>ETF board</h1><span class="sub" id="sub">Loading etf_board.json…</span></header>
+<section id="rot"></section>
 <div class="wrap"><table><thead id="th"></thead><tbody id="tb"></tbody></table></div>
 <div class="note" id="note"></div>
 <div id="card"></div>
 <script>
-const COLS=[["symbol","Symbol",null],["chg_1d","1D %",v=>pct(v,2),1],["chg_5d","5D %",v=>pct(v,2),1],["bsr","BSR",v=>num(v,1),1],
+const RC={"quiet buying":"qb","quiet selling":"qs","confirmed in":"ci","confirmed out":"co","mixed":"mx"};
+const RCOL={"quiet buying":"#2ec4cf","quiet selling":"#ff9f43","confirmed in":"#3ddc84","confirmed out":"#ff6b6b","mixed":"#6b7a93"};
+const READS={"quiet buying":"Price still behind the market, but money and options lean in - possible rotation INTO it.",
+ "quiet selling":"Price still ahead of the market, but money and options lean out - possible rotation OUT of it.",
+ "confirmed in":"Price and the money / options agree: rotating in.","confirmed out":"Price and the money / options agree: rotating out.",
+ "mixed":"No clear rotation - price and the money / options do not line up."};
+function legs(r){ const f=v=>v>0?"<span class='lin'>▲</span>":v<0?"<span class='lout'>▼</span>":"<span class='l0'>·</span>";
+  return r.leg_flow==null&&r.leg_vol==null&&r.leg_skew==null?"–":`<span class="leg">${f(r.leg_flow)}${f(r.leg_vol)}${f(r.leg_skew)}${r.leg_breadth==null?"<span class='l0'>–</span>":f(r.leg_breadth)}</span>`; }
+function spark(r){ const a=r.cb_series||[], p=r.cb_px||[]; if(a.filter(v=>v!=null).length<5) return "";
+  const W=560,H=150,P=8, n=a.length, X=i=>P+i*(W-2*P)/Math.max(1,n-1);
+  const pv=p.filter(v=>v!=null), lo=Math.min(...pv), hi=Math.max(...pv), Yp=v=>H-P-(v-lo)/((hi-lo)||1)*(H-2*P), Yb=v=>H-P-v*(H-2*P);
+  const line=(arr,Y,c,w)=>`<polyline fill="none" stroke="${c}" stroke-width="${w}" points="${arr.map((v,i)=>v==null?null:X(i).toFixed(1)+","+Y(v).toFixed(1)).filter(Boolean).join(" ")}"/>`;
+  return `<div style="margin:4px 0 10px"><span class="sub">Last ${n} sessions: <b style="color:#2ec4cf">% of holdings with a rising 50-day average</b> (0–100%) vs <b style="color:#cfd9e6">${r.symbol} price</b></span>`+
+    `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px;background:#0d1628;border-radius:6px;display:block">`+
+    `<line x1="${P}" x2="${W-P}" y1="${Yb(.5)}" y2="${Yb(.5)}" stroke="#33415c" stroke-dasharray="4 4"/>`+
+    (pv.length>1?line(p,Yp,"#cfd9e6",1.5):"")+line(a,Yb,"#2ec4cf",2.5)+`</svg></div>`; }
+function bread(r){ if(r.cb_ma50_up==null) return "";
+  const p=v=>v==null?"–":Math.round(v*100)+"%", d=r.cb_ma50_chg;
+  return `<p style="margin:4px 0;font-size:16px"><b>Holdings (${r.cb_n||"?"}; ${p(r.cb_cover)} of the fund with data):</b> `+
+    `rising 50-day average ${p(r.cb_ma50_up)} (${d==null?"–":(d>=0?"+":"")+Math.round(d*100)+" pts in 2 weeks"}), rising 30-week ${p(r.cb_ma150_up)} · `+
+    `breakouts in the last 4 weeks ${r.cb_bo_n||0}, still holding ${p(r.cb_bo_hold)}</p>`+spark(r); }
+const COLS=[["symbol","Symbol",null],["rot_read","Rotation",v=>v?`<span class="chip ${RC[v]}">${v}</span>`:"–"],["rot_score","Score",v=>v==null?"–":(v>0?"+":"")+v,1],
+ ["quadrant","vs SPY",v=>v||"–"],["rel20","RS 20D %",v=>pct(v,1),1],["legs","Flow·Vol·Skew·Brd",null],["skew_chg","Skew Δ5D",v=>num(v,1),-1],
+ ["cb_ma50_up","MA50↑ %",v=>v==null?"–":Math.round(v*100)],["cb_ma50_chg","MA50↑ Δ2W",v=>v==null?"–":(v>0?"+":"")+Math.round(v*100),1],["cb_bo_hold","BO hold %",v=>v==null?"–":Math.round(v*100)],["chg_1d","1D %",v=>pct(v,2),1],["chg_5d","5D %",v=>pct(v,2),1],["bsr","BSR",v=>num(v,1),1],
  ["buy_usd","Buying",money],["sell_usd","Selling",money],["strength","Strength",v=>num(v,2),1],["building","Building",v=>num(v,3),1],
  ["corr20","Corr QQQ",v=>num(v,2)],["stretch","Stretch",v=>num(v,2),1],["mo1","Mo1",v=>num(v,2),1],["mo2","Mo2",v=>num(v,2),1],["mo3","Mo3",v=>v==null?"–":String(v)],
  ["price_vol","Price vol",v=>num(v,2)],["relvol","RelVol",v=>num(v,2)],["volume","Volume",v=>v==null?"–":Math.round(v).toLocaleString()],
  ["last","Last",v=>num(v,2)],["vwap","Weighted",v=>num(v,2)],["chg_open","Ch %",v=>pct(v,2),1],["pc_ratio","P/C",v=>num(v,2)],
  ["iv","IV",v=>ivp(v)],["iv_front","Front",v=>ivp(v)],["iv_back","Back",v=>ivp(v)],["iv_diff","Vol diff",v=>ivp(v),1],["iv_chg_1d","IV 1D",v=>num(v,1),1],["iv_chg_5d","IV 5D",v=>num(v,1),1]];
-const PHONE=new Set(["symbol","chg_1d","bsr","corr20","stretch"]);
+const PHONE=new Set(["symbol","rot_read","chg_1d","bsr","quadrant"]);
 function num(v,d){ return v==null||!isFinite(v)?"–":(+v).toFixed(d); }
 function pct(v,d){ return v==null?"–":(v*100).toFixed(d); }
 function ivp(v){ return v==null?"–":(Math.abs(v)<3?(v*100).toFixed(1):(+v).toFixed(1)); }
 function money(v){ if(v==null) return "–"; const a=Math.abs(v); return a>=1e9?"$"+(a/1e9).toFixed(2)+"B":a>=1e6?"$"+(a/1e6).toFixed(1)+"M":"$"+(a/1e3).toFixed(0)+"k"; }
-let J=null, sortK="bsr", asc=false;
+let J=null, sortK="rot_score", asc=false;
 function render(){ if(!J) return; document.body.classList.toggle("phone",innerWidth<700);
   const ph=document.body.classList.contains("phone");
   document.getElementById("th").innerHTML="<tr>"+COLS.map(c=>`<th data-k="${c[0]}" class="${c[0]===sortK?"on":""} ${PHONE.has(c[0])?"":"ph"}">${c[1]}${c[0]===sortK?(asc?" ▲":" ▼"):""}</th>`).join("")+"</tr>";
   const rows=[...J.rows].sort((a,b)=>{ const x=a[sortK], y=b[sortK]; if(x==null&&y==null) return 0; if(x==null) return 1; if(y==null) return -1; return typeof x==="string"?(asc?x.localeCompare(y):y.localeCompare(x)):(asc?x-y:y-x); });
   const mx=Math.max(1,...rows.map(r=>Math.abs(r.bsr||0)).filter(isFinite));
-  document.getElementById("tb").innerHTML=rows.map(r=>"<tr data-s='"+r.symbol+"'>"+COLS.map(c=>{ const v=r[c[0]]; let cls=c[3]&&v!=null?(v>0?"up":v<0?"dn":""):"", st="";
+  document.getElementById("tb").innerHTML=rows.map(r=>"<tr data-s='"+r.symbol+"'>"+COLS.map(c=>{ const v=r[c[0]]; let cls=c[3]&&v!=null?((v*c[3])>0?"up":(v*c[3])<0?"dn":""):"", st="";
       if(c[0]==="bsr"&&v!=null){ const a=Math.min(1,Math.abs(v)/mx); st=`background:${v>0?"rgba(61,220,132,":"rgba(255,107,107,"}${(0.12+0.5*a).toFixed(2)});color:#fff`; cls=""; }
       if(c[0]==="corr20"&&v!=null) st=`background:rgba(127,176,255,${(0.08+0.45*Math.abs(v)).toFixed(2)})`;
-      const txt=c[0]==="symbol"?r.symbol+(r.trades_24h?"<span class='b24'>24</span>":""):c[2](v);
+      const txt=c[0]==="symbol"?r.symbol+(r.trades_24h?"<span class='b24'>24</span>":""):c[0]==="legs"?legs(r):c[2](v);
       return `<td class="${cls} ${PHONE.has(c[0])?"":"ph"}" style="${st}">${txt}</td>`; }).join("")+"</tr>").join("");
   document.querySelectorAll("#th th").forEach(th=>th.onclick=()=>{ const k=th.dataset.k; if(k===sortK) asc=!asc; else { sortK=k; asc=k==="symbol"; } render(); });
   document.querySelectorAll("#tb tr").forEach(tr=>tr.onclick=()=>card(J.rows.find(r=>r.symbol===tr.dataset.s)));
   const nm=J.rows.filter(r=>r.n_minutes).length;
   document.getElementById("sub").textContent=`${J.date} · ${J.rows.length} ETFs · ${nm} with today's 1-minute bars · tap a row for all numbers · tap a header to sort`;
-  document.getElementById("note").textContent=J.note||""; }
+  document.getElementById("note").textContent=J.note||""; rotView(); }
+function rotView(){ const rs=J.rows.filter(r=>r.rs_ratio!=null&&r.rs_mom!=null), el=document.getElementById("rot");
+  if(!rs.length){ el.innerHTML="<h2>Hidden rotation</h2><p class='plain'>Not enough daily history yet (needs ~70 sessions vs SPY).</p>"; return; }
+  const by=k=>J.rows.filter(r=>r.rot_read===k).sort((a,b)=>Math.abs(b.rot_score||0)-Math.abs(a.rot_score||0));
+  const chips=(k)=>{ const a=by(k); return a.length?a.map(r=>`<span class="chip ${RC[k]}" data-s="${r.symbol}">${r.symbol}</span>`).join(""):"<span class='sub'>none today</span>"; };
+  const W=720,H=440,P=34, all=rs.flatMap(r=>[[r.rs_ratio,r.rs_mom],...(r.tail||[])]);
+  const xs=all.map(p=>p[0]), ys=all.map(p=>p[1]);
+  const dx=Math.max(2,...xs.map(x=>Math.abs(x-100)))*1.1, dy=Math.max(1,...ys.map(y=>Math.abs(y-100)))*1.1;
+  const X=x=>P+(x-(100-dx))/(2*dx)*(W-2*P), Y=y=>H-P-(y-(100-dy))/(2*dy)*(H-2*P);
+  let g=`<rect x="${X(100)}" y="${P}" width="${W-P-X(100)}" height="${Y(100)-P}" fill="#3ddc84" opacity=".07"/>`+
+    `<rect x="${P}" y="${P}" width="${X(100)-P}" height="${Y(100)-P}" fill="#2ec4cf" opacity=".07"/>`+
+    `<rect x="${P}" y="${Y(100)}" width="${X(100)-P}" height="${H-P-Y(100)}" fill="#ff6b6b" opacity=".07"/>`+
+    `<rect x="${X(100)}" y="${Y(100)}" width="${W-P-X(100)}" height="${H-P-Y(100)}" fill="#ff9f43" opacity=".07"/>`+
+    `<line x1="${X(100)}" y1="${P}" x2="${X(100)}" y2="${H-P}" stroke="#4a5a78"/><line x1="${P}" y1="${Y(100)}" x2="${W-P}" y2="${Y(100)}" stroke="#4a5a78"/>`+
+    `<text x="${W-P-4}" y="${P+16}" text-anchor="end" fill="#9fb3cc" font-size="14">LEADING</text><text x="${P+4}" y="${P+16}" fill="#9fb3cc" font-size="14">IMPROVING</text>`+
+    `<text x="${P+4}" y="${H-P-6}" fill="#9fb3cc" font-size="14">LAGGING</text><text x="${W-P-4}" y="${H-P-6}" text-anchor="end" fill="#9fb3cc" font-size="14">WEAKENING</text>`+
+    `<text x="${W/2}" y="${H-8}" text-anchor="middle" fill="#7f90aa" font-size="13">stronger than SPY lately →</text>`+
+    `<text x="12" y="${H/2}" fill="#7f90aa" font-size="13" transform="rotate(-90 12 ${H/2})" text-anchor="middle">getting stronger →</text>`;
+  for(const r of [...rs].sort((a,b)=>(a.rot_read==="mixed")-(b.rot_read==="mixed")).reverse()){ const c=RCOL[r.rot_read]||"#6b7a93", hid=r.rot_read==="quiet buying"||r.rot_read==="quiet selling", mx=!r.rot_read||r.rot_read==="mixed";
+    const t=mx?[]:(r.tail||[]); if(t.length>1) g+=`<polyline points="${t.map(p=>X(p[0]).toFixed(1)+","+Y(p[1]).toFixed(1)).join(" ")}" fill="none" stroke="${c}" stroke-width="${hid?2:1}" opacity="${hid?.9:.35}"/>`;
+    g+=`<circle cx="${X(r.rs_ratio)}" cy="${Y(r.rs_mom)}" r="${hid?6:mx?3:4.5}" fill="${c}" opacity="${mx?.6:1}" data-s="${r.symbol}" style="cursor:pointer"><title>${r.symbol} · ${r.quadrant} · ${r.rot_read||""}</title></circle>`+
+       (mx?"":`<text x="${X(r.rs_ratio)+7}" y="${Y(r.rs_mom)+4}" fill="${hid?"#fff":"#cfd9e6"}" font-size="${hid?15:12}" font-weight="${hid?700:500}">${r.symbol}</text>`); }
+  el.innerHTML=`<h2>Hidden rotation</h2><p class="plain">Where each ETF sits vs SPY (price, with its last ~2 weeks as a trail) and whether money and options agree. Grey dots = no clear rotation (tap for the name). `+
+    `Hidden = price says one thing, flow / IV / skew / its own stocks say the other. Not a signal - a place to look.</p>`+
+    `<div class="rw"><svg viewBox="0 0 ${W} ${H}">${g}</svg><div class="lists">`+
+    `<h3>Quiet buying <span class="sub">(price behind SPY, money / options lean in)</span></h3>${chips("quiet buying")}`+
+    `<h3>Quiet selling <span class="sub">(price ahead of SPY, money / options lean out)</span></h3>${chips("quiet selling")}`+
+    `<h3>Confirmed in</h3>${chips("confirmed in")}<h3>Confirmed out</h3>${chips("confirmed out")}`+
+    `<p class="sub">Legs ▲ in / ▼ out / · none: <b>Flow</b> = today's buying vs selling $ and the 10-day build-up agree · `+
+    `<b>Vol</b> = IV down 5 days (calm buying) or up (protection bought) · <b>Skew</b> = puts vs calls 25-delta, cheaper puts = upside bid · `+
+    `<b>Breadth</b> (stock ETFs) = more of its holdings with a rising 50-day average than 2 weeks ago, and recent breakouts holding (– = holds futures / bonds).</p></div></div>`;
+  el.innerHTML+=trackView(J.track);
+  el.querySelectorAll("[data-s]").forEach(x=>x.onclick=()=>card(J.rows.find(r=>r.symbol===x.dataset.s))); }
+function trackView(t){ if(!t||!t.by_read) return "";
+  const H=t.horizons||[5,10,20], reads=["quiet buying","quiet selling","confirmed in","confirmed out","all ETF-days"];
+  if(!t.calls) return `<p class="sub" style="margin:10px 0 0">Paper track: starts with the first stored call (needs 5+ sessions before the first score).</p>`;
+  const cell=x=>!x||!x.n?"<td class='sub'>–</td>":`<td>${x.avg_excess_pct>0?"+":""}${x.avg_excess_pct}% <span class="sub">· ${x.right_pct}% right · n ${x.n}</span></td>`;
+  return `<h3 style="font-size:16px;margin:12px 0 4px">Does it work? Paper track since ${t.since} <span class="sub">(ETF return minus SPY after the call; "right" = moved the read's way)</span></h3>`+
+    `<table style="font-size:15px;max-width:900px"><tr><th style="text-align:left">Read</th>${H.map(h=>`<th>${h} sessions later</th>`).join("")}</tr>`+
+    reads.map(r=>`<tr><td style="text-align:left">${r==="all ETF-days"?"<span class='sub'>all ETF-days (base rate)</span>":`<span class="chip ${RC[r]}">${r}</span>`}</td>${H.map(h=>cell((t.by_read[r]||{})[h])).join("")}</tr>`).join("")+
+    `</table><p class="sub">Not trusted until each read has ~30 calls at 10 sessions and beats the base rate.</p>`; }
 function card(r){ if(!r) return; const el=document.getElementById("card");
-  el.innerHTML=`<span class="x" onclick="this.parentNode.style.display='none'">✕</span><b>${r.symbol}</b> ${r.trades_24h?"<span class='b24'>24</span>":""}<div class="g">`+
-    COLS.slice(1).map(c=>`<div><span class="sub">${c[1]}</span><br>${c[2](r[c[0]])}</div>`).join("")+`<div><span class="sub">Prev close</span><br>${num(r.prev_close,2)}</div><div><span class="sub">H / L</span><br>${num(r.high,2)} / ${num(r.low,2)}</div><div><span class="sub">Corr 10d</span><br>${num(r.corr10,2)}</div><div><span class="sub">Call / put vol</span><br>${r.call_vol==null?"–":Math.round(r.call_vol).toLocaleString()} / ${r.put_vol==null?"–":Math.round(r.put_vol).toLocaleString()}</div></div>`;
+  el.innerHTML=`<span class="x" onclick="this.parentNode.style.display='none'">✕</span><b>${r.symbol}</b> ${r.trades_24h?"<span class='b24'>24</span>":""}`+
+    (r.rot_read?`<p style="margin:6px 0 10px;font-size:17px"><span class="chip ${RC[r.rot_read]}">${r.rot_read}</span> ${READS[r.rot_read]} Price vs SPY: <b>${r.quadrant}</b>; flow·vol·skew·breadth ${legs(r)}</p>`:"")+bread(r)+`<div class="g">`+
+    COLS.slice(1).filter(c=>c[2]).map(c=>`<div><span class="sub">${c[1]}</span><br>${c[2](r[c[0]])}</div>`).join("")+`<div><span class="sub">Prev close</span><br>${num(r.prev_close,2)}</div><div><span class="sub">H / L</span><br>${num(r.high,2)} / ${num(r.low,2)}</div><div><span class="sub">Corr 10d</span><br>${num(r.corr10,2)}</div><div><span class="sub">Call / put vol</span><br>${r.call_vol==null?"–":Math.round(r.call_vol).toLocaleString()} / ${r.put_vol==null?"–":Math.round(r.put_vol).toLocaleString()}</div></div>`;
   el.style.display="block"; }
 async function load(){ try{ const r=await fetch("etf_board.json",{cache:"no-cache"}); if(!r.ok) throw new Error("HTTP "+r.status); J=await r.json(); render(); }
   catch(e){ document.getElementById("sub").textContent="Could not read etf_board.json ("+e.message+") - written by the etf_board job (DSM 16:45 Mon-Fri)."; } }

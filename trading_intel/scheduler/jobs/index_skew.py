@@ -77,6 +77,8 @@ _UPDATE_COLS = (
     "sdex",
     "spx_rr_25d_30d",
     "spx_rr_pctile_252d",
+    "spx_skew_ratio_30d",
+    "spx_skew_ratio_pctile_252d",
     "sdex_pctile_252d",
     "vvix",
     "vix_call_skew_25d",
@@ -311,6 +313,24 @@ CM_RR_MAX_AGE_DAYS = 4
 
 def _cm_rr_for(session: Session, day: date, *, exact: bool = False) -> float | None:
     """SPX 25-delta risk reversal (put IV - call IV, decimal) at the 30d CM rung for ``day``."""
+    w = _cm_wings(session, day, exact=exact)
+    if w is None:
+        return None
+    rr = w[0] - w[1]
+    return rr if np.isfinite(rr) else None
+
+
+def _cm_ratio_for(session: Session, day: date, *, exact: bool = False) -> float | None:
+    """SPX 25-delta skew RATIO (put IV / call IV) at the 30d CM rung - the vol level taken out (0081)."""
+    w = _cm_wings(session, day, exact=exact)
+    if w is None or not w[1]:
+        return None
+    r = w[0] / w[1]
+    return r if np.isfinite(r) else None
+
+
+def _cm_wings(session: Session, day: date, *, exact: bool = False) -> tuple[float, float] | None:
+    """(25-delta put IV, 25-delta call IV) at the 30d CM rung, latest row <= day."""
     rows = session.execute(
         select(VolSurfaceCM.ts, VolSurfaceCM.side, VolSurfaceCM.iv).where(
             VolSurfaceCM.symbol == "SPX",
@@ -327,13 +347,12 @@ def _cm_rr_for(session: Session, day: date, *, exact: bool = False) -> float | N
     put, call = wings.get("put"), wings.get("call")
     if put is None or call is None:
         return None
-    rr = float(put) - float(call)
-    return rr if np.isfinite(rr) else None
+    return float(put), float(call)
 
 
 def backfill_rr_from_cm(session: Session) -> int:
-    """Fill NULL ``spx_rr_25d_30d`` on past rows from vol_surface_cm (same day only), then
-    recompute ``spx_rr_pctile_252d`` for every row from the rows before it. Returns rows filled."""
+    """Fill NULL ``spx_rr_25d_30d`` / ``spx_skew_ratio_30d`` on past rows from vol_surface_cm (same day only), then
+    recompute both percentiles for every row from the rows before it. Returns RR rows filled."""
     rows = session.execute(select(IndexSkewDaily).order_by(IndexSkewDaily.date)).scalars().all()
     filled = 0
     for r in rows:
@@ -342,11 +361,17 @@ def backfill_rr_from_cm(session: Session) -> int:
             if rr is not None:
                 r.spx_rr_25d_30d = rr
                 filled += 1
+        if r.spx_skew_ratio_30d is None:
+            r.spx_skew_ratio_30d = _cm_ratio_for(session, r.date, exact=True)
     hist: list[float] = []
+    rhist: list[float] = []
     for r in rows:
         if r.spx_rr_25d_30d is not None:
             r.spx_rr_pctile_252d = skew_percentile(hist[-252:], r.spx_rr_25d_30d)
             hist.append(float(r.spx_rr_25d_30d))
+        if r.spx_skew_ratio_30d is not None:
+            r.spx_skew_ratio_pctile_252d = skew_percentile(rhist[-252:], r.spx_skew_ratio_30d)
+            rhist.append(float(r.spx_skew_ratio_30d))
     session.flush()
     return filled
 
@@ -396,6 +421,10 @@ def build_row(
     calldex_p, putdex_p, riskdex_p = (
         compute_dex_triplet(surface) if surface is not None else (None, None, None)
     )
+
+    skew_ratio = _cm_ratio_for(session, as_of)
+    ratio_hist = _history_series(session, IndexSkewDaily.spx_skew_ratio_30d, before=as_of, limit=300)
+    ratio_pctile = skew_percentile(ratio_hist[-252:], skew_ratio) if skew_ratio is not None else None
 
     spx_rr_hist = _history_series(session, IndexSkewDaily.spx_rr_25d_30d, before=as_of, limit=300)
     spx_rr_pctile = (
@@ -499,6 +528,8 @@ def build_row(
         "sdex": sdex,
         "spx_rr_25d_30d": spx_rr,
         "spx_rr_pctile_252d": spx_rr_pctile,
+        "spx_skew_ratio_30d": skew_ratio,
+        "spx_skew_ratio_pctile_252d": ratio_pctile,
         "sdex_pctile_252d": sdex_pctile,
         "vvix": vvix,
         "vix_call_skew_25d": vix_skew,

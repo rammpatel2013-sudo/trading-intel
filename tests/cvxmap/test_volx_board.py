@@ -138,7 +138,7 @@ def test_fade_signal_weekend_quote_not_a_new_day():
 
 
 def test_board_carries_the_signal_and_vvix_is_pulled():
-    assert "VVIX" in X.B_IDX
+    assert "VVIX" in X.B_IDX + X.IDX          # 2026-11-22: quoted every minute (IDX), the board reads q too
     b = X.board(_spike_hist(1), {}, TODAY)
     assert b["sig"]["state"]["phase"] == "FIRE"
 

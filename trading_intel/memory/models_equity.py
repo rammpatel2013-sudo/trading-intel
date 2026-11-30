@@ -13,21 +13,20 @@ equity_profiles        sector / industry / exchange per symbol (FMP profile)
 equity_bars            daily OHLCV + market cap (close x point-in-time diluted shares)
 equity_fundamentals    quarterly statements keyed by period end, with the day they became public
 equity_factor_returns  daily factor returns (market, sectors, styles) from the factor risk model
-equity_stock_factors   daily style exposures + the stock's own move (residual) per symbol
+(equity_stock_factors folded into compass_daily fx_* columns in 0078)
 external_nhnl          NYSE / Nasdaq new highs - new lows from thetrading.tools (ADR-009)
 equity_gate_daily      the "safe to buy stocks?" gate (green / amber / red) and its inputs
 equity_candidates      daily candidate list (leaders, coiled springs, breakouts)
 equity_call_iv         90-180 DTE call IV per shortlisted name (the coiled-spring "call bid" check)
 equity_stages          stage per member per day (2026-11-22, Candle Stage rules + weekly stage / Mansfield RS; 0074)
-equity_convex_picks    daily convexity lists (cheap up / cheap down / rich premium / avoid; 0074)
 """
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date
 from typing import Any
 
-from sqlalchemy import JSON, BigInteger, Boolean, Date, DateTime, Float, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, BigInteger, Boolean, Date, Float, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from trading_intel.memory.models import Base
@@ -44,7 +43,7 @@ class EquityMember(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     symbol: Mapped[str] = mapped_column(String(16), index=True)
-    index_code: Mapped[str] = mapped_column(String(8))  # SP500 / SP400 / SP600
+    index_code: Mapped[str] = mapped_column(String(8))  # SP500 / SP400 / SP600 / NDX100
     start_date: Mapped[date | None] = mapped_column(Date)
     end_date: Mapped[date | None] = mapped_column(Date)
     source: Mapped[str] = mapped_column(String(24))  # fmp_sp500_pit / ijh_today / ijr_today
@@ -114,23 +113,6 @@ class EquityFactorReturn(Base):
     kind: Mapped[str | None] = mapped_column(String(8))  # market / sector / style
     n_stocks: Mapped[int | None] = mapped_column(Integer)
     r2: Mapped[float | None] = mapped_column(Float)
-
-
-class EquityStockFactor(Base):
-    __tablename__ = "equity_stock_factors"
-
-    date: Mapped[date] = mapped_column(Date, primary_key=True)
-    symbol: Mapped[str] = mapped_column(String(16), primary_key=True)
-    sector: Mapped[str | None] = mapped_column(String(48))
-    momentum: Mapped[float | None] = mapped_column(Float)
-    size: Mapped[float | None] = mapped_column(Float)
-    value: Mapped[float | None] = mapped_column(Float)
-    beta: Mapped[float | None] = mapped_column(Float)
-    volatility: Mapped[float | None] = mapped_column(Float)
-    quality: Mapped[float | None] = mapped_column(Float)
-    growth: Mapped[float | None] = mapped_column(Float)
-    ret: Mapped[float | None] = mapped_column(Float)  # the stock's return that day
-    resid: Mapped[float | None] = mapped_column(Float)  # its own move (return not explained)
 
 
 class ExternalNhNl(Base):
@@ -214,7 +196,6 @@ EQUITY_TABLES = (
     EquityBar,
     EquityFundamental,
     EquityFactorReturn,
-    EquityStockFactor,
     ExternalNhNl,
     EquityGateDaily,
     EquityCandidate,
@@ -241,35 +222,6 @@ class EquityStage(Base):
     mrs: Mapped[float | None] = mapped_column(Float)         # Mansfield relative strength vs SPY, %
 
 
-class EquityConvexPick(Base):
-    """Daily convexity lists (2026-11-22, scheduler/jobs/convexity.py): one row per listed name per day.
+from trading_intel.memory.models_compass import CompassDaily  # noqa: E402  (equity_daily writes fx_* there)
 
-    ``bucket`` = cheap_up (calls cheap on a rising stock) / cheap_down (puts cheap on a falling stock) /
-    rich_sell (premium rich on a strong stock) / avoid (options underprice the moves on a falling stock).
-    Inputs copied from compass_daily + equity_stages so the list can be re-scored later against equity_bars
-    (paper track). ``move20`` = the 20-session move implied by IV30 (decimal). Descriptor only (rule 4).
-    """
-
-    __tablename__ = "equity_convex_picks"
-
-    date: Mapped[date] = mapped_column(Date, primary_key=True)
-    symbol: Mapped[str] = mapped_column(String(16), primary_key=True)
-    bucket: Mapped[str] = mapped_column(String(12))
-    rank: Mapped[int | None] = mapped_column(Integer)
-    score: Mapped[float | None] = mapped_column(Float)
-    spot: Mapped[float | None] = mapped_column(Float)
-    iv30: Mapped[float | None] = mapped_column(Float)
-    iv_rank: Mapped[float | None] = mapped_column(Float)
-    hv10: Mapped[float | None] = mapped_column(Float)
-    carry: Mapped[float | None] = mapped_column(Float)
-    ts_30_90: Mapped[float | None] = mapped_column(Float)
-    skew25: Mapped[float | None] = mapped_column(Float)
-    skew_rank: Mapped[float | None] = mapped_column(Float)
-    code: Mapped[str | None] = mapped_column(String(2))
-    wstage: Mapped[int | None] = mapped_column(Integer)
-    mrs: Mapped[float | None] = mapped_column(Float)
-    move20: Mapped[float | None] = mapped_column(Float)
-    computed_at: Mapped[datetime | None] = mapped_column(DateTime)
-
-
-EQUITY_TABLES = (*EQUITY_TABLES, EquityStage, EquityConvexPick)
+EQUITY_TABLES = (*EQUITY_TABLES, EquityStage, CompassDaily)

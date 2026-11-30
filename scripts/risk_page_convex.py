@@ -32,6 +32,6 @@ def convex_body(o: dict, n: int = 4) -> str:
         li = "".join(f'<li>{esc(p["symbol"])}<span>{esc(_v(p))}</span></li>' for p in rows) or '<li><span>none today</span></li>'
         boxes.append(f'<div style="border-color:{col}"><b style="color:{col}">{esc(name)}</b> '
                      f'<span>({cnt.get(b, 0)})</span><small>{esc(sub)}</small><ul>{li}</ul></div>')
-    return (f'<div class="cx">{"".join(boxes)}</div><div class="cxl">Options data of {esc(o.get("asof"))} · rank = IV30 in '
-            f'its year · pts = IV30 minus 10-day realised vol · <a href="convexity.html">full lists, ETF vol board, '
+    return (f'<div class="cx">{"".join(boxes)}</div><div class="cxl">Options data of {esc(o.get("asof"))} · rank = how expensive options are vs the past '
+            f'year · pts = how much options charge above the last 10 days&rsquo; real moves · <a href="convexity.html">full lists, ETF vol board, '
             f'track record</a></div>')

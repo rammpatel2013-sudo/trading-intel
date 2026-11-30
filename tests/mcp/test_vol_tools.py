@@ -238,3 +238,13 @@ def test_rv_iv_box_ratio_uses_1m_constant_maturity_iv(session: Session) -> None:
     assert out["iv_1m"] == 0.15 and "constant-maturity" in out["iv_rv_basis"]
     assert out["iv_rv_ratio"] == round(0.15 / rv20, 2)
     assert out["atm_iv"] == 0.08
+
+
+def test_correlation_label_uses_dispersion_too() -> None:
+    """2026-11-23 (Cboe digest): high correlation + sectors splitting apart = theme unwind, not macro."""
+    unwind = vt._correlation_regime(36.0, 0.98, dspx_chg_5d=3.9, dspx_pctile=0.94)
+    macro = vt._correlation_regime(36.0, 0.98, dspx_chg_5d=-1.0, dspx_pctile=0.40)
+    picker = vt._correlation_regime(8.0, 0.20, dspx_chg_5d=0.0, dspx_pctile=0.80)
+    assert unwind.startswith("theme unwind") and macro.startswith("macro move")
+    assert picker.startswith("stock-picker") and vt._correlation_regime(8.0, 0.20).startswith("low correlation")
+    assert vt._dspx_chg([{"dspx": 37.0}, {"dspx": None}, {"dspx": 40.5}], 1) == 3.5

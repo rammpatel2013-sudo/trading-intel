@@ -212,3 +212,26 @@ def test_past_day_rerun_ignores_live_quotes(session: Session):
                      as_of=FRI, live=False)
     row = session.get(VixData, FRI)
     assert row.vix == pytest.approx(40.0) and row.vvix == pytest.approx(150.0)
+
+
+def test_dead_cboe_is_filled_from_fmp(session: Session):
+    """11/23: Cboe live = 403, history file has no row for today yet -> FMP via CVForge fills all five."""
+    fmp = {"VIX": 26.1, "VVIX": 120.5, "VIX9D": 24.0, "VIX3M": 25.2, "VIX6M": 25.9}
+    vix_snapshot.run(session, _fred(), HistCboe({}), as_of=FRI,
+                     index_close=lambda name, d: fmp[name] if d == FRI else None)
+    row = session.get(VixData, FRI)
+    assert (row.vix, row.vvix, row.vix9d, row.vix3m, row.vix6m) == (26.1, 120.5, 24.0, 25.2, 25.9)
+    assert row.vega_zone is not None
+
+
+def test_cboe_wins_over_fmp_and_fmp_failure_is_harmless(session: Session):
+    def boom(name, d):
+        raise RuntimeError("fmp down")
+
+    vix_snapshot.run(session, _fred(), FakeCboe(95.0, {"VIX": 15.0}), as_of=FRI, index_close=boom)
+    row = session.get(VixData, FRI)
+    assert row.vix == pytest.approx(15.0) and row.vvix == pytest.approx(95.0)
+    vix_snapshot.run(session, _fred(), FakeCboe(95.0, {"VIX": 15.0}), as_of=FRI,
+                     index_close=lambda name, d: 99.0)
+    assert session.get(VixData, FRI).vix == pytest.approx(15.0)
+

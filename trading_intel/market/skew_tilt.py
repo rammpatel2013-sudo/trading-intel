@@ -1,0 +1,219 @@
+"""Skew tilt maths for the cockpit Skew tab (2026-11-25, rule tilt-v0). Pure functions, no I/O.
+
+Mithil 11/24 (gexbot / Fredy Sarmiento "SkewBot tilt"): ATM calls rich vs their 30-day normal, dealers re-price,
+then price goes where calls are NOT rich. Our version, tested on 19 days 10/28-11/24 (calls rich near the day's
+high: SPX lower 30 min later 8 of 12; near the low: 17 of 24):
+
+  * from one minute-log line of a symbol's same-day expiry (t, x = price, k strikes, ci / pi = our solved IVs):
+      atm  = average of the call and put IV interpolated at price
+      move = atm x sqrt(minutes to 16:00 / 525,600) x price          (one standard move to the close)
+      d    = half a move, kept between 2 and 8 strikes                (SPX: 10-40 pts)
+      call tilt = (call IV at price + d  - atm) / atm x 2             (up = calls richer)
+      put tilt  = (atm - put IV at price - d) / atm x 2               (down = puts richer; gexbot's sign)
+    then a 3-minute trailing median (one bad quote can't fire a signal)
+  * normal for that minute = mean and spread of the same minute +-7 over the stored days before today
+  * z (in standard deviations) = (tilt - normal mean) / normal spread. The page shows "puts rich" as -z_put so
+    up = richer on both lines.
+  * trade lines: near-the-money buys over the last 10 minutes (vendor buy count, calls and puts apart) / normal for
+    that minute -> "x normal"
+The cockpit (cvx_cockpit.html, Skew tab "Tilt + flex") does the same maths in JavaScript on the live minute log.
+"""
+
+from __future__ import annotations
+
+import math
+from statistics import median
+
+RULE = "tilt-v0"
+OPEN_MIN, LAST_MIN = 9 * 60 + 31, 15 * 60 + 45     # 09:30 carries the pre-open price; the last 15 min swell
+WIN = 7                                            # normal pooled over the same minute +-7
+SMOOTH = 3
+RICH_Z = 1.5
+COOLDOWN = 30
+EVENT_FROM, EVENT_TO = 9 * 60 + 45, 15 * 60 + 30
+
+
+def tmin(t: str) -> int:
+    h, m = str(t)[:5].split(":")
+    return int(h) * 60 + int(m)
+
+
+def interp(ks: list[float], vs: list[float], x: float) -> float | None:
+    pts = [(k, v) for k, v in zip(ks, vs) if v is not None and 0.01 < v < 3]
+    for (a, b), (c, d) in zip(pts, pts[1:]):
+        if a <= x <= c:
+            return b if c == a else b + (d - b) * (x - a) / (c - a)
+    return None
+
+
+def tilt_point(line: dict, step: float) -> dict | None:
+    """One minute-log line -> {m, S, atm, tc, tp, sig} or None."""
+    try:
+        m = tmin(line["t"])
+        S = float(line["x"])
+        ks = [float(k) for k in line["k"]]
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not (OPEN_MIN <= m <= LAST_MIN) or not S:
+        return None
+    ci, pi = line.get("ci") or [], line.get("pi") or []
+    a, b = interp(ks, ci, S), interp(ks, pi, S)
+    if a is None or b is None:
+        return None
+    atm = (a + b) / 2
+    sig = atm * math.sqrt(max(16 * 60 - m, 1) / 525600.0) * S
+    d = min(max(0.5 * sig, 2 * step), 8 * step)
+    c, p = interp(ks, ci, S + d), interp(ks, pi, S - d)
+    if c is None or p is None or atm <= 0:
+        return None
+    return {"m": m, "S": S, "atm": atm, "tc": (c - atm) / atm * 2, "tp": (atm - p) / atm * 2, "sig": sig}
+
+
+def near_buys(line: dict, S: float, sig: float, step: float) -> tuple[float, float]:
+    """Day-cumulative vendor buy counts near the money (|k - S| <= max(move, 3 strikes))."""
+    w = max(sig, 3 * step)
+    cb = pb = 0.0
+    for i, k in enumerate(line.get("k") or []):
+        if abs(float(k) - S) <= w:
+            cb += float((line.get("cvb") or [0] * (i + 1))[i] or 0)
+            pb += float((line.get("pvb") or [0] * (i + 1))[i] or 0)
+    return cb, pb
+
+
+def day_series(lines: list[dict], step: float) -> list[dict]:
+    """A symbol's minute-log lines for one day (time order) -> per-minute points with smoothed tilts and
+    10-minute near-money buy counts (c10 / p10)."""
+    pts, raw = [], []
+    for ln in lines:
+        p = tilt_point(ln, step)
+        if p is None:
+            continue
+        p["cb"], p["pb"] = near_buys(ln, p["S"], p["sig"], step)
+        raw.append((p["tc"], p["tp"]))
+        w = raw[-SMOOTH:]
+        p["tc"], p["tp"] = median([x for x, _ in w]), median([y for _, y in w])
+        pts.append(p)
+    # 10-minute buys: increments of the day-cumulative counters (negative jumps = vendor resets -> 0)
+    inc = []
+    for i, p in enumerate(pts):
+        if i == 0:
+            inc.append((0.0, 0.0))
+            continue
+        inc.append((max(p["cb"] - pts[i - 1]["cb"], 0.0), max(p["pb"] - pts[i - 1]["pb"], 0.0)))
+    for i, p in enumerate(pts):
+        lo = [j for j in range(max(0, i - 9), i + 1) if pts[i]["m"] - pts[j]["m"] < 10]
+        p["c10"] = sum(inc[j][0] for j in lo)
+        p["p10"] = sum(inc[j][1] for j in lo)
+    return pts
+
+
+def baseline(days: list[list[dict]]) -> dict[int, dict]:
+    """Per minute: mean / spread of tc, tp and mean c10 / p10 over the given days (same minute +-WIN)."""
+    by: dict[int, list[dict]] = {}
+    for pts in days:
+        for p in pts:
+            by.setdefault(p["m"], []).append(p)
+    out = {}
+    for m in range(OPEN_MIN, LAST_MIN + 1):
+        pool = [p for k in range(m - WIN, m + WIN + 1) for p in by.get(k, [])]
+        if len(pool) < 20:
+            continue
+
+        def ms(key: str) -> tuple[float, float]:
+            v = [p[key] for p in pool]
+            mu = sum(v) / len(v)
+            sd = math.sqrt(sum((x - mu) ** 2 for x in v) / len(v))
+            return mu, (sd or 1e-9)
+
+        tc, tp = ms("tc"), ms("tp")
+        out[m] = {"tc": tc, "tp": tp, "c10": ms("c10")[0], "p10": ms("p10")[0], "n": len(pool)}
+    return out
+
+
+def score_day(pts: list[dict], base: dict[int, dict]) -> list[dict]:
+    """Add z_call, z_put (gexbot sign), puts_rich (= -z_put), pos_in_range, txc / txp (x normal) to each point."""
+    hi, lo = -1e18, 1e18
+    out = []
+    for p in pts:
+        b = base.get(p["m"])
+        hi, lo = max(hi, p["S"]), min(lo, p["S"])
+        if not b:
+            continue
+        q = dict(p)
+        q["zc"] = (p["tc"] - b["tc"][0]) / b["tc"][1]
+        q["zp"] = (p["tp"] - b["tp"][0]) / b["tp"][1]
+        q["pr"] = -q["zp"]
+        q["pos"] = (p["S"] - lo) / (hi - lo) if hi - lo > 3 else 0.5
+        q["txc"] = p["c10"] / b["c10"] if b["c10"] > 0 else None
+        q["txp"] = p["p10"] / b["p10"] if b["p10"] > 0 else None
+        out.append(q)
+    return out
+
+
+def quadrant(zc: float, pr: float, band: float = 1.0) -> str:
+    """2x2 map: calls rich / cheap x puts rich / cheap ('normal' inside +-band on either axis)."""
+    if abs(zc) < band or abs(pr) < band:
+        return "normal"
+    return ("calls_rich" if zc > 0 else "calls_cheap") + "_" + ("puts_rich" if pr > 0 else "puts_cheap")
+
+
+def _where(pos: float) -> str:
+    return "high" if pos >= 0.6 else ("low" if pos <= 0.4 else "mid")
+
+
+def events(scored: list[dict], spikes: list[tuple[int, float]] | None = None) -> list[dict]:
+    """tilt-v0 events with SPX change 15 / 30 minutes later. spikes = [(minute, x normal)] from the re-price feed."""
+    by_m = {p["m"]: p for p in scored}
+
+    def fwd(m: int, k: int, S: float) -> float | None:
+        f = by_m.get(m + k)
+        return round(f["S"] - S, 2) if f else None
+
+    out, last = [], {"calls": -999, "puts": -999}
+    for p in scored:
+        if not (EVENT_FROM <= p["m"] <= EVENT_TO):
+            continue
+        for side, z in (("calls", p["zc"]), ("puts", p["pr"])):
+            if z >= RICH_Z and p["m"] - last[side] >= COOLDOWN:
+                last[side] = p["m"]
+                out.append({"minute": p["m"], "kind": f"{side}_rich_{_where(p['pos'])}", "z_call": round(p["zc"], 2),
+                            "z_put": round(p["zp"], 2), "pos_in_range": round(p["pos"], 2), "spot": p["S"],
+                            "chg_15m": fwd(p["m"], 15, p["S"]), "chg_30m": fwd(p["m"], 30, p["S"]), "strength": None})
+    # quadrant changes that hold 5 minutes
+    run_q, run_start = None, None
+    for p in scored:
+        q = quadrant(p["zc"], p["pr"])
+        if q != run_q:
+            run_q, run_start = q, p
+            continue
+        if run_start is not None and p["m"] - run_start["m"] == 5 and q != "normal" and EVENT_FROM <= run_start["m"] <= EVENT_TO:
+            s = run_start
+            out.append({"minute": s["m"], "kind": "quad_" + q, "z_call": round(s["zc"], 2), "z_put": round(s["zp"], 2),
+                        "pos_in_range": round(s["pos"], 2), "spot": s["S"], "chg_15m": fwd(s["m"], 15, s["S"]),
+                        "chg_30m": fwd(s["m"], 30, s["S"]), "strength": None})
+    last_sp = -999
+    for m, x in sorted(spikes or []):
+        p = by_m.get(m)
+        if p is None or m - last_sp < 2 or not (EVENT_FROM <= m <= EVENT_TO):
+            continue
+        last_sp = m
+        out.append({"minute": m, "kind": "spike", "z_call": round(p["zc"], 2), "z_put": round(p["zp"], 2),
+                    "pos_in_range": round(p["pos"], 2), "spot": p["S"], "chg_15m": fwd(m, 15, p["S"]),
+                    "chg_30m": fwd(m, 30, p["S"]), "strength": round(x, 2)})
+    return out
+
+
+def tally(rows: list[dict]) -> dict[str, dict]:
+    """Past events by kind: how often SPX was lower 30 min later and the average change."""
+    out: dict[str, dict] = {}
+    for r in rows:
+        c = r.get("chg_30m")
+        if c is None:
+            continue
+        t = out.setdefault(r["kind"], {"n": 0, "down": 0, "sum": 0.0})
+        t["n"] += 1
+        t["down"] += 1 if c < 0 else 0
+        t["sum"] += c
+    for t in out.values():
+        t["avg"] = round(t.pop("sum") / t["n"], 1) if t["n"] else None
+    return out

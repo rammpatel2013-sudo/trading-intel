@@ -183,5 +183,7 @@ def gated_label(label: str, gate: RegimeGate) -> str:
     overlay only ever tightens, never loosens.
     """
     if is_short_vol_label(label) and not gate.short_vol_allowed:
-        return f"{label} — GATED OFF (VIX stress > {ZONE_MID_MAX:.0f})"
+        # 2026-11-26: must fit vol_richness.label String(64) - the longer text (72 chars) made the whole
+        # nightly upsert fail with a DataError on every day VIX > 32 and any name read "rich" (11/22-11/25).
+        return f"{label} — GATED OFF (VIX>{ZONE_MID_MAX:.0f})"
     return label

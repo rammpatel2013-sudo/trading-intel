@@ -36,3 +36,14 @@ def test_gate_for_session_uses_prior_closes_only() -> None:
     out = g.gate_for_session(s, date(2026, 11, 23))
     assert out["count"] == 4 and out["bucket"] == "stop"
     assert all(out["signs"].values())
+
+
+def test_skew_sign_reads_the_ratio_first() -> None:
+    eng = create_engine("sqlite://")
+    IndexSkewDaily.__table__.create(eng)
+    s = Session(eng)
+    s.add(IndexSkewDaily(date=date(2026, 11, 20), spx_rr_pctile_252d=1.0, spx_skew_ratio_pctile_252d=0.62))
+    s.add(IndexSkewDaily(date=date(2026, 11, 13), spx_rr_pctile_252d=0.40))
+    s.flush()
+    assert g._skew_pct(s, date(2026, 11, 23)) == 0.62     # ratio wins: high vol alone does not fire the sign
+    assert g._skew_pct(s, date(2026, 11, 16)) == 0.40     # no ratio that day -> old RR percentile

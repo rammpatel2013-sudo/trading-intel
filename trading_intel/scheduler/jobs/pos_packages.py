@@ -1,7 +1,7 @@
 """pos_packages - created 2026-11-21. SPX spread packages per session -> pos_packages (owner table).
 
-For each session D: reads the SPX/SPXW prints of D from ``tas_prints`` (only prints that belong to a multi-leg
-fill - filtered in SQL), builds package events with trading_intel.positions.packages, and classifies each one with
+For each session D: reads the SPX/SPXW prints of D from ``tas_prints`` (only seconds that printed >= 2 contracts -
+filtered in SQL; equal-size fills and 1:2-type ratio fills are told apart in packages.py), builds package events with trading_intel.positions.packages, and classifies each one with
 the OI change D -> D+1 from the nightly optionsdata.ai files (reports/optionsdata/<YYYYMMDD>/SPX.csv.gz: the file
 written on day X carries OI as of the previous close, so dOI for D = OI(file of the next session) - OI(file of D)).
 Until the next session's file exists the action stays "unknown"; every run redoes the last ``--days`` sessions,
@@ -36,11 +36,11 @@ csv.field_size_limit(10_000_000)
 
 FILL_SQL = """
 WITH f AS (
-  SELECT date_trunc('second', ts) AS s, size FROM tas_prints
+  SELECT date_trunc('second', ts) AS s FROM tas_prints
    WHERE trade_date = :d AND root IN ('SPX', 'SPXW') AND (session IS NULL OR session = 'rth') AND size > 0
-   GROUP BY 1, 2 HAVING count(DISTINCT (root, expiry, strike, cp)) >= 2)
+   GROUP BY 1 HAVING count(DISTINCT (root, expiry, strike, cp)) >= 2)
 SELECT p.ts, p.root, p.expiry, p.strike, p.cp, p.side, p.price, p.size, p.quote_loc
-  FROM tas_prints p JOIN f ON date_trunc('second', p.ts) = f.s AND p.size = f.size
+  FROM tas_prints p JOIN f ON date_trunc('second', p.ts) = f.s
  WHERE p.trade_date = :d AND p.root IN ('SPX', 'SPXW') AND (p.session IS NULL OR p.session = 'rth')
 """
 

@@ -60,6 +60,19 @@ This file is the rulebook for any AI coding assistant (Claude, GPT, Cursor, Copi
 - Log per-call metadata to `am_summaries.tokens_used` and the analog field on other LLM-using tables. Even at $0, latency and output-length drift matter — track them.
 - For chunk tagging during PDF ingestion: batch and use `LLM_TAGGING_MODEL` (smallest of the three Ollama models — currently `qwen2.5:7b`).
 
+### 8. One table, one source of truth (database foundation)
+- **Raw:** one owner table per data source and grain (bars, chains, tape, FINRA, ...). Collectors write only there,
+  upsert on the natural key, never drop or rewrite raw rows. Different grains (per contract, per print, per minute)
+  keep their own owner table, keyed by `symbol` + time.
+- **Read:** ONE derived row per symbol per session = `compass_daily`. Every per-name daily number we compute (IV, skew,
+  dark pool, option tape, volume shelves, stage, scanner flags) is a column there, filled by the Compass build
+  (`trading_intel/compass/enrich.py`), its source table named in `docs/db_dictionary.md`. Rebuildable at any time.
+- **Never** create a side table that copies numbers already stored, and never a new per-symbol daily derived table.
+  Market-level (not per-name) reads go in their job's JSON or an existing market table.
+- New table = hand-written migration + dictionary row (kind + source) + natural key + `ingested_at` in the same ship.
+- `tests/test_db_rules.py` enforces this (ratchet: legacy exceptions listed there may only shrink). A ship whose
+  full `pytest -q` is not green does not ship.
+
 ---
 
 ## Code style

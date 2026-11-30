@@ -263,6 +263,12 @@ def build_odte_card(session: Session, symbol: str = "SPX", as_of: date | None = 
         overnight["oi"] = oi_overnight(stored, prev_rows, day, fwd, 2 * strd, hi_day)
         overnight["prev_book_day"] = prev_books[0].date().isoformat()
         overnight["vol_since_close"] = _since_close(session, sym, prev_books[0].date(), cb.cm_atm_iv(sms, 30))
+    try:   # 2026-11-22 monday1 #9: prior close -> 09:30 drift of SPY/QQQ/IWM + overnight 0DTE tape (owner tables)
+        from trading_intel.market import overnight as onx
+        overnight["session"] = onx.summary(session, fr.expiry)
+    except Exception:  # noqa: BLE001 - the card never fails on the overnight line
+        session.rollback()
+        overnight["session"] = None
     late = _latest_spot(session, sym)
     latest = {"spot": round(late[0], 2), "ts": late[1].isoformat(timespec="minutes"),
               "after_book": late[1] > bdt} if late else None
@@ -296,6 +302,8 @@ def build_odte_card(session: Session, symbol: str = "SPX", as_of: date | None = 
             "levels": f"open interest in {stamp} (posted overnight = positions at the prior close), expiries "
                       f"{floor} to {hi_day}, within {band:,.0f} pts",
             "overnight": "this morning's book vs the previous morning's (same 08:35 time), our own IVs",
+            "overnight_session": "SPY/QQQ/IWM extended-hours minute bars (CVForge) vs the prior close; SPX/SPXW "
+                                 "overnight + pre-market prints on today's expiry (our tape)",
             "one_sigma": "our arithmetic: forward x ATM IV x sqrt(time to settlement)",
         },
         "note": "descriptor, not a signal; risk-neutral odds are not a forecast",

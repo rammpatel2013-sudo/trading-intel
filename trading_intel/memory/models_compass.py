@@ -1,11 +1,15 @@
 """Compass tables (2026-11-20, Macro view). Both DERIVED and rebuildable from owner tables:
 
-auction_daily   one row per name per session from bars_1m (1-minute bars): VWAP, VWAP sigma, volume profile
-                (POC / VAH / VAL), initial balance (first 60 min), day type, open vs prior value, poor high / low.
 compass_daily   one row per name per session: the Compass read (return, sigma-move vs options, HV10 / HV30,
                 IV30 + its 1-year rank, carry, term, skew, Bollinger %B, dark short ratio, $ premium,
                 walls / flip) plus the scanner hits of that day (``flags``), so every scanner can be scored later.
-Created by the hand-written migration ``0068_compass`` (never autogenerate). Descriptors only (rule 4).
+                2026-11-22 (0075): + volume shelves (vp_*: 3-month / 1-year busiest price and 70% value area from
+                daily bars), dollar volume + its rank (dv_*), signed option tape from tas_daily_flow (tas_*), and the
+                convexity buckets as scanner flags (cx_up / cx_down / cx_rich / cx_avoid). ONE per-name daily table:
+                every per-name read goes here (single source of truth) - no side tables that copy these numbers.
+Created by the hand-written migration ``0068_compass`` (never autogenerate); auction_daily (the bars_1m auction
+read: VWAP +- sigma, volume profile POC / VAH / VAL, initial balance, day type, open / close vs value, poor high /
+low) folded into compass_daily columns by 0076 (one row per name per session - CLAUDE.md hard rule 8). Descriptors only (rule 4).
 Units: returns / ratios as fractions, vols as decimals (0.25 = 25%), sigma_move in sigmas, premium in USD.
 """
 
@@ -18,26 +22,16 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from trading_intel.memory.models import Base
 
-AUCTION_FLOATS = "open high low close vwap vwap_sd poc vah val ib_high ib_low".split()
+# auction (from bars_1m) - compass_daily columns since 0076 (auction_daily folded in). Map: C.auction() key -> column
+AUCTION_COLS = {"open": "auc_open", "high": "auc_high", "low": "auc_low", "close": "auc_close", "vwap": "vwap",
+                "vwap_sd": "vwap_sd", "poc": "poc", "vah": "vah", "val": "val", "ib_high": "ib_high", "ib_low": "ib_low"}
 COMPASS_FLOATS = (
     "close ret1 ret5 ret20 sigma_move hv10 hv30 iv30 iv_rank carry ts_30_90 skew25 skew_rank bb_pctb "
-    "dark_ratio dark_z prem_usd prem_x20 call_share gex gex_flip call_wall put_wall"
+    "dark_ratio dark_z prem_usd prem_x20 call_share gex gex_flip call_wall put_wall "
+    # 2026-11-22 (0075): volume shelves from daily bars, dollar volume, signed option tape (tas_daily_flow)
+    "vp_poc_3m vp_val_3m vp_vah_3m vp_poc_1y vp_val_1y vp_vah_1y dv_usd dv_x20 "
+    "tas_prem_usd tas_buy_pct tas_net_delta_usd tas_net_cp_usd"
 ).split()
-
-
-class AuctionDaily(Base):
-    __tablename__ = "auction_daily"
-
-    symbol: Mapped[str] = mapped_column(String(16), primary_key=True)
-    date: Mapped[date] = mapped_column(Date, primary_key=True)
-    day_type: Mapped[str | None] = mapped_column(String(12))        # trend / normal / neutral
-    open_vs_value: Mapped[str | None] = mapped_column(String(8))    # above / in / below the prior value area
-    close_vs_value: Mapped[str | None] = mapped_column(String(8))   # above / in / below today's value area
-    poor_high: Mapped[bool | None] = mapped_column(Boolean)
-    poor_low: Mapped[bool | None] = mapped_column(Boolean)
-    n_minutes: Mapped[int | None] = mapped_column(Integer)
-    source: Mapped[str] = mapped_column(String(16), default="bars_1m")
-    computed_at: Mapped[datetime | None] = mapped_column(DateTime)  # naive Eastern
 
 
 class CompassDaily(Base):
@@ -48,10 +42,28 @@ class CompassDaily(Base):
     grp: Mapped[str | None] = mapped_column(String(16))          # grid group (Indices, Bonds ...) or 'stock'
     iv_src: Mapped[str | None] = mapped_column(String(16))       # cvforge_bank / convex_eod / hv20
     flags: Mapped[str | None] = mapped_column(String(400))       # comma list of scanner ids hit that day
+    dv_rank: Mapped[int | None] = mapped_column(Integer)          # today's $ volume rank in the bars window (1 = top)
+    dv_days: Mapped[int | None] = mapped_column(Integer)          # days ranked
+    dv_last_comp: Mapped[date | None] = mapped_column(Date)       # last earlier day with $ volume >= today's
+    # auction read of the session from bars_1m (0076; was auction_daily) - written by the compass "auction" step
+    day_type: Mapped[str | None] = mapped_column(String(12))        # trend / normal / neutral
+    open_vs_value: Mapped[str | None] = mapped_column(String(8))    # above / in / below the prior value area
+    close_vs_value: Mapped[str | None] = mapped_column(String(8))   # above / in / below today's value area
+    poor_high: Mapped[bool | None] = mapped_column(Boolean)
+    poor_low: Mapped[bool | None] = mapped_column(Boolean)
+    auc_minutes: Mapped[int | None] = mapped_column(Integer)         # 1-minute bars used
+    # ETF board numbers (0077; was etf_board_daily) - written ONLY by the etf_board job for its 48 ETFs
+    mo3: Mapped[int | None] = mapped_column(Integer)                 # momentum count -3..3 (etf_board/calc.py)
+    board_minutes: Mapped[int | None] = mapped_column(Integer)       # 1-minute bars behind buy/sell $
+    rot_read: Mapped[str | None] = mapped_column(String(16))        # hidden-rotation call (0080; etf_board/rotation.py)
+    rot_score: Mapped[int | None] = mapped_column(Integer)           # legs + RS, -5..+5
     computed_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
-for _c in AUCTION_FLOATS:
-    setattr(AuctionDaily, _c, mapped_column(_c, Float, nullable=True))
-for _c in COMPASS_FLOATS:
+BOARD_FLOATS = ("buy_usd sell_usd bsr strength building price_vol stretch mo1 mo2 relvol chg_open corr10_qqq "
+                "corr20_qqq").split()
+# factor model (0078; was equity_stock_factors) - written ONLY by the equity_daily job: style exposures (z-scores vs
+# the S&P 1500 that day) + fx_resid = the stock's own move that day (return not explained by market/sector/styles)
+FACTOR_COLS = {s: f"fx_{s}" for s in ("momentum", "size", "value", "beta", "volatility", "quality", "growth", "resid")}
+for _c in (*COMPASS_FLOATS, *AUCTION_COLS.values(), *BOARD_FLOATS, *FACTOR_COLS.values()):
     setattr(CompassDaily, _c, mapped_column(_c, Float, nullable=True))

@@ -1,0 +1,216 @@
+"""data_watch - created 2026-11-25. Did every daily collector actually put rows in the DB?
+
+Why: on 11/25 we found flowchart_15s and flow_und_daily empty since 11/20 while their job (flow_bank) logged
+"ok" every day - the 16:25 DSM task had been changed to run only the od_flow step. Convex serves those series
+for TODAY only, so 3 sessions were lost and nothing said so. pipeline_runs shows a job ran, not that data
+landed. This job checks the DATA: for each watched owner table, is there a row for the last completed session?
+
+Also lists today's failed pipeline_runs rows. Writes scripts/cvxmap/data/data_watch.json + data_watch.html
+(http://192.168.1.211:8899/data_watch.html); Telegram only with --telegram and only when something is wrong;
+exits 1 when a table is stale so its own pipeline_runs row reads "failed". Read-only on the data tables.
+
+Run (NAS, chained at the END of the existing DSM task "cvx replay" 22:15 - every evening job is done by then;
+no new task):
+    python -m trading_intel.scheduler.jobs.data_watch [--day 2026-11-25] [--telegram]
+"""
+
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import sys
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
+
+import structlog
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from trading_intel.timeutils import eastern_now, is_trading_session
+
+log = structlog.get_logger(__name__)
+OUT_DIR = Path("scripts") / "cvxmap" / "data"
+
+# (table, date/ts column, extra WHERE or "", sessions of lag allowed, what fills it)
+WATCH: tuple[tuple[str, str, str, int, str], ...] = (
+    ("tas_prints", "trade_date", "root IN ('SPX','SPXW')", 0, "tape daemon (run_tas_daemon.sh)"),
+    ("tas_daily_flow", "trade_date", "", 0, "tas_daily_rollup 17:05"),
+    ("flowchart_15s", "trade_date", "", 0, "flow_bank 16:25 (steps und, flowchart, bars_1m)"),
+    ("flow_und_daily", "date", "", 0, "flow_bank 16:25"),
+    ("od_flow_daily", "date", "", 0, "flow_bank od 17:25"),
+    ("bars_1m", "ts", "", 0, "flow_bank 16:25 / letf_close_live / overnight_bars"),
+    ("vix_data", "date", "", 0, "vix_snapshot"),
+    ("index_skew_daily", "date", "", 0, "index skew and vol"),
+    ("iv_tenor_snapshots", "ts", "", 0, "iv_tenor_snapshot 17:05"),
+    ("vol_surface_cm", "ts", "", 0, "collector (vol_surface_cm)"),
+    ("skew_snapshots", "ts", "", 0, "skew_snapshots 17:00"),
+    ("oi_chain_daily", "ts", "", 0, "OI_chain_daily"),
+    ("gex_transition_daily", "ts", "", 0, "gex_transition"),
+    ("map_daily", "date", "", 0, "map_grade 19:00"),
+    ("straddle_snapshots", "date", "", 0, "straddle"),
+    ("letf_close_flow", "date", "", 0, "TI close flow 11:58"),
+    ("compass_daily", "date", "", 0, "TI compass 16:35 / 18:50"),
+    ("equity_bars", "date", "", 0, "TI equity daily"),
+    ("breadth_snapshots", "ts", "", 0, "breadth 18:xx"),
+    ("beta_reset_daily", "date", "", 0, "beta_reset"),
+    ("squeezemetrics_daily", "date", "", 1, "squeezemetrics (posts late)"),
+    ("finra_short_volume", "date", "", 1, "TI finra dix"),
+    # added 2026-11-26 after the full audit (each one was found short or stale that night)
+    ("oi_chain_eod", "ts", "symbol = 'SPX'", 0, "EOD OI chain 17:15"),
+    ("greeks_snapshots", "ts", "source = 'convex'", 0, "trading-intel daily (greeks_snapshot)"),
+    ("gex_rolling", "ts", "", 0, "trading-intel daily (gex_rolling)"),
+    ("vol_richness", "ts", "", 0, "vol richness 18:40"),
+    ("vix_signal_snapshots", "date", "", 0, "vol_tab 22:50"),
+    ("desk_und_daily", "date", "", 0, "TI desk snapshot 17:15"),
+    ("desk_gamma_daily", "date", "", 0, "TI desk brief 19:00"),
+    ("pos_packages", "trade_date", "", 0, "pos_packages 16:25 / 17:25"),
+    ("tas_crowd_minute", "trade_date", "", 0, "tape daemon"),
+)
+# row count for the session vs the median of the sessions before it (inside the 10-day window): under
+# THIN_PCT = "thin". Catches a job that wrote a few rows and said ok (11/25: oi_chain_daily 19 rows vs 579).
+NO_COUNT = {"tas_prints", "bars_1m", "tas_crowd_minute", "oi_chain_eod", "finra_short_volume", "equity_bars"}
+THIN_PCT = 50.0
+HOLIDAYS = {date(2026, 11, 26), date(2026, 12, 25), date(2027, 1, 1)}
+
+
+def last_session(now: datetime) -> date:
+    """Newest session whose evening jobs should be done: today after 20:00 ET, else the session before."""
+    d = now.date() if now.time() >= time(20, 0) else now.date() - timedelta(days=1)
+    while not is_trading_session(d) or d in HOLIDAYS:
+        d -= timedelta(days=1)
+    return d
+
+
+def session_back(d: date, n: int) -> date:
+    while n > 0:
+        d -= timedelta(days=1)
+        if is_trading_session(d) and d not in HOLIDAYS:
+            n -= 1
+    return d
+
+
+def check_table(session: Session, table: str, col: str, where: str, need: date) -> dict:
+    """has = a row dated >= ``need``; newest = max(col) over the last 10 days; rows = that session's row
+    count vs the median of the earlier days in the window (skipped for the big tables in NO_COUNT)."""
+    import statistics
+
+    w = f" AND {where}" if where else ""
+    since = need - timedelta(days=10)
+    out: dict = {"table": table}
+    try:
+        has = session.execute(
+            text(f"SELECT 1 FROM {table} WHERE {col} >= :need{w} LIMIT 1"), {"need": need}  # noqa: S608
+        ).first() is not None
+        newest = session.execute(
+            text(f"SELECT max({col}) FROM {table} WHERE {col} >= :since{w}"), {"since": since}  # noqa: S608
+        ).scalar()
+        if has and table not in NO_COUNT:
+            day = f"date({col})" if session.get_bind().dialect.name == "sqlite" else f"({col})::date"
+            counts = {
+                str(d)[:10]: int(n)
+                for d, n in session.execute(
+                    text(f"SELECT {day} AS d, count(*) FROM {table} WHERE {col} >= :since{w} GROUP BY 1"),  # noqa: S608
+                    {"since": since},
+                )
+            }
+            today = counts.get(need.isoformat(), 0)
+            before = [n for d, n in counts.items() if d < need.isoformat()]
+            out["rows"] = today
+            if len(before) >= 3:
+                med = statistics.median(before)
+                out["rows_normal"] = int(med)
+                if med > 0 and today / med * 100.0 < THIN_PCT:
+                    out["status"] = "thin"
+    except Exception as exc:  # noqa: BLE001
+        session.rollback()
+        return {"table": table, "status": "error", "error": str(exc)[:160]}
+    if isinstance(newest, datetime):
+        newest = newest.date()
+    out["newest"] = newest.isoformat() if hasattr(newest, "isoformat") else (str(newest)[:10] if newest else None)
+    out.setdefault("status", "ok" if has else "stale")
+    return out
+
+
+def failed_runs(session: Session, d: date) -> list[dict]:
+    try:
+        rows = session.execute(
+            text("SELECT job, max(started_at), count(*) FROM pipeline_runs WHERE run_date = :d AND status = 'failed' "
+                 "GROUP BY job ORDER BY job"), {"d": d}
+        ).all()
+    except Exception:  # noqa: BLE001
+        session.rollback()
+        return []
+    return [{"job": j, "last": str(t)[:16], "n": int(n)} for j, t, n in rows]
+
+
+def run(session: Session, *, day: date | None = None, now: datetime | None = None) -> dict:
+    now = now or eastern_now()
+    day = day or last_session(now)
+    out = {"session": day.isoformat(), "checked_at": now.strftime("%Y-%m-%d %H:%M"), "tables": [], "failed_jobs": []}
+    for table, col, where, lag, owner in WATCH:
+        r = check_table(session, table, col, where, session_back(day, lag))
+        r["filled_by"] = owner
+        out["tables"].append(r)
+    out["failed_jobs"] = failed_runs(session, day)
+    out["stale"] = [t["table"] for t in out["tables"] if t["status"] != "ok"]
+    out["ok"] = not out["stale"]
+    return out
+
+
+def _rows_txt(t: dict) -> str:
+    if "rows" not in t:
+        return ""
+    return f" · {t['rows']:,} rows" + (f" (normal {t['rows_normal']:,})" if "rows_normal" in t else "")
+
+
+def render_html(res: dict) -> str:
+    rows = "".join(
+        f"<tr class='{t['status']}'><td>{html.escape(t['table'])}</td><td>{t['status']}</td>"
+        f"<td>{t.get('newest') or t.get('error', '')}{_rows_txt(t)}</td><td>{html.escape(t['filled_by'])}</td></tr>"
+        for t in sorted(res["tables"], key=lambda t: (t["status"] == "ok", t["table"]))
+    )
+    jobs = "".join(f"<li>{html.escape(j['job'])} ({j['n']}x, last {j['last']})</li>" for j in res["failed_jobs"])
+    head = "All daily tables filled" if res["ok"] else f"{len(res['stale'])} table(s) NOT filled"
+    return (
+        "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,"
+        "initial-scale=1'><title>Data watch</title><style>body{font-family:system-ui;margin:12px;max-width:760px}"
+        "td{padding:3px 8px;border-bottom:1px solid #eee;font-size:13px}.stale td,.error td{background:#fde2e1}.thin td{background:#fdf0d5}"
+        "</style></head><body>"
+        f"<h1>Data watch · session {res['session']}</h1><p><b>{head}</b> (checked {res['checked_at']} ET)</p>"
+        f"<table><tr><th>table</th><th>status</th><th>newest</th><th>filled by</th></tr>{rows}</table>"
+        f"<h2>Failed job runs</h2><ul>{jobs or '<li>none</li>'}</ul></body></html>"
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    from trading_intel.config import get_settings
+    from trading_intel.memory.db import make_session_factory
+
+    ap = argparse.ArgumentParser(prog="data_watch")
+    ap.add_argument("--day")
+    ap.add_argument("--telegram", action="store_true")
+    a = ap.parse_args(argv)
+    s = get_settings()
+    with make_session_factory(s)() as session:
+        res = run(session, day=date.fromisoformat(a.day) if a.day else None)
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    (OUT_DIR / "data_watch.json").write_text(json.dumps(res, indent=1), encoding="utf-8", newline="\n")
+    (OUT_DIR / "data_watch.html").write_text(render_html(res), encoding="utf-8", newline="\n")
+    (log.info if res["ok"] else log.warning)("data_watch.done", stale=res["stale"], failed_jobs=len(res["failed_jobs"]))
+    if a.telegram and (res["stale"] or res["failed_jobs"]):
+        from trading_intel.clients.telegram import TelegramClient
+
+        msg = [f"DATA WATCH {res['session']}"]
+        msg += [f"{'SHORT' if t['status'] == 'thin' else 'NOT filled'}: {t['table']} (newest {t.get('newest')}"
+                f"{_rows_txt(t)}) <- {t['filled_by']}"
+                for t in res["tables"] if t["status"] != "ok"]
+        msg += [f"failed job: {j['job']}" for j in res["failed_jobs"]]
+        TelegramClient(s).send_message("\n".join(msg))
+    print(json.dumps({"session": res["session"], "stale": res["stale"],
+                      "failed_jobs": [j["job"] for j in res["failed_jobs"]]}))
+    return 0 if res["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from trading_intel.clients.equity_data import EquityDataSource
 from trading_intel.equity import pipeline as pl
 from trading_intel.mcp import equity_tools as et
+from trading_intel.memory.models_compass import CompassDaily
 from trading_intel.memory.models_equity import (
     EQUITY_TABLES,
     EquityBar,
@@ -17,7 +18,6 @@ from trading_intel.memory.models_equity import (
     EquityFactorReturn,
     EquityGateDaily,
     EquityMember,
-    EquityStockFactor,
     ExternalNhNl,
 )
 from trading_intel.scheduler.jobs import equity_daily, equity_weekly
@@ -83,7 +83,10 @@ def test_weekly_then_daily(session, world, monkeypatch, tmp_path):
     page = tmp_path / "equity.html"
     assert out["page"] == str(page) and "Is it safe to buy stocks?" in page.read_text(encoding="utf-8")
     assert session.execute(select(func.count()).select_from(EquityFactorReturn)).scalar() >= 10
-    assert session.execute(select(func.count()).select_from(EquityStockFactor)).scalar() >= 100
+    fx = select(func.count()).select_from(CompassDaily).where(CompassDaily.fx_resid.is_not(None))
+    assert session.execute(fx).scalar() >= 100  # rule 8: on the one per-name row
+    assert session.execute(select(func.count()).select_from(CompassDaily)  # only fx_* written
+                           .where(CompassDaily.grp.is_not(None))).scalar() == 0
     assert session.execute(select(func.count()).select_from(ExternalNhNl)).scalar() > 0
     cands = session.execute(select(EquityCandidate)).scalars().all()
     assert any(c.list_name == "breakout" and c.symbol == world.all[10] for c in cands)

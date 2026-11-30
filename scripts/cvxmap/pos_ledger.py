@@ -55,9 +55,10 @@ sys.path.insert(0, HERE)
 from cvx_live import decode, exp_date, pm_groups  # noqa: E402
 
 # Ledger parameters (locked 2026-11-03)
-DEPTH = 11              # expiry indexes 0..11
+DEPTH = 30              # calendar days to expiry (was 11; 2026-11-25 Mithil 11/24 "expand live vol to 30 days as it
+                        # might help with our ledger" - the minute pull now lists ~36 days, so 0-30 DTE is covered)
 SYMBOL = "SPX"          # root symbol (SPXW contracts appear as SPX in the chain)
-STRIKE_RANGE = 250      # +-250 pts from spot
+STRIKE_RANGE = 300      # +-300 pts from spot (was 250; the pull now reaches +-4.2%)
 SNAP_WINDOW = (16, 20)  # (hour, minute) ET — start of the snapshot window
 GATE_THRESHOLD = 0.15   # |net|/total within cluster for spread label
 CLUSTER_WIDTH = 100     # pts
@@ -470,17 +471,30 @@ def update_pos_ledger(
     return upserted
 
 
-def reconcile_oi(engine, as_of_date: datetime.date) -> int:
-    """Morning reconciliation: update pos_oi using the fresh OI from today's first pull.
-
-    Called in the morning AFTER the collector's first pull has landed a raw record
-    with the overnight OI.  Reads the first pull's OI for each contract and
-    reconciles against the ledger's oi_current.
-
-    Returns count of rows reconciled.
-    """
+def morning_oi_from_db(engine, as_of_date: datetime.date) -> dict[tuple, int]:
+    """Today's PM-settled SPX OI from the 08:35 book in the DB (oi_chain_eod, source convex_am) - the WHOLE
+    chain. 2026-11-23: the collector's first pull covers only +-3.5% of spot, so 685 of 1,651 changed contracts
+    outside it kept Friday's OI; the DB book had every one right (single source of truth)."""
     from sqlalchemy import text
 
+    sql = text("""
+        SELECT expiry, strike, cp, SUM(oi) AS oi FROM oi_chain_eod
+        WHERE symbol = :symbol AND source = 'convex_am' AND ts >= :d0 AND ts < :d1 AND oi IS NOT NULL
+        GROUP BY expiry, strike, cp
+    """)
+    out: dict[tuple, int] = {}
+    try:
+        with engine.connect() as conn:
+            d0 = datetime.datetime.combine(as_of_date, datetime.time())
+            for r in conn.execute(sql, {"symbol": SYMBOL, "d0": d0, "d1": d0 + datetime.timedelta(days=1)}):
+                out[(str(r.expiry)[:10], float(r.strike), str(r.cp).upper()[:1])] = int(r.oi)
+    except Exception as exc:  # noqa: BLE001 - fall back to the raw file
+        log(f"morning OI from DB failed: {exc}")
+    return out
+
+
+def _morning_oi_from_raw(as_of_date: datetime.date) -> dict[tuple, int]:
+    """Fallback: the collector's first idx pull (+-3.5% of spot only)."""
     # Read the morning's raw to get fresh OI
     raw_path = os.path.join(DATA, f"raw_{as_of_date.strftime('%Y%m%d')}.ndjson.gz")
     if not os.path.exists(raw_path):
@@ -488,7 +502,7 @@ def reconcile_oi(engine, as_of_date: datetime.date) -> int:
         raw_path = os.path.join(DATA, f"raw_{as_of_date.strftime('%Y%m%d')}.ndjson")
         if not os.path.exists(raw_path):
             log(f"no raw file for {as_of_date} — skipping OI reconciliation")
-            return 0
+            return {}
 
     # Just read the first idx record to get morning OI
     opener = gzip.open if raw_path.endswith(".gz") else open
@@ -522,6 +536,27 @@ def reconcile_oi(engine, as_of_date: datetime.date) -> int:
                             if key not in morning_oi:
                                 morning_oi[key] = int(float(oi_val))
             break  # only need the first pull
+
+    return morning_oi
+
+
+def reconcile_oi(engine, as_of_date: datetime.date) -> int:
+    """Morning reconciliation: update pos_oi using the fresh OI from today's first pull.
+
+    Called in the morning AFTER the collector's first pull has landed a raw record
+    with the overnight OI.  Reads the first pull's OI for each contract and
+    reconciles against the ledger's oi_current.
+
+    Returns count of rows reconciled.
+    """
+    from sqlalchemy import text
+
+    morning_oi = morning_oi_from_db(engine, as_of_date)
+    if morning_oi:
+        log(f"morning OI: {len(morning_oi)} contracts from the 08:35 DB book")
+    else:
+        morning_oi = _morning_oi_from_raw(as_of_date)
+        log(f"morning OI: {len(morning_oi)} contracts from the first raw pull (DB book missing)")
 
     if not morning_oi:
         log("no morning OI found in first pull — skipping reconciliation")
@@ -617,12 +652,12 @@ def first_idx_pull_ready(raw_path: str, day: datetime.date) -> bool:
 
 
 def morning_refresh(engine, day: datetime.date, wait_s: int = 1800, poll_s: int = 60) -> int:
-    """Wait for today's first SPX pull, reconcile today's OI into the ledger, re-export ledger.json."""
+    """Wait for today's 08:35 DB book (or the first SPX pull), reconcile today's OI into the ledger, re-export."""
     import time as _time
 
     raw_path = os.path.join(DATA, f"raw_{day.strftime('%Y%m%d')}.ndjson.gz")
     waited = 0
-    while not first_idx_pull_ready(raw_path, day):
+    while not (morning_oi_from_db(engine, day) or first_idx_pull_ready(raw_path, day)):
         if waited >= wait_s:
             log(f"morning: no SPX idx pull for {day} after {wait_s} s - ledger OI left as is")
             return 0

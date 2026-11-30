@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from trading_intel import compass as C
 from trading_intel.chain_bank import BANK_SOURCE
 from trading_intel.memory.models import Base, GreeksChain, GreeksSnapshot, OiChainDaily
-from trading_intel.memory.models_compass import AuctionDaily, CompassDaily
+from trading_intel.memory.models_compass import CompassDaily
 from trading_intel.memory.models_desk import FinraShortVolume
 from trading_intel.memory.models_equity import EquityBar, EquityMember
 from trading_intel.memory.models_flow import Bars1m
@@ -79,7 +79,8 @@ def db(tmp_path):
     T = Base.metadata.tables
     Base.metadata.create_all(eng, tables=[T[t] for t in ("equity_bars", "equity_members", "greeks_snapshots",
                                                          "greeks_chain", "oi_chain_daily", "finra_short_volume",
-                                                         "bars_1m", "auction_daily", "compass_daily")])
+                                                         "bars_1m", "compass_daily",
+                                                         "tas_daily_flow", "equity_stages", "earnings_events")])
     with Session(eng) as s:
         yield s
 
@@ -97,6 +98,12 @@ def test_job_build(db, tmp_path):
         db.add(OiChainDaily(symbol="NVDA", ts=d, source="convex_eod", spot=150, atm_iv_30d=0.40 + 0.002 * i,
                             call_wall=200.0, put_wall=100.0))
         db.add(FinraShortVolume(date=d, symbol="NVDA", short_volume=40 + (i % 3) + (30 if d == DAY else 0), total_volume=100))
+    from trading_intel.memory.models import TasDailyFlow
+    from trading_intel.memory.models_equity import EquityStage
+
+    db.add(TasDailyFlow(trade_date=DAY, root="NVDA", total_notional=5e7, pct_buy=0.62, net_dollar_delta=1e7,
+                        net_premium_call_put=2e7))
+    db.add(EquityStage(date=DAY, symbol="NVDA", code="4A", stage=4, xatr=1.0, wstage=4, mrs=-3.0))
     snap_ts = datetime.combine(DAY, time(16, 5))
     db.add(GreeksSnapshot(symbol="SPY", ts=snap_ts, spot=600, iv30=0.18, iv90=0.17, ts_30_90=1.06, skew25_30=0.05,
                           gex_total=-5.0, gex_flip=float(db.scalar(select(EquityBar.close).where(EquityBar.symbol == "SPY", EquityBar.date == DAY))) * 1.01,
@@ -123,7 +130,30 @@ def test_job_build(db, tmp_path):
     sc = {s["id"]: s for s in j["scanners"]}
     assert "NVDA" in sc["iv_high"]["hits"] and sc["iv_high"]["meaning"]
     assert db.scalar(select(func.count()).select_from(CompassDaily)) == 3
-    assert db.scalar(select(func.count()).select_from(AuctionDaily)) == 1
+    assert db.scalar(select(func.count()).select_from(CompassDaily).where(CompassDaily.poc.is_not(None))) == 1
+    spy_row = db.scalars(select(CompassDaily).where(CompassDaily.symbol == "SPY")).one()   # one row: auction + read
+    assert spy_row.day_type and spy_row.auc_minutes == 390 and spy_row.iv_src == "hv20"
+    row = db.scalars(select(CompassDaily).where(CompassDaily.symbol == "NVDA")).one()     # 0075 columns, one table
+    assert row.tas_buy_pct == 0.62 and row.tas_net_cp_usd == 2e7 and row.vp_poc_3m is not None
+    assert row.dv_rank is not None and row.dv_days >= 100 and nv["wstage"] == 4 and nv["tas_buy_pct"] == 0.62
+    assert [x["symbol"] for x in j["levels"]["index"]] == ["SPY"] and "unusual" in j["levels"]
     J.run(db, day=DAY, steps=("build",), out_dir=tmp_path)                         # re-run: upsert, no duplicates
     assert db.scalar(select(func.count()).select_from(CompassDaily)) == 3
     assert J.run(db, day=date(2026, 11, 21), out_dir=tmp_path) == {"skipped": "not_a_trading_session"}
+
+
+def test_enrich_sets_convexity_flag_and_levels():
+    from trading_intel.compass import enrich as E
+
+    days = [d for d in (DAY - timedelta(days=k) for k in range(300, -1, -1)) if d.weekday() < 5]
+    px = np.linspace(80, 100, len(days))
+    bars = pd.DataFrame({"date": days, "close": px, "high": px + 1, "low": px - 1, "volume": np.full(len(days), 1e6)})
+    r = {"symbol": "AAA", "grp": "stock", "iv_src": "convex_eod", "close": 100.0, "iv30": 0.3, "iv_rank": 0.1,
+         "carry": -0.02, "ts_30_90": 0.9, "skew_rank": 0.5, "prem_usd": 2e6, "flags": []}
+    lv = E.enrich(r, bars, {"tas_buy_pct": 0.7, "tas_prem_usd": 1e6, "tas_net_delta_usd": 1.0, "tas_net_cp_usd": 2.0},
+                  {"code": "2B", "wstage": 2, "mrs": 5.0}, None, DAY)
+    assert "cx_up" in r["flags"] and r["cx_score"] > 0 and r["tas_buy_pct"] == 0.7
+    assert r["vp_poc_3m"] and r["dv_rank"] and lv["m3"]["bars"]
+    r2 = dict(r, flags=[])
+    E.enrich(r2, bars, None, {"code": "2B", "wstage": 2, "mrs": 5.0}, DAY + timedelta(days=10), DAY)   # earnings soon
+    assert not any(f.startswith("cx_") for f in r2["flags"])

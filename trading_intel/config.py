@@ -125,7 +125,7 @@ class Settings(BaseSettings):
     QUOTES_REFRESH_PERIOD: str = "6mo"  # daily-job pull window (enough for rv60)
     # Price-only reference symbols (no options collection) — breadth rails for the
     # Norseman regime monitor: RSP = the average stock, IWM = small caps, SPX/SPY = price.
-    REGIME_REF_SYMBOLS: str = "SPX,SPY,RSP,IWM"
+    REGIME_REF_SYMBOLS: str = "SPX,SPY,RSP,IWM,QQQ,QQEW,IXIC,TSX,NDX"  # 2026-11-22: + Nasdaq 100, avg Nasdaq 100 stock, all-Nasdaq; 2026-11-23: + TSX (S&P/TSX, safe-to-buy card); 2026-11-25: + NDX (CTA flip levels, monday1 #22)
 
     # ── Options flow snapshots ────────────────────────────────────────
     FLOW_TOP_N: int = 10  # largest prints kept per snapshot
@@ -186,7 +186,10 @@ class Settings(BaseSettings):
     LETF_SYMBOLS: str = (
         "TQQQ,SQQQ,SOXL,SOXS,SPXL,SPXU,TNA,TZA,FAS,FAZ,LABU,LABD,"
         "NUGT,DUST,JNUG,JDST,BOIL,KOLD,YINN,YANG,TSLL,TSLQ,NVDL,NVD,"
-        "UPRO,SSO,SDS,SPXS,SH,SPDN,QLD,QID,PSQ"
+        "UPRO,SSO,SDS,SPXS,SH,SPDN,QLD,QID,PSQ,"
+        # 2026-11-25 (monday1 #21): Nomura's other leveraged-ETF groups + the VIX ETPs (etf_flows/registry.py)
+        "USD,SSG,TECL,TECS,ROM,REW,NVDU,NVDX,TSLT,AAPU,MSFU,AMZU,GGLL,METU,MSTU,MSTX,CONL,PLTU,AMDL,"
+        "URTY,SRTY,UWM,TWM,UDOW,SDOW,DDM,DXD,BITX,BITU,SBIT,UGL,GLL,AGQ,ZSL,UVXY,UVIX,SVXY,SVIX,VXX,VIXY"
     )
 
     # ── Factor scoring (ADR-005) ───────────────────────────────

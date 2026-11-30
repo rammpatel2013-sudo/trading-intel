@@ -67,7 +67,7 @@ def page(nxt: dict, split: dict, basis: str) -> str:
     e = html.escape
     b = nxt["bucket"]
     h = ["<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>",
-         "<title>0DTE Sell Gate</title><style>body{font:18px/1.45 system-ui,sans-serif;margin:12px;color:#14181f;background:#fff}"
+         "<title>0DTE Sell Gate - safe to sell same-day options?</title><style>body{font:18px/1.45 system-ui,sans-serif;margin:12px;color:#14181f;background:#fff}"
          "h1{font-size:26px;margin:4px 0}h2{font-size:21px;margin:20px 0 6px}.big{font-size:30px;font-weight:700;color:#fff;"
          "border-radius:10px;padding:12px 14px}.row{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid #d9dee5;"
          "padding:8px 0}.on{color:#b42318;font-weight:700}.off{color:#0f7b55;font-weight:700}.na{color:#5b6675}"
@@ -75,23 +75,24 @@ def page(nxt: dict, split: dict, basis: str) -> str:
          "td:first-child,th:first-child{text-align:left}.note{color:#3d4652;font-size:16px}</style></head><body>"]
     h.append("<h1>0DTE Sell Gate — %s</h1>" % e(nxt["day"]))
     h.append("<div class='big' style='background:%s'>%s</div>" % (BCOL[b], e(BUCKET_PLAIN[b])))
-    h.append("<p class='note'>Imran Lakha's 4 stop signs before selling 0DTE premium, read from the last close.</p>")
+    h.append("<p class='note'>Four warning signs to check before selling same-day (0DTE) options, from Imran Lakha "
+             "(Options Insight). Read from the last close. More signs on = more danger for option sellers.</p>")
     for k, v in nxt["signs"].items():
-        cls, word = ("na", "no data") if v is None else (("on", "ON") if v else ("off", "off"))
+        cls, word = ("na", "no data") if v is None else (("on", "YES") if v else ("off", "no"))
         h.append("<div class='row'><span>%s</span><span class='%s'>%s</span></div>" % (e(PLAIN[k]), cls, word))
     vals = nxt["values"]
     bits = []
     if vals.get("vix") is not None:
         bits.append("VIX %.1f" % vals["vix"])
     if vals.get("skew_pctile") is not None:
-        bits.append("skew at %d%% of its year" % round(vals["skew_pctile"] * 100))
+        bits.append("crash protection pricier than %d%% of the past year" % round(vals["skew_pctile"] * 100))
     if vals.get("front_vol_now") is not None:
-        bits.append("7-day vol %.1f" % (vals["front_vol_now"] * 100))
+        bits.append("this week's option price level %.1f" % (vals["front_vol_now"] * 100))
     if bits:
         h.append("<p class='note'>%s</p>" % e(" · ".join(bits)))
-    h.append("<h2>Would the gate have helped? (seven daily tests, %s basis)</h2>" % e(basis))
-    h.append("<p class='note'>Each replayed day is tagged by its own gate. If the gate works, the 3–4 sign days should "
-             "lose money on the selling tests (1–5, 7) and the 0 sign days should make it.</p>")
+    h.append("<h2>Would this check have helped? (our seven daily practice trades)</h2>")
+    h.append("<p class='note'>Each past day is tagged with its warning count. If the check works, days with 3–4 signs "
+             "should lose money on the option-selling trades (1–5, 7) and days with 0 signs should make money.</p>")
     h.append("<table><tr><th>test</th>" + "".join("<th style='color:%s'>%s</th>" % (BCOL[x], BLABEL[x]) for x in BUCKETS[:3]) + "</tr>")
     for t in TEST_NAMES:
         cells = []
@@ -101,9 +102,9 @@ def page(nxt: dict, split: dict, basis: str) -> str:
         h.append("<tr><td>%s</td>%s</tr>" % (e(t), "".join(cells)))
     h.append("<tr><td><b>days</b></td>%s</tr></table>" % "".join("<td>%d</td>" % len(split["_days"][x]) for x in BUCKETS[:3]))
     if split["_days"]["unknown"]:
-        h.append("<p class='note'>%d replay days had too little data for a read (left out).</p>" % len(split["_days"]["unknown"]))
-    h.append("<p class='note'>v1: sign 2 uses 7-day vol at a fixed delta as a stand-in for fixed-strike vol. "
-             "The gate only tags days; the seven tests' settings stay frozen. Not investment advice.</p></body></html>")
+        h.append("<p class='note'>%d past days had too little data to check (left out).</p>" % len(split["_days"]["unknown"]))
+    h.append("<p class='note'>Version 1: sign 2 uses a simpler stand-in for this week's option prices. The check only "
+             "labels days; the seven practice trades are not changed. For information only - not advice.</p></body></html>")
     return "".join(h)
 
 
@@ -137,7 +138,7 @@ def main() -> None:
     if a.telegram:
         from trading_intel.clients.telegram import TelegramClient
 
-        cap = "0DTE Sell Gate %s: %s" % (nxt["day"], {"sell": "SELL OK", "caution": "CAUTION", "stop": "STOP - no premium selling",
+        cap = "0DTE Sell Gate %s: %s" % (nxt["day"], {"sell": "SELL OK", "caution": "CAUTION", "stop": "STOP - don't sell options today",
                                                        "unknown": "no read"}[nxt["bucket"]])
         print("telegram_sent=", TelegramClient(st).send_document(out, caption=cap))
 

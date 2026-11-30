@@ -125,6 +125,22 @@ def build_server(
             return em.get_vol_control_flow(session, index, window=window)
 
     @mcp.tool()
+    def get_cta_levels(index: str = "SPX") -> dict[str, Any]:
+        """CTA trend model: 1/3/6/12-month windows, each window's flip price for the next close, score,
+        position $ and flows for -5%..+5% moves (McElligott-style CTA read, public replica)."""
+        with session_factory() as session:
+            return em.get_cta_levels(session, index)
+
+    @mcp.tool()
+    def get_spot_vol_regime(days: int = 30) -> dict[str, Any]:
+        """Spot-vol regime label (McElligott read): SPX move x VIX change x skew change -> carry rally / upside
+        chase / hedged sell-off / de-grossing / controlled demolition / orderly dip, 1-day + 3-day + streak."""
+        from trading_intel.market.spot_vol import read_regime
+
+        with session_factory() as session:
+            return read_regime(session, days=days)
+
+    @mcp.tool()
     def get_systematic_flow(index: str | None = None) -> dict[str, Any]:
         """Aggregate systematic (vol-control + CTA + risk-parity) buying across indices."""
         with session_factory() as session:
@@ -752,6 +768,66 @@ def build_server(
         """Cumulative call vs put notional over trailing days — flow bias read."""
         with session_factory() as session:
             return ext.get_net_premium_drift(session, symbol, days=days)
+
+    @mcp.tool()
+    def get_net_drift(
+        symbol: str = "SPX", day: str = "", expiry: str = "0dte", until: str = "", every: int = 5
+    ) -> dict[str, Any]:
+        """Intraday net drift from our tape: running call vs put premium bought minus sold (0DTE OTM by
+        default; expiry="all" for every expiry), spot on the same clock, divergence marks. until="HH:MM" ET
+        cuts the summary; every=N thins the series to one row per N minutes. Descriptor only."""
+        from trading_intel.mcp import net_drift_tool as ndt
+
+        with session_factory() as session:
+            return ndt.get_net_drift(session, symbol, day, expiry=expiry, until=until, every=every)
+
+    @mcp.tool()
+    def get_rare_flow(day: str = "", top: int = 25, min_notional: float = 250_000, include_index: bool = False
+                      ) -> dict[str, Any]:
+        """Rarity flow (Rhodie-style): the day's option contracts ranked by how unusual they are FOR THAT NAME -
+        size / open interest, premium vs the name's normal tape day, busy-name day, first print in the contract,
+        new strike. Score 0-100 (>=50 rare, >=70 very rare) + reasons. Works intraday (raw tape) and on past days.
+        Index roots left out unless include_index. 'trusted' is False until 20 clean tape sessions. Descriptor only."""
+        from datetime import date as _date
+
+        from trading_intel.flow.rarity import rare_flow
+
+        with session_factory() as session:
+            d = _date.fromisoformat(day) if day else None
+            res = rare_flow(session, d, top=top, min_notional=min_notional, include_index=include_index)
+            res["page"] = "http://192.168.1.211:8899/rare_flow.html"
+            return res
+
+    @mcp.tool()
+    def get_theme_baskets(day: str = "") -> dict[str, Any]:
+        """Theme baskets (AI capital, AI software, cyber, defense, medical AI, photonics, robotics, critical
+        minerals, shipping & energy): equal-weight 1/5/20-day return vs SPY, rotation quadrant (leading /
+        weakening / lagging / improving), % above 20/50-day average, signed option $ delta 1d/5d, call share,
+        IV30 / skew 5-day change, best / worst member. Members in trading_intel/themes/__init__.py. Descriptor only."""
+        from datetime import date as _date
+
+        from trading_intel.themes.board import board
+
+        with session_factory() as session:
+            res = board(session, _date.fromisoformat(day) if day else None)
+            res["page"] = "http://192.168.1.211:8899/themes.html"
+            return res
+
+    @mcp.tool()
+    def get_gap_intel(day: str = "", min_gap: float = 1.0, top: int = 25) -> dict[str, Any]:
+        """Morning gaps (from the 09:20 gap_intel pull, stored pre-market minute bars): names gapping up / down vs
+        the prior close with gap in ATRs (big for THIS name at 1+), pre-market volume vs average day, prior
+        session's option tape ($ delta, call share, same way as the gap or not), nearest call / put wall,
+        earnings (AMC / BMO), theme basket. Universe = themes + earnings + top tape names. Descriptor only."""
+        from datetime import date as _date
+
+        from trading_intel.market.gaps import gaps
+        from trading_intel.timeutils import eastern_today
+
+        with session_factory() as session:
+            res = gaps(session, _date.fromisoformat(day) if day else eastern_today(), min_gap=min_gap, top=top)
+            res["page"] = "http://192.168.1.211:8899/gaps.html"
+            return res
 
     tgt.register(mcp, settings)
     p5t.register(mcp, settings, session_factory)

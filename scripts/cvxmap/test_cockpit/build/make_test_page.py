@@ -19,7 +19,9 @@ every 30 min, role labels, hover card, 5-min candles, price tag, contours + pill
 2026-11-19 (night, later): + the Flow panel F1-F3 (tg_flowpanel.js, section 20), Flow tab, OFF by default, display only.
 2026-11-20: + BQ Book clean (tg_book.js, toggle bq in tg_module.js, section 21): 08:35 Week book IV cleaned with provenance.
 2026-11-21: + ORBS+ (tg_orbsplus.js, section 22): Ridge / Flip (OI + vol) / Walls $ (OI + signed) / Notes / Strip (charm + push bars) on the Orbs tab, OFF by default.
-Usage: python make_test_page.py <production cvx_cockpit.html> <out.html>2026-11-21: + C3 + C4 in the same file (no new hooks): 60-session demand / supply zones + dated naked POCs from the vixmap
+Usage: python make_test_page.py <production cvx_cockpit.html> <out.html>2026-11-28: production 0DTE book at its forward (build-queue 0a, mf0Basis in mapRowsAt) - inherited; step 6 matches the
+push line only.
+2026-11-21: + C3 + C4 in the same file (no new hooks): 60-session demand / supply zones + dated naked POCs from the vixmap
 file's "zones", per-minute VIX option volume bars, and a whales-vs-crowd pane (lots) + tape box from vix_whales_live.json
 (whales feed). Only while the Strike map is ON; off = nothing drawn or fetched.
 """
@@ -27,7 +29,7 @@ import sys, hashlib, os
 src, out = sys.argv[1], sys.argv[2]
 P = open(src, encoding="utf-8").read()
 PROD_SHA = hashlib.sha256(P.encode("utf-8")).hexdigest()
-assert PROD_SHA.startswith("a9c05ff16d93aef0"), "production page is not the locked version: " + PROD_SHA[:16]
+assert PROD_SHA.startswith("098745fb918c7a61"), "production page is not the locked version: " + PROD_SHA[:16]
 HERE = os.path.dirname(os.path.abspath(__file__))
 MOD = open(os.path.join(HERE, "tg_module.js"), encoding="utf-8").read()
 UI = open(os.path.join(HERE, "tg_ui.js"), encoding="utf-8").read()
@@ -39,7 +41,8 @@ SM = open(os.path.join(HERE, "tg_strike.js"), encoding="utf-8").read()   # 2026-
 VS = open(os.path.join(HERE, "tg_vixmap.js"), encoding="utf-8").read()   # 2026-11-19 VIX map Strike map (C1 + C2)
 FP = open(os.path.join(HERE, "tg_flowpanel.js"), encoding="utf-8").read()   # 2026-11-19 Flow panel F1-F3
 OP = open(os.path.join(HERE, "tg_orbsplus.js"), encoding="utf-8").read()   # 2026-11-21 Orbs+ (replay features live)
-MOD = MOD.replace("__TG_PAGE_V__", "test-" + hashlib.sha256((MOD + UI + DL + LN + PF + CO + SM + VS + FP + OP).encode("utf-8")).hexdigest()[:12])
+BK = open(os.path.join(HERE, "tg_books.js"), encoding="utf-8").read()   # 2026-11-25 Books 30d (MAP +-300, Week 1-7, All to 31 days)
+MOD = MOD.replace("__TG_PAGE_V__", "test-" + hashlib.sha256((MOD + UI + DL + LN + PF + CO + SM + VS + FP + OP + BK).encode("utf-8")).hexdigest()[:12])
 H = P
 def rep(old, new, count=1):
     global H
@@ -86,7 +89,7 @@ rep("let MAP_T1 = 16*60; const MAP_T0 = 8*60, MAP_STEP = 2, MAP_SUB = 2, MAP_OPE
     "let MAP_T1 = 16*60; const MAP_T0 = 8*60, MAP_STEP = 2, MAP_SUB = 2, MAP_OPEN = 9*60+30;   // TEST: MAP_T1 is let (A5)")
 # 3. module after PHI
 anchor = "const PHI = x => Math.exp(-x*x/2)*0.398942280401433;\n"
-rep(anchor, anchor + MOD + "\n" + DL + "\n" + LN + "\n" + PF + "\n" + CO + "\n" + SM + "\n" + VS + "\n" + FP + "\n" + OP + "\n")
+rep(anchor, anchor + MOD + "\n" + DL + "\n" + LN + "\n" + PF + "\n" + CO + "\n" + SM + "\n" + VS + "\n" + FP + "\n" + OP + "\n" + BK + "\n")
 # 4. E2 inside smileBeta
 rep("function smileBeta(k,S,dte){ if(!SB) return null; ",
     "function smileBeta(k,S,dte){ if(!SB) return null; if(TG.e2){ const bs=tgBetaSmooth(k,S,dte); if(bs!=null) return bs; } ")
@@ -95,8 +98,9 @@ rep("function greekCol(kind, rows, S, ty, cm){ // one price point: sum over stri
     "function greekCol(kind, rows, S, ty, cm){ // one price point: sum over strikes\n  if(TG_ANYG||kind===\"delta\") return greekColTG(kind,rows,S,ty,cm);   // TEST toggles C2 / D1 / D4 / SG + the Delta map\n")
 # 6. mapRowsAt + Week rows carry s0 (C2 needs it). 2026-11-21: 0DTE IV clean, Week IV + forward, the 16:00 feed clock,
 #    Data check and Close pin are PRODUCTION now (Mithil 11/21 Q2/Q3/Q5/Q6) - their test toggles are retired.
-rep("    out.push({k,sg,cp,pp}); });\n  if(isLive) MF_STATS.rej=MF_STATS._rej||0; mfGapFill(out,isLive);\n  return out;\n}",
-    "    out.push({k,sg,cp,pp,s0:S}); });\n  if(isLive) MF_STATS.rej=MF_STATS._rej||0; mfGapFill(out,isLive);\n  return out;\n}")
+# 2026-11-28 (0a): production mapRowsAt now ends with the 0DTE forward (fb per minute) - match only the push line.
+rep("    out.push({k,sg,cp,pp}); });\n  if(isLive) MF_STATS.rej=MF_STATS._rej||0; mfGapFill(out,isLive);\n",
+    "    out.push({k,sg,cp,pp,s0:S}); });\n  if(isLive) MF_STATS.rej=MF_STATS._rej||0; mfGapFill(out,isLive);\n")
 rep("cal_ok:r.cal_ok!==false,fb}); }", "cal_ok:r.cal_ok!==false,fb,s0:S}); }")
 # 8. Week fast path off when a greek toggle is on
 rep("function greekColWeek(kind,rows,S,t,day){ let tot=0;\n  if(st.smileOn){",
@@ -237,6 +241,12 @@ rep('function renderFlow2(se,d,book){\n', 'function renderFlow2(se,d,book){\n  t
 rep('      `<button class="sxbtn" id="orReset" ', '      tgOpBtns()+`<button class="sxbtn" id="orReset" ')
 rep('<div class="orread" id="orRead"></div>`;', '<div class="tgop" id="tgOp" hidden><div id="tgOpHead"></div><canvas id="tgOpC"></canvas></div><div class="orread" id="orRead"></div>`;')
 rep('orDrawMain(document.getElementById("orMainC")); orDrawLadder', 'orDrawMain(document.getElementById("orMainC")); try{ tgOpDraw(document.getElementById("orMainC")); }catch(e){ console.error(e); } orDrawLadder')
+# 23. (2026-11-25) BOOKS 30d (tg_books.js, toggle b30, OFF by default): Week = 1-7 days, All = 0DTE + to 31 days, every
+#     book OI + live volume, price axis +-300. Off = production rows and axis exactly.
+rep('const near=book==="0dte"?null:nearRows(); const use0=book!=="week";',
+    'const near=book==="0dte"?null:((TG.b30&&tgB30Rows(book))||nearRows()); /* TEST b30 */ const use0=book!=="week";')
+rep('const S=d.spot, step=d.step||5, ks=d.rows.map(r=>r.k).sort((a,b)=>a-b); if(ks.length<5) return null;',
+    'const S=d.spot, step=d.step||5, ks=tgB30Ks(d); if(ks.length<5) return null;   // TEST b30: +-300 axis')
 # 12. UI script before </body>
 rep("\n})();\n</script>\n</body>", "\n" + UI + "\n})();\n</script>\n</body>")
 open(out, "w", encoding="utf-8", newline="\n").write(H)

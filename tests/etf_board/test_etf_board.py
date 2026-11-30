@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 from trading_intel.etf_board import ETF_LIST, TRADES_24H, calc
 from trading_intel.mcp.etf_board_tools import etf_board
 from trading_intel.memory.models_equity import EquityBar
-from trading_intel.memory.models_etf import EtfBoardDaily
+from trading_intel.memory.models_compass import CompassDaily
+from trading_intel.memory.models_etf import EtfHolding
 from trading_intel.memory.models_flow import Bars1m, FlowUndDaily
 from trading_intel.scheduler.jobs import etf_board as J
 
@@ -47,7 +48,7 @@ def test_daily_stats_and_helpers():
 @pytest.fixture
 def session():
     eng = create_engine("sqlite://")
-    for m in (EquityBar, Bars1m, FlowUndDaily, EtfBoardDaily):
+    for m in (EquityBar, Bars1m, FlowUndDaily, CompassDaily, EtfHolding):
         m.__table__.create(eng)
     with Session(eng) as s:
         yield s
@@ -88,14 +89,17 @@ def test_build_from_db_only(session, tmp_path, monkeypatch):
     assert spy["pc_ratio"] == 2.5 and spy["iv_diff"] == pytest.approx(0.02) and spy["trades_24h"] is True
     assert spy["vwap"] == pytest.approx((spy["buy_usd"] + spy["sell_usd"]) / 39000)
     assert rows["UNG"]["n_minutes"] == 0 and rows["UNG"]["bsr"] is None             # nothing stored -> blanks
-    assert session.execute(select(EtfBoardDaily).where(EtfBoardDaily.date == day)).scalars().all()
+    stored = {r.symbol: r for r in session.execute(select(CompassDaily).where(CompassDaily.date == day)).scalars()}
+    assert len(stored) == 48 and stored["SPY"].bsr == pytest.approx(spy["bsr"]) and stored["SPY"].board_minutes == 390
+    assert stored["SPY"].corr20_qqq == pytest.approx(spy["corr20"]) and stored["SPY"].iv30 is None  # no copies
     j = json.loads((tmp_path / "etf_board.json").read_text())
     assert j["date"] == "2026-11-18" and len(j["rows"]) == 48
     # idempotent
     J.build(session, day)
-    assert len(session.execute(select(EtfBoardDaily)).scalars().all()) == 48
+    assert len(session.execute(select(CompassDaily)).scalars().all()) == 48
     # MCP reader
     out = etf_board(session, "bsr", 3)
     assert out["rows"][0]["symbol"] in ("SPY", "QQQ") and len(out["rows"]) == 3
     assert etf_board(session, "-bsr", 1)["rows"][0]["symbol"] == "PSQ"
     assert "error" in etf_board(session, "nope")
+    assert out["rows"][0]["pc_ratio"] is not None or out["rows"][0]["symbol"] != "SPY"   # recomputed, not stored

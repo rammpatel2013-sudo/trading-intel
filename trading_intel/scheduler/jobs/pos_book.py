@@ -112,7 +112,8 @@ def compute_session(
         lean, w = B.session_lean(buy, sell, d_oi, ivl) if (nxt is not None) else (0.0, 0.0)
         if key in override and nxt is not None:
             lean, w = override[key], 1.0
-        new = B.step(line, oi_before, oi_after, lean, w)
+        net = (buy - sell) if (nxt is not None and key not in override) else None
+        new = B.step(line, oi_before, oi_after, lean, w, net)
         if new.oi <= 0 and new.pos == 0:
             continue
         rows.append(
@@ -157,7 +158,7 @@ def find_players(
     lines = E.pair_lines(
         E.line_events(t, rows, tape, spot, legs), {k: r["lean"] for k, r in by_key.items()}
     )
-    evs = E.package_events(t, pkgs, spot) + lines + E.print_events(t, prints, spot)
+    evs = E.package_events(t, pkgs, spot) + E.label_actions(lines) + E.print_events(t, prints, spot)
     out, now = [], eastern_now()
     for ev in evs:
         slug = PL.classify(ev)

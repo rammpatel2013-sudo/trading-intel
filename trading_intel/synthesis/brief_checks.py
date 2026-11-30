@@ -63,6 +63,12 @@ def run_checks(session: Session | None, ctx: dict[str, Any], *, today: date | No
                 probs.append(f"{lab} {w:,.0f} on the wrong side of spot {spot:,.0f}")
             elif _pct(w, spot) > WALL_BAND_PCT:
                 probs.append(f"{lab} {w:,.0f} is {_pct(w, spot):.1f}% from spot")
+        card = ctx.get("odte_card") or {}
+        if card:
+            lv = card.get("levels") or {}
+            fl, cp, cn = (lv.get("floor") or {}).get("strike"), (lv.get("cap") or {}).get("strike"), _num(card.get("centre"))
+            if fl and cp and cn and not (fl <= cn <= cp):
+                probs.append(f"card floor/cap {fl:,.0f}/{cp:,.0f} vs forward {cn:,.0f}")
         zs = _num(z.get("spot"))
         if zs and z.get("put_wall") and z.get("call_wall") and not (z["put_wall"] <= zs <= z["call_wall"]):
             probs.append(f"0DTE walls {z['put_wall']:,.0f}/{z['call_wall']:,.0f} straddle wrong vs {zs:,.0f}")
@@ -74,6 +80,8 @@ def run_checks(session: Session | None, ctx: dict[str, Any], *, today: date | No
         gap = _num(pre.get("gap_pct")) or 0.0
         out.append(_r("spot", "fail" if gap > SPOT_GAP_PCT else "ok",
                       f"SPY-implied {pre['spot']:,.0f} vs chain {pre['chain_spot']:,.0f} ({gap:.2f}%)"))
+    elif pre.get("src") == "card":
+        out.append(_r("spot", "ok", f"08:35 book forward {pre['spot']:,.0f} (put-call parity, the same book as the 0DTE map)"))
     elif pre.get("spot"):
         out.append(_r("spot", "warn", f"pre-open spot from {pre.get('src')} only ({pre['spot']:,.0f}); no second source"))
     else:
@@ -116,13 +124,20 @@ def run_checks(session: Session | None, ctx: dict[str, Any], *, today: date | No
     # 6. data fresh — chain today, board and VIX from the last session
     sd = str(ctx.get("session_date") or "")
     stale = []
-    if not z:
+    if not z and not ctx.get("odte_card"):
         stale.append("no 0DTE chain for today")
     if str(spx.get("asof") or "") < sd:
         stale.append(f"SPX board {spx.get('asof')}")
-    va = str((ctx.get("vix") or {}).get("asof") or "")
-    if va and va < sd:
-        stale.append(f"VIX {va}")
+    # 2026-11-24: the board's gamma date was current while the SPX DAILY BAR (tape pillar, price board) and
+    # the VIX close stopped at 11/20 - this check passed 5/7 over a Friday tape. Check the rows the sections
+    # actually read; a row holding only MOVE is not a VIX row.
+    dd = ctx.get("data_dates") or {}
+    bar = str(dd.get("spx_bar") or "")
+    if dd and bar < sd:
+        stale.append(f"SPX daily bar {bar or 'none'}")
+    va = str(dd.get("vix") or (ctx.get("vix") or {}).get("asof") or "")
+    if va < sd:
+        stale.append(f"VIX close {va or 'none'}")
     out.append(_r("fresh", "fail" if stale else "ok", "; ".join(stale) or f"chain today, board {spx.get('asof')}, VIX {va or '?'}"))
 
     # 7. stated vs ours — a letter's flip far from ours is a disagreement worth seeing, not a bug

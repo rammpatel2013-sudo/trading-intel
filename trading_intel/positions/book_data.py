@@ -147,18 +147,22 @@ def load_packages(session: Session, d: date) -> list[dict]:
 
 
 def package_legs(pkgs: list[dict]) -> dict[tuple, list[float]]:
-    """{contract: [customer bought, customer sold]} from package legs (dear leg = side, cheap leg = opposite)."""
+    """{contract: [customer bought, customer sold]} from package legs (dear leg = side, cheap leg = opposite).
+    Ratio packages ('ratio1x2') carry the cheap leg at lots x ratio (2026-11-23)."""
+    from trading_intel.positions.packages import ratio_of
+
     out: dict[tuple, list[float]] = {}
     for p in pkgs:
         s, lots = int(p["side"] or 0), float(p["lots"] or 0)
         if not s or not lots:
             continue
-        for key, sign in (
-            ((p["dear_root"], p["dear_expiry"], float(p["dear_strike"]), p["cp"]), s),
-            ((p["cheap_root"], p["cheap_expiry"], float(p["cheap_strike"]), p["cp"]), -s),
+        r = ratio_of(p.get("structure"))
+        for key, sign, n in (
+            ((p["dear_root"], p["dear_expiry"], float(p["dear_strike"]), p["cp"]), s, lots),
+            ((p["cheap_root"], p["cheap_expiry"], float(p["cheap_strike"]), p["cp"]), -s, lots * r),
         ):
             a = out.setdefault(key, [0.0, 0.0])
-            a[0 if sign > 0 else 1] += lots
+            a[0 if sign > 0 else 1] += n
     return out
 
 

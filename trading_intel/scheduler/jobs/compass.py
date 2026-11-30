@@ -3,10 +3,11 @@
 Steps (default all three):
   collect  vendors -> DB: daily bars for the cross-asset grid into equity_bars (the equity pipeline, FMP via
            CVForge); a grid name with less than a year of bars gets its history from 2023 once.
-  auction  DB only: bars_1m (the chain bank's 1-minute bars) -> auction_daily for the day.
+  auction  DB only: bars_1m (the chain bank's 1-minute bars) -> the auction columns of compass_daily (0076).
   build    DB only: equity_bars + greeks_snapshots (chain bank) + oi_chain_daily (Convex EOD ATM IV / walls,
-           history since 06/2026) + finra_short_volume + auction_daily -> compass_daily (one row per name, with
-           the scanner hits), then scripts/cvxmap/data/compass.json + compass.html (cockpit Compass tab and
+           history since 06/2026) + finra_short_volume + the auction columns + tas_daily_flow + equity_stages +
+           earnings_events -> compass_daily (one row per name, with the scanner hits incl. the convexity flags,
+           volume shelves, dollar-volume rank and the signed option tape - compass/enrich.py, 0075), then scripts/cvxmap/data/compass.json + compass.html (cockpit Compass tab and
            http://192.168.1.211:8899/compass.html).
 Run: python -m trading_intel.scheduler.jobs.compass [--day YYYY-MM-DD] [--steps collect,auction,build] [--force]
 DSM "TI compass" Mon-Fri 16:35 and 18:50 (the second run adds the FINRA file and the Convex EOD IV):
@@ -109,27 +110,30 @@ def _bars_day(session: Session, day: date, symbols: list[str] | None = None) -> 
     return df
 
 
+AUC_TEXT = ("day_type", "open_vs_value", "close_vs_value", "poor_high", "poor_low")
+
+
 def run_auction(session: Session, day: date) -> dict:
+    """bars_1m -> the auction columns of compass_daily (0076; was the auction_daily table). Upserts ONLY those
+    columns, so the build step's columns on the same row are never touched (and vice versa)."""
     from trading_intel.equity.store import upsert
-    from trading_intel.memory.models_compass import AUCTION_FLOATS, AuctionDaily
+    from trading_intel.memory.models_compass import AUCTION_COLS, CompassDaily
 
     df = _bars_day(session, day)
     if df.empty:
         return {"names": 0}
     prev = _prev_session(day)
     prior = {r.symbol: {"val": r.val, "vah": r.vah} for r in session.execute(
-        select(AuctionDaily.symbol, AuctionDaily.val, AuctionDaily.vah).where(AuctionDaily.date == prev)).all()}
-    stamp = eastern_now().replace(microsecond=0)
+        select(CompassDaily.symbol, CompassDaily.val, CompassDaily.vah)
+        .where(CompassDaily.date == prev, CompassDaily.poc.is_not(None))).all()}
     rows = []
     for sym, g in df.groupby("symbol"):
         a = C.auction(g, prior.get(sym))
         if not a:
             continue
-        rec = {"symbol": sym, "date": day, "source": "bars_1m", "computed_at": stamp,
-               **{k: a[k] for k in ("day_type", "open_vs_value", "close_vs_value", "poor_high", "poor_low", "n_minutes")},
-               **{k: _f(a[k]) for k in AUCTION_FLOATS}}
-        rows.append(rec)
-    n = upsert(session, AuctionDaily, rows, ["symbol", "date"])
+        rows.append({"symbol": sym, "date": day, "auc_minutes": a.get("n_minutes"),
+                     **{k: a[k] for k in AUC_TEXT}, **{col: _f(a[k]) for k, col in AUCTION_COLS.items()}})
+    n = upsert(session, CompassDaily, rows, ["symbol", "date"])
     return {"names": n}
 
 
@@ -146,7 +150,7 @@ def _universe(session: Session, day: date) -> list[str]:
     bank = set(session.execute(select(GreeksSnapshot.symbol).where(
         GreeksSnapshot.source == BANK_SOURCE, GreeksSnapshot.ts >= datetime.combine(day, time(0)),
         GreeksSnapshot.ts < datetime.combine(day + timedelta(days=1), time(0))).distinct()).scalars())
-    return sorted(set(C.GRID) | mem | bank)
+    return sorted(set(C.GRID) | set(C.GROUP_OF) | mem | bank)  # GROUP_OF also holds the ETF board's 48
 
 
 def _bars(session: Session, syms: list[str], day: date) -> dict[str, pd.DataFrame]:
@@ -214,15 +218,17 @@ def _finra(session: Session, syms: list[str], day: date) -> dict[str, pd.DataFra
 
 
 def _auctions(session: Session, day: date) -> dict[str, list[dict]]:
-    from trading_intel.memory.models_compass import AuctionDaily
+    """Last ~3 weeks of auction columns per name from compass_daily, keyed as C.auction() returns them."""
+    from trading_intel.memory.models_compass import AUCTION_COLS, CompassDaily
 
+    cols = {"date": CompassDaily.date, **{k: getattr(CompassDaily, c) for k, c in AUCTION_COLS.items()},
+            **{k: getattr(CompassDaily, k) for k in AUC_TEXT}}
     out: dict[str, list[dict]] = defaultdict(list)
-    for r in session.execute(select(AuctionDaily).where(AuctionDaily.date <= day,
-                                                        AuctionDaily.date >= day - timedelta(days=21))
-                             .order_by(AuctionDaily.date)).scalars():
-        out[r.symbol].append({k: getattr(r, k) for k in ("date", "open", "high", "low", "close", "vwap", "vwap_sd",
-                                                         "poc", "vah", "val", "ib_high", "ib_low", "day_type",
-                                                         "open_vs_value", "close_vs_value", "poor_high", "poor_low")})
+    q = (select(CompassDaily.symbol, *cols.values())
+         .where(CompassDaily.date <= day, CompassDaily.date >= day - timedelta(days=21), CompassDaily.poc.is_not(None))
+         .order_by(CompassDaily.date))
+    for r in session.execute(q).all():
+        out[r[0]].append(dict(zip(cols, r[1:], strict=True)))
     return out
 
 
@@ -428,14 +434,19 @@ def build(session: Session, day: date, out_dir: Path | None = None) -> dict:
     fin = _finra(session, syms, day)
     auc = _auctions(session, day)
     walls = _bank_walls(session, day)
-    rows = []
+    from trading_intel.compass import enrich as E   # 0075: shelves, $ volume, option tape, convexity flags
+
+    tas, stages, earn = E.load_tas(session, day), E.load_stages(session, day), E.load_earnings(session, day)
+    rows, full_levels = [], {}
     for s in syms:
         r = name_row(s, day, bars.get(s), bank_by.get(s), cvx_by.get(s), fin.get(s), auc.get(s), walls.get(s))
         if r:
+            full_levels[s] = E.enrich(r, bars.get(s), tas.get(s), stages.get(s), earn.get(s), day)
             rows.append(r)
     stamp = eastern_now().replace(microsecond=0)
     db_rows = [{"symbol": r["symbol"], "date": day, "grp": r["grp"], "iv_src": r.get("iv_src"),
-                "flags": ",".join(r["flags"])[:400], "computed_at": stamp,
+                "flags": ",".join(r["flags"])[:400], "computed_at": stamp, "dv_rank": r.get("dv_rank"),
+                "dv_days": r.get("dv_days"), "dv_last_comp": r.get("dv_last_comp"),
                 **{k: _f(r.get(k)) for k in COMPASS_FLOATS}} for r in rows]
     upsert(session, CompassDaily, db_rows, ["symbol", "date"])
 
@@ -448,6 +459,8 @@ def build(session: Session, day: date, out_dir: Path | None = None) -> dict:
                "carry_cheap": lambda r: r.get("carry") or 0, "term_inverted": lambda r: -(r.get("ts_30_90") or 0),
                "prem_surge": lambda r: -(r.get("prem_x20") or 0), "dark_spike": lambda r: -(r.get("dark_z") or 0),
                "dark_high_falling": lambda r: -(r.get("dark_z") or 0),
+               "cx_up": lambda r: -(r.get("cx_score") or 0), "cx_down": lambda r: -(r.get("cx_score") or 0),
+               "cx_rich": lambda r: -(r.get("cx_score") or 0), "cx_avoid": lambda r: -(r.get("cx_score") or 0),
                "near_wall": lambda r: min(abs((w or 1e9) / r["close"] - 1) for w in (r.get("call_wall"), r.get("put_wall"))),
                }.get(sid, lambda r: -(r.get("prem_usd") or 0))
         hits.sort(key=key)
@@ -480,7 +493,9 @@ def build(session: Session, day: date, out_dir: Path | None = None) -> dict:
     keep = ("grp", "close", "ret1", "ret5", "ret20", "sigma_move", "hv10", "hv30", "iv30", "iv_rank", "iv_src",
             "carry", "ts_30_90", "skew25", "skew_rank", "bb_pctb", "dark_ratio", "dark_z", "prem_usd", "prem_x20",
             "call_share", "gex", "gex_flip", "call_wall", "put_wall", "vwap", "poc", "vah", "val", "day_type",
-            "open_vs_value", "close_vs_value", "flags")
+            "open_vs_value", "close_vs_value", "flags", "vp_poc_3m", "vp_val_3m", "vp_vah_3m", "vp_poc_1y",
+            "vp_where", "dv_usd", "dv_rank", "dv_x20", "tas_prem_usd", "tas_buy_pct", "tas_net_delta_usd",
+            "tas_net_cp_usd", "stage_code", "wstage", "mrs", "cx_score")
     names = {r["symbol"]: {k: (_r(r.get(k), 4) if isinstance(r.get(k), float) else r.get(k)) for k in keep
                            if r.get(k) not in (None, [], "")} for r in rows}
     cov = {"names": len(rows), "bank_iv": sum(1 for r in rows if r.get("iv_src") == BANK_SOURCE),
@@ -488,9 +503,12 @@ def build(session: Session, day: date, out_dir: Path | None = None) -> dict:
            "iv_rank": sum(1 for r in rows if r.get("iv_rank") is not None),
            "dark": sum(1 for r in rows if r.get("dark_ratio") is not None),
            "auction": sum(1 for r in rows if r.get("poc") is not None),
+           "tas": sum(1 for r in rows if r.get("tas_prem_usd") is not None),
+           "stage": sum(1 for r in rows if r.get("wstage") is not None),
+           "shelves": sum(1 for r in rows if r.get("vp_poc_3m") is not None),
            "bank_days": int(bank["date"].nunique()) if len(bank) else 0}
     out = {"v": 2, "date": day.isoformat(), "generated": stamp.isoformat(), "groups": C.GROUPS,
-           "scanners": scanners, "names": names, "coverage": cov,
+           "scanners": scanners, "names": names, "coverage": cov, "levels": E.levels_block(rows, full_levels),
            "note": "Descriptive, not signals. sigma-move = today's move / (yesterday's IV30 / sqrt 252); HV20 "
                    "when no IV. IV rank = share of the past year's IV30 at or below today's (needs 20 sessions). "
                    "Dark ratio = FINRA off-exchange short volume / total (mostly market makers filling buys)."}

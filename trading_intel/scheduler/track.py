@@ -70,12 +70,31 @@ def _finish(factory, run_id, status: str, error: str | None) -> None:
         print(f"[track] pipeline_runs finish not recorded: {exc}", file=sys.stderr)
 
 
+def _register_self() -> None:
+    """2026-11-25 fix: ``python -m trading_intel.scheduler.track`` runs this file as ``__main__``, so a job's
+    ``from trading_intel.scheduler import track; track.report(...)`` imported a SECOND copy and its row counts
+    never reached ``pipeline_runs`` (rows_written was NULL on every run since 11/19 - an "ok" job that wrote 0 rows
+    looked healthy). Register this running module under its package name so both names are one object."""
+    me = sys.modules.get(__name__)
+    if me is None or __name__ == "trading_intel.scheduler.track":
+        return
+    sys.modules.setdefault("trading_intel.scheduler.track", me)
+    try:
+        import trading_intel.scheduler as pkg
+
+        if not hasattr(pkg, "track"):
+            pkg.track = me  # type: ignore[attr-defined]
+    except Exception:  # noqa: BLE001, S110 - bookkeeping only
+        pass
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv:
         print("usage: python -m trading_intel.scheduler.track <job_module> [args...]", file=sys.stderr)
         return 2
     job, rest = argv[0], argv[1:]
+    _register_self()
     factory, run_id = (None, None) if os.environ.get("TI_TRACK_OFF") else _start(job)
     sys.argv = [f"trading_intel.scheduler.jobs.{job}", *rest]
     code, err = 0, None

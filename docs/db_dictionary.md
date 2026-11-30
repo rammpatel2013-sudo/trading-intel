@@ -27,6 +27,11 @@ derived (rebuildable) · LLM · report · retired (writer stopped, table kept fo
 12. Alembic only (hand-written, never `--autogenerate`), one migration per ship, working downgrade.
     After each migration ship run `python scripts/schema_drift.py` (report only).
 
+13. ONE derived row per symbol per session: `compass_daily` (CLAUDE.md hard rule 8). Per-name daily numbers we
+    compute are columns there (compass/enrich.py), never a new per-symbol daily table and never a copy.
+    `tests/test_db_rules.py` enforces rules 1, 2, 6, 12, 13 + kind/source here (ratchet: listed legacy tables
+    may only shrink). Audit + fix list: project doc `claude/db-foundation-audit-20261122.md`.
+
 Every scheduled job run is logged to `pipeline_runs` by `python -m trading_intel.scheduler.track <job>`
 (what `scripts/nas/run_job.sh` calls).
 
@@ -35,7 +40,7 @@ Known type drift (report 2026-11-19, not fixed — renaming/retyping costs more 
 in the DB but naive in the ORM; the server TimeZone is UTC. `documents.ingested_at` now writes an
 aware UTC instant. `themes.scope` is VARCHAR in the DB, Enum in the ORM.
 
-## Tables (89)
+## Tables (90)
 
 ### Options chains and greeks
 
@@ -43,10 +48,9 @@ aware UTC instant. `themes.scope` is VARCHAR in the DB, Enum in the ORM.
 | --- | --- | --- | --- | --- | --- | --- |
 | `oi_chain_eod` | contract per day (~180 DTE wide; SPX `cvx_full*` = every expiry ±50% + signed day volume vol_buy/vol_sell/val_buy/val_sell, 2026-11-21) | symbol+ts+source+expiry+strike+cp | `ts` timestamp | oi_chain_eod | Convex | raw; kept 365 days (`cvx_full*` kept) |
 | `oi_chain_daily` | symbol per day: OI, volume, walls, ATM IV | symbol+ts | `ts` date | oi_chain_daily | from oi_chain_eod | derived |
-| `greeks_chain` | contract per snapshot (+ option root, underlying price, day VWAP / close) | symbol+ts+source+root+expiry+strike+cp | `ts` timestamptz | chain_snapshot, chain_bank (source cvforge_bank, hourly 10:05–16:05, ~1,550 names), focus_live (source convex_focus, every 5 min, up to 4 focus names, first 4 expiries) | Convex; CVForge | raw; no prune yet (13 GB + ~1.5 GB/day from the chain bank) |
+| `greeks_chain` | contract per snapshot (+ option root, underlying price, day VWAP / close) | symbol+ts+source+root+expiry+strike+cp | `ts` timestamptz | chain_snapshot, chain_bank (source cvforge_bank, hourly 10:05–16:05, ~1,550 names), focus_live (source convex_focus, every 5 min, up to 4 focus names, first 4 expiries), chain_bank_min (source convex_min, 0082: SPX/SPY/QQQ same-day expiry ±20 strikes every minute + the whole Convex minute pull, 0–36 days ±4.2%, every 30 min; adds bid / ask / vol_buy / vol_sell) | Convex; CVForge | raw; no prune yet (13 GB + ~1.5 GB/day from the chain bank; convex_min ≈ 0.25M rows / ~60 MB a day) |
 | `greeks_snapshots` | symbol per snapshot: GEX/DEX/VEX/CHEX totals (+ cvforge_bank rows: IV30/IV90, term, 25Δ skew, call/put OI + $ premium) | symbol+ts+source | `ts` timestamptz | greeks_snapshot, index_greeks_snapshot, sector_greeks, chain_bank (hourly), focus_live (convex_focus, every 5 min) | Convex; CVForge for sector ETFs | raw† |
-| `auction_daily` | name per session: VWAP ± sigma, volume profile POC / VAH / VAL, initial balance, day type, open vs prior value, poor high / low | symbol+date | `date` date | compass (16:35) | from bars_1m | derived |
-| `compass_daily` | name per session: Compass read (sigma-move, HV, IV30 + rank, carry, term, skew, %B, dark short ratio, $ premium, walls) + scanner hits | symbol+date | `date` date | compass (16:35, 18:50) | from equity_bars, greeks_snapshots, oi_chain_daily, finra_short_volume, auction_daily | derived |
+| `compass_daily` | name per session: THE one per-name daily read — Compass read (sigma-move, HV, IV30 + rank, carry, term, skew, %B, dark short ratio, $ premium, walls) + volume shelves (vp_*, 0075) + dollar volume and its rank (dv_*) + signed option tape (tas_*) + the session auction from bars_1m (VWAP ± σ, POC / VAH / VAL, initial balance, day type, open/close vs value, poor high/low; 0076, was auction_daily) + factor-model style exposures fx_momentum..fx_growth and the own move fx_resid (0078, was equity_stock_factors) + scanner hits incl. convexity flags cx_up/cx_down/cx_rich/cx_avoid | symbol+date | `date` date | compass (16:35, 18:50); equity_daily (fx_* only) | from equity_bars, greeks_snapshots, oi_chain_daily, finra_short_volume, bars_1m, tas_daily_flow, flow_und_daily (board), equity_stages, earnings_events | derived |
 | `focus_names` | focus name per trading day (max 4: Mithil's picks from the cockpit box; changeable until the 16:00 close that day; live from the next minute) | day+symbol (and day+slot) | `day` date | serve_cvx (cockpit box, POST /api/focus) | Mithil | raw |
 | `live_gex` | near-money contract per intraday refresh | symbol+ts+strike+cp+expiry | `ts` timestamp | live_gex | Convex | raw; pruned nightly |
 | `intraday_flow` | 0DTE/1DTE contract per 5-min cycle | symbol+ts+source+expiry+strike+cp | `ts` timestamp | intraday_flow | Convex | raw; pruned |
@@ -95,6 +99,7 @@ aware UTC instant. `themes.scope` is VARCHAR in the DB, Enum in the ORM.
 | `vix_data` | one day: VIX term, VVIX, credit, MOVE | date | `date` | vix_snapshot | Cboe, FRED, FMP via CVForge | raw |
 | `vix_expirations` | VIX monthly settlement date | expiration | `expiration` | vix_expirations | calendar math | derived |
 | `vix_signal_snapshots` | one day: VIX overshoot vs SPX move | date | `date` | vol_tab | own | derived |
+| `tilt_events` | one Skew-tab tilt event: calls / puts richer than normal for that minute near the day's high / low / middle, a quadrant change, or a dealer re-price spike, with SPX 15 and 30 min later | date+symbol+minute+kind | `date` | skew_tilt (nightly, rule tilt-v0) | own: minute log + tas_prints | derived |
 | `straddle_snapshots` | symbol per day: 0DTE straddle % of spot | symbol+date | `date` | vol_tab | replay / map_daily | derived |
 | `squeezemetrics_daily` | one day: DIX + GEX | date | `date` | squeezemetrics | SqueezeMetrics | raw |
 
@@ -114,7 +119,6 @@ aware UTC instant. `themes.scope` is VARCHAR in the DB, Enum in the ORM.
 | Table | One row = | Key | Time key | Writer | Source | Kind |
 | --- | --- | --- | --- | --- | --- | --- |
 | `symbol_map` | one symbol: our spelling + convex / cvforge / od (+ od_iid) / fmp / finra / yahoo spellings + asset type (stock / etf / index) + tags (alt_etf_selects) + trades_24h | symbol | — | symbol_map_sync (17:20, after contracts_sync); contracts_sync sets od_iid | clients.symbols rules over equity_bars, tickers, desk_names, equity_profiles | derived (rebuildable) |
-| `etf_board_daily` | ETF per day: Mithil's "Alt ETF Selects" board (48): 1D/5D, buy/sell $ from 1-min bars, BSR, Strength, Building, corr vs QQQ, Stretch, Mo1-3, RelVol, P/C, IVs | date+symbol | `date` | etf_board (16:45) | from equity_bars + bars_1m + flow_und_daily | derived (rebuildable) |
 | `contracts` | one listed option, OCC 21-char key + optionsdata iid, Polygon/CVForge ticker, dxfeed/Convex symbol, settlement, exercise, multiplier, first/last seen | occ (+ unique od_iid) | `first_seen` / `last_seen` date | contracts_sync (17:20) | optionsdata.ai nightly files reports/optionsdata/YYYYMMDD | raw (rebuildable from the files) |
 
 ### Prices, breadth and market
@@ -131,7 +135,7 @@ aware UTC instant. `themes.scope` is VARCHAR in the DB, Enum in the ORM.
 | `finra_dix_daily` | one day: our DIX | date | `date` | finra_dix | own | derived |
 | `short_interest_snapshots` | symbol per day: SVR, settled SI | symbol+ts+source | `ts` date | short_interest_snapshots | FINRA | raw |
 | `bars_1m` | symbol per minute: OHLCV (ETFs; every chain-bank name) | symbol+ts+source | `ts` naive ET (bar start) | flow_bank 16:25; chain_bank hourly (~1,550 names); letf_close_live every 2 min in the last hour (LETFs + ^GSPC/^NDX as SPX/NDX) | FMP historical-chart/1min via CVForge | raw |
-| `letf_close_flow` | index group (SPX / NDX) per 2-min pass in the last hour: leveraged-ETF forced-rebalance $, futures, flip level, per-fund JSON | grp+ts | `ts` naive ET | letf_close_live | from bars_1m + letf_shares_snapshots | derived |
+| `letf_close_flow` | fund group per 2-min pass in the last hour (SPX / NDX / SEMI / TECH / MAG7 / SINGLE / RUT / DJI / FIN / BTC / GOLD / SILVER / OTHER / VIX, + VOLCTL = same-day vol-control re-size, model): leveraged-ETF forced-rebalance $, futures, flip level, per-fund JSON | grp+ts | `ts` naive ET | letf_close_live | from bars_1m + letf_shares_snapshots | derived |
 | `letf_shares_snapshots` | LETF per day: shares outstanding | symbol+ts | `ts` date | letf_flows (CVForge since 2026-11-19); letf_close_live (first pass of the day, if no row yet) | FMP via CVForge | raw |
 
 ### Equity swing side
@@ -139,14 +143,13 @@ aware UTC instant. `themes.scope` is VARCHAR in the DB, Enum in the ORM.
 | Table | One row = | Key | Time key | Writer | Source | Kind |
 | --- | --- | --- | --- | --- | --- | --- |
 | `equity_members` | one index-membership interval | symbol+index_code+start_date (NULLS NOT DISTINCT) | — | equity_weekly | FMP via CVForge | raw |
+| `etf_holdings` | ETF × holding per weekly snapshot: weight % (board ETFs that hold stocks) | etf+symbol+as_of | `as_of` date | etf_board (collect, weekly) | FMP etf/holdings via CVForge | raw |
 | `equity_profiles` | one company profile | symbol | — | equity_weekly | FMP via CVForge | raw |
 | `equity_fundamentals` | fiscal quarter per symbol | symbol+period_end | `period_end` | equity_weekly | FMP via CVForge | raw — owner |
 | `equity_factor_returns` | factor per day | date+factor | `date` | equity_daily | own | derived |
-| `equity_stock_factors` | symbol per day: exposures | date+symbol | `date` | equity_daily | own | derived |
 | `equity_gate_daily` | one day: market gate | date | `date` | equity_daily | own | derived |
 | `equity_candidates` | symbol × list per day | date+symbol+list_name | `date` | equity_daily | own | derived |
 | `equity_stages` | member per day: stage (1A–4C, Candle Stage rules) + stage number + xATR + weekly 30-week stage + Mansfield RS | date+symbol | `date` | stage_breadth (in the 18:00 breadth task) | from equity_bars | derived (rebuildable) |
-| `equity_convex_picks` | the daily convexity lists (cheap_up / cheap_down / rich_sell / avoid) with their inputs, for the paper track | date+symbol | `date` | convexity (TI compass task, after compass) | from compass_daily + equity_stages + earnings_events | derived (rebuildable while compass_daily is kept) |
 | `fundamentals_snapshots` | symbol per week: ratios + z-scores | symbol+ts | `ts` date | factor_scores | FMP via CVForge | raw + derived |
 | `sentiment_snapshots` | symbol per week: 13F, ratings, targets | symbol+ts | `ts` date | sentiment | FMP via CVForge | raw |
 | `estimate_snapshots` | symbol per week: next EPS/revenue est. | symbol+ts | `ts` date | estimate_snapshots | FMP via CVForge | raw |

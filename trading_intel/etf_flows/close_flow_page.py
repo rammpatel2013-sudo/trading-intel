@@ -20,13 +20,30 @@ def _card(g: dict, window: str) -> str:
     d = g["direction"]
     col = RED if d == "SELL" else GREEN if d == "BUY" else GREY
     arrow = "▼" if d == "SELL" else "▲" if d == "BUY" else "•"
-    if g["index_last"] is None:
+    multi = len(g.get("unds") or ()) > 1
+    if g["index_last"] is None and not multi:
         return (f'<div class="card"><div class="lab">{E(g["name"])} CLOSE FLOW</div>'
                 f'<div class="big" style="color:{GREY}">no price yet today</div></div>')
     fut = abs(g["futures"] or 0)
     flip = "above" if d == "SELL" else "below"
     pct = (g["index_ret"] or 0) * 100
     fill = LEVEL.get(g["strength"], 0.25) * 100
+    if g["index_last"] is None or not g.get("future"):
+        # 2026-11-25: groups with no single index future (semis, single stocks, bitcoin, VIX ETNs ...)
+        unit = "of VIX futures" if g.get("group") == "VIX" else "of stock / ETF"
+        extra = ""
+        if g.get("group") == "VIX":
+            extra = (f'<div class="row small"><span>net exposure {fmt_usd(g.get("net_notional_usd"))} · gross '
+                     f'{fmt_usd(g.get("gross_notional_usd"))} (leverage x fund size; + = long VIX)</span></div>')
+        idx = (f'<span>{E(g["group"])} {g["index_last"]:,.2f} ({pct:+.2f}%)</span>'
+               if g["index_last"] is not None else f'<span>{g.get("n_funds", 0)} funds</span>')
+        return f"""<div class="card">
+<div class="lab">{E(g["name"])} CLOSE FLOW · {E(window)}</div>
+<div class="big" style="color:{col}">{arrow} {d} ≈ {fmt_usd(abs(g["rebalance_usd"]))} {unit}</div>
+<div class="bar"><div style="width:{fill:.0f}%;background:{col}"></div></div>
+<div class="row"><span class="str" style="color:{col}">{E(g["strength"])}</span>{idx}</div>
+<div class="row small"><span>{fmt_usd(g["per_1pct_usd"])} per 1% move · funds {fmt_usd(g["aum_usd"])}</span></div>
+{extra}</div>"""
     warn = ""
     if g["n_missing"]:
         warn += f'<div class="warn">{g["n_missing"]} fund(s) missing shares or prices - total is low</div>'
@@ -86,12 +103,33 @@ def _funds_table(g: dict) -> str:
             + "".join(rows) + "</table>")
 
 
+def _net_card(net: dict | None, vc: dict | None) -> str:
+    """2026-11-25 (monday1 #21, McElligott gap G3): leveraged ETFs (all equity groups) netted against the
+    vol-control re-size - Nomura's 'end-of-day systematic netting'."""
+    if not net:
+        return ""
+    d = net["direction"]
+    col = RED if d == "SELL" else GREEN if d == "BUY" else GREY
+    vc_line = ""
+    if vc:
+        vc_line = (f'<div class="row small"><span>Vol control: realized vol {vc["rv_prev"] * 100:.1f}% → '
+                   f'{vc["rv_now"] * 100:.1f}%, exposure {vc["w_prev"]:.2f}x → {vc["w_now"]:.2f}x '
+                   f'(target {vc["target_vol"] * 100:.0f}%) = {fmt_usd(vc["rebalance_usd"])}</span></div>')
+    return f"""<div class="card"><div class="lab">NET INTO THE CLOSE · ALL LEVERAGED-ETF GROUPS + VOL CONTROL</div>
+<div class="big" style="color:{col}">{"▼" if d == "SELL" else "▲" if d == "BUY" else "•"} {d} ≈ {fmt_usd(abs(net["net_usd"]))}</div>
+<div class="row small"><span>Leveraged ETFs {fmt_usd(net["letf_usd"])} ({net["n_groups"]} groups) · vol control {fmt_usd(net.get("vol_control_usd"))}</span></div>
+{vc_line}<div class="note">A big up or down day raises realized vol, so vol-control funds sell either way; the leveraged ETFs trade
+with the day's direction. VIX ETNs are not included (they trade VIX futures).</div></div>"""
+
+
 def render(res: dict, hist: dict[str, list[tuple[datetime, float]]]) -> str:
     close = res["close"]
     start = datetime.combine(res["day"], close) - timedelta(minutes=15)
     window = f"{start:%H:%M}–{close:%H:%M}"
-    cards, paths, tables = [], [], []
-    for g in res["groups"]:
+    cards, paths, tables = [_net_card(res.get("net"), res.get("vol_control"))], [], []
+    groups = sorted(res["groups"], key=lambda g: (g["group"] not in ("SPX", "NDX"), not g.get("equity", True),
+                                                  -abs(g.get("rebalance_usd") or 0.0)))
+    for g in groups:
         col = RED if g["direction"] == "SELL" else GREEN if g["direction"] == "BUY" else GREY
         cards.append(_card(g, window))
         paths.append(f'<h2>{E(g["group"])} estimate through the afternoon ($)</h2>' + _path_svg(hist.get(g["group"], []), col))

@@ -142,8 +142,15 @@ _TRIGGER_PRICE_BAND = 0.15
 _PRICE_RE = re.compile(r"(?<![\d.])(\d{1,2},?\d{3}(?:\.\d+)?)(?![\d,])")
 
 
+#: A dollar amount in an index trigger is a product / ticket price, not an SPX level. 2026-11-23 VolSignals:
+#: "SPX holds above 6350 -> The launch price on Dealer Hedging Dynamics closes at $397 ... $797".
+_DOLLAR_RE = re.compile(r"\$\s?\d")
+
+
 def _trigger_plausible(text: object, spot: float | None) -> bool:
-    """False when ``text`` names a 4–5 digit price outside ±15 % of an index spot."""
+    """False when ``text`` names a 4–5 digit price outside ±15 % of an index spot, or a $ amount."""
+    if text and _DOLLAR_RE.search(str(text)):
+        return False
     if not text or not spot or spot < 1000:
         return True
     lo, hi = spot * (1 - _TRIGGER_PRICE_BAND), spot * (1 + _TRIGGER_PRICE_BAND)
@@ -168,7 +175,8 @@ def _newsletter_triggers(
         if age > _TRIGGER_MAX_AGE_SESSIONS:
             continue
         for sc in (blk or {}).get("scenarios", []) or []:
-            if not _trigger_plausible(sc.get("trigger"), spot):
+            if not _trigger_plausible(sc.get("trigger"), spot) or (
+                    sc.get("consequence") and _DOLLAR_RE.search(str(sc.get("consequence")))):
                 continue
             out.append({
                 "source": src if age == 0 else f"{src} ({as_of:%b %d})",
@@ -261,8 +269,14 @@ def build_read(
     triggers: list[dict] = []
     flip, spot = _num(mech["gex_flip"]), _num(mech["spot"])
     if flip is not None:
-        triggers.append({"source": "ours", "trigger": f"close below the gamma flip {flip:.0f}",
-                         "consequence": "flips to short gamma → moves amplify", "direction": "bearish"})
+        # 2026-11-24: the line was always "close below the flip -> flips to short gamma", even with spot
+        # already 278 pts under it. Below the flip the trigger is the reclaim.
+        if spot is not None and spot < flip:
+            triggers.append({"source": "ours", "trigger": f"close back above the gamma flip {flip:.0f}",
+                             "consequence": "flips to long gamma → moves damp", "direction": "bullish"})
+        else:
+            triggers.append({"source": "ours", "trigger": f"close below the gamma flip {flip:.0f}",
+                             "consequence": "flips to short gamma → moves amplify", "direction": "bearish"})
     if wx["term_9d_3m"] is not None and wstate == "calm-contango":
         triggers.append({"source": "ours", "trigger": "VIX term flips to backwardation (9d > 3m)",
                          "consequence": "weather turns to stress", "direction": "bearish"})

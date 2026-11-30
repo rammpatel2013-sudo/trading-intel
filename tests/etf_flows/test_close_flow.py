@@ -98,8 +98,9 @@ def session():
     tables = [Base.metadata.tables[t] for t in ("bars_1m", "letf_close_flow", "letf_shares_snapshots", "quotes_daily")]
     Base.metadata.create_all(eng, tables=tables)
     s = sessionmaker(bind=eng)()
+    unds = {u for g in cf.GROUPS.values() for u in g["unds"]}
     for m in cf.REGISTRY.values():
-        if m.underlying in cf.GROUPS:
+        if m.underlying in unds:
             s.add(LetfSharesSnapshot(symbol=m.symbol, ts=date(2026, 11, 19), shares_outstanding=10_000_000))
     s.add(QuoteDaily(symbol="SPX", date=date(2026, 11, 18), open=7322.97, high=7322.97, low=7322.97,
                      close=7322.97, volume=0))

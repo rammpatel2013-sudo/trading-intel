@@ -101,3 +101,10 @@ def test_regime_gate_is_frozen_dataclass():
     assert isinstance(g, RegimeGate)
     with pytest.raises(FrozenInstanceError):
         g.short_vol_allowed = True  # type: ignore[misc]
+
+
+def test_gated_label_fits_the_column():
+    from trading_intel.vol.richness import classify_richness
+    from trading_intel.vol.term_skew import build_regime_gate, gated_label
+
+    assert len(gated_label(classify_richness(0.99), build_regime_gate(40.0))) <= 64  # vol_richness.label String(64)

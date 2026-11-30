@@ -57,6 +57,12 @@ def special_body(c: dict) -> str:
         from risk_page_tdex import tdex_body  # same folder (scripts/)
 
         return tdex_body(c.get("tdex") or {})
+    if kid == "belowhigh":
+        return below_high_body(st.get("below_high") or {})
+    if kid in ("adbb", "levels"):
+        from risk_page_levels import adbb_body, levels_body  # same folder (scripts/)
+
+        return adbb_body(c.get("levels") or {}) if kid == "adbb" else levels_body(c.get("levels") or {})
     if kid == "convex":
         from risk_page_convex import convex_body  # same folder (scripts/)
 
@@ -209,3 +215,28 @@ STAGE_CSS = """
 .ir.more{display:none} .card.big .ir.more{display:grid}
 @media(max-width:430px){.sr{grid-template-columns:86px minmax(0,1fr) 96px;font-size:14px} .ir{grid-template-columns:minmax(0,1fr) 104px;row-gap:2px} .ir .sn{grid-column:1/-1;white-space:normal}}
 """
+
+
+def below_high_body(b: dict) -> str:
+    """2026-11-25 (McElligott gap G6): ladder of S&P 500 stocks under their high + 1-year line of the >20% share."""
+    steps = b.get("steps") or []
+    if not steps:
+        return '<p class="means">Not enough history yet.</p>'
+    bars = "".join(
+        f'<div class="lvl"><b>{s["share"]:.0f}%</b> of stocks more than {s["pct"]}% under their high</div>'
+        for s in steps)
+    h = b.get("hist20") or []
+    spark = ""
+    if len(h) > 10:
+        W, H, P = 420, 90, 6
+        vals = [v for _, v in h]
+        lo, hi = min(vals), max(vals) or 1
+        X = lambda i: P + (W - 2 * P) * i / (len(vals) - 1)  # noqa: E731
+        Y = lambda v: P + (H - 2 * P) * (1 - (v - lo) / ((hi - lo) or 1))  # noqa: E731
+        pts = " ".join(f"{X(i):.1f},{Y(v):.1f}" for i, v in enumerate(vals))
+        spark = (f'<svg viewBox="0 0 {W} {H}" role="img" aria-label="share more than 20% under high">'
+                 f'<polyline points="{pts}" fill="none" stroke="{RED}" stroke-width="2"/></svg>'
+                 f'<div class="key">share more than 20% under its high, last {len(vals)} sessions '
+                 f'({lo:.0f}%–{hi:.0f}%)</div>')
+    return (f'{bars}{spark}<div class="key">{esc(b.get("n", ""))} S&amp;P 500 stocks · median stock '
+            f'{esc(b.get("median_dd", "–"))}% under its high · "high" = highest close since {esc(b.get("since", ""))}</div>')

@@ -30,8 +30,19 @@ from trading_intel.memory.models_equity import (
     EquityCandidate,
     EquityFactorReturn,
     EquityGateDaily,
-    EquityStockFactor,
+    EquityProfile,
 )
+from trading_intel.memory.models_compass import FACTOR_COLS, CompassDaily
+
+# rule 8: exposures + own move are compass_daily fx_* columns (was equity_stock_factors); sector = equity_profiles
+_FX = [getattr(CompassDaily, FACTOR_COLS[s]) for s in STYLES]
+
+
+def _sector(session: Session, syms: list[str]) -> dict[str, str | None]:
+    if not syms:
+        return {}
+    q = select(EquityProfile.symbol, EquityProfile.sector).where(EquityProfile.symbol.in_(syms))
+    return dict(session.execute(q).all())
 
 
 def _iso(v: Any) -> Any:  # noqa: ANN401
@@ -112,17 +123,15 @@ def equity_candidates(
 
 def stock_factors(session: Session, symbol: str) -> dict[str, Any]:
     sym = symbol.strip().upper().replace(".", "-")
-    rows = list(
-        session.execute(
-            select(EquityStockFactor)
-            .where(EquityStockFactor.symbol == sym)
-            .order_by(EquityStockFactor.date)
-        ).scalars()
-    )
+    rows = session.execute(
+        select(CompassDaily.date, CompassDaily.fx_resid, *_FX)
+        .where(CompassDaily.symbol == sym, CompassDaily.fx_resid.is_not(None))
+        .order_by(CompassDaily.date)
+    ).all()
     if not rows:
         return {"found": False, "symbol": sym}
     last = rows[-1]
-    res = np.array([r.resid for r in rows if r.resid is not None])
+    res = np.array([r[1] for r in rows])
 
     def own(n: int) -> float | None:
         return round(float(res[-n:].sum()) * 100, 2) if len(res) >= n * 0.7 else None
@@ -130,9 +139,9 @@ def stock_factors(session: Session, symbol: str) -> dict[str, Any]:
     return {
         "found": True,
         "symbol": sym,
-        "date": _iso(last.date),
-        "sector": last.sector,
-        "exposures": {s: getattr(last, s) for s in STYLES},
+        "date": _iso(last[0]),
+        "sector": _sector(session, [sym]).get(sym),
+        "exposures": dict(zip(STYLES, last[2:], strict=True)),
         "own_move_pct": {"1m": own(21), "3m": own(63), "6m": own(126)},
         "means": "exposures are z-scores vs the S&P 1500 that day (0 = average, +1 = one st.dev above); "
         "own move = return not explained by market, sector and style tides",
@@ -183,14 +192,19 @@ def book(
 ) -> dict[str, Any]:
     """``holdings`` = {symbol: dollars or weight}. ETFs are looked through when ``etf_lookup`` is given."""
     total = sum(abs(v) for v in holdings.values()) or 1.0
-    day = session.execute(select(func.max(EquityStockFactor.date))).scalar()
+    day = session.execute(
+        select(func.max(CompassDaily.date)).where(CompassDaily.fx_resid.is_not(None))
+    ).scalar()
     if day is None:
         return {"found": False}
+    fx = session.execute(
+        select(CompassDaily.symbol, *_FX).where(
+            CompassDaily.date == day, CompassDaily.fx_resid.is_not(None)
+        )
+    ).all()
+    sec = _sector(session, [r[0] for r in fx])
     expo = {
-        r.symbol: {**{s: getattr(r, s) for s in STYLES}, "sector": r.sector}
-        for r in session.execute(
-            select(EquityStockFactor).where(EquityStockFactor.date == day)
-        ).scalars()
+        r[0]: {**dict(zip(STYLES, r[1:], strict=True)), "sector": sec.get(r[0])} for r in fx
     }
     weights: dict[str, float] = {}
     unseen: list[str] = []
@@ -226,9 +240,9 @@ def book(
         res = [
             x
             for x in session.execute(
-                select(EquityStockFactor.resid)
-                .where(EquityStockFactor.symbol == sym)
-                .order_by(EquityStockFactor.date.desc())
+                select(CompassDaily.fx_resid)
+                .where(CompassDaily.symbol == sym, CompassDaily.fx_resid.is_not(None))
+                .order_by(CompassDaily.date.desc())
                 .limit(63)
             ).scalars()
             if x is not None

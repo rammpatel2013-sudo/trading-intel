@@ -47,3 +47,28 @@ def test_backfill_fills_nulls_and_percentiles() -> None:
     assert all(r.spx_rr_25d_30d is not None for r in rows)
     assert rows[5].spx_rr_pctile_252d is None  # cold (< 20 prior rows)
     assert rows[-1].spx_rr_pctile_252d == 1.0  # rising series -> top of its own history
+
+
+def test_skew_ratio_takes_the_vol_level_out() -> None:
+    """2026-11-23: same shape at a higher vol level = same ratio, but a bigger put-minus-call gap."""
+    s = _session()
+    _cm(s, date(2026, 11, 13), 0.20, 0.15)       # calm: RR 5 pts, ratio 1.333
+    _cm(s, date(2026, 11, 20), 0.40, 0.30)       # vol doubled: RR 10 pts, ratio still 1.333
+    s.flush()
+    assert abs(index_skew._cm_rr_for(s, date(2026, 11, 20)) - 2 * index_skew._cm_rr_for(s, date(2026, 11, 13))) < 1e-9
+    assert abs(index_skew._cm_ratio_for(s, date(2026, 11, 20)) - index_skew._cm_ratio_for(s, date(2026, 11, 13))) < 1e-9
+    assert index_skew._cm_ratio_for(s, date(2026, 12, 1)) is None
+
+
+def test_backfill_fills_ratio_and_its_percentile() -> None:
+    s = _session()
+    days = [date(2026, 9, 1 + i) for i in range(25)]
+    for i, d in enumerate(days):
+        s.add(IndexSkewDaily(date=d))
+        _cm(s, d, 0.20 + i * 0.01, 0.15 + i * 0.0075)      # vol rising, ratio flat at 1.333
+    s.flush()
+    index_skew.backfill_rr_from_cm(s)
+    last = s.query(IndexSkewDaily).order_by(IndexSkewDaily.date).all()[-1]
+    assert last.spx_rr_pctile_252d == 1.0                   # RR (vol points) says "highest ever"
+    assert abs(last.spx_skew_ratio_30d - 4 / 3) < 1e-9
+    assert last.spx_skew_ratio_pctile_252d < 1.0            # ratio: nothing unusual

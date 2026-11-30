@@ -53,6 +53,23 @@ try:
     import constellation
 except Exception:
     constellation = None
+# 2026-11-25 (Mithil 11/24 MAP + Skew builds): three more feeds, each optional and fully guarded like the two above -
+# a failure in any of them is logged and never touches live.json, the minute log or the Map; none runs on --rebuild.
+#   book30_feed    -> data/book30_live.json (0-31 day books, +-4.2%, OI + live volume; read ONLY by the test cockpit)
+#   chain_bank_min -> greeks_chain source 'convex_min' (the minute pull into the database, background thread)
+#   reprice_feed   -> data/reprice_YYYYMMDD.json (dealer re-price spikes from tas_prints, Skew tab)
+try:
+    import book30_feed
+except Exception:
+    book30_feed = None
+try:
+    import chain_bank_min
+except Exception:
+    chain_bank_min = None
+try:
+    import reprice_feed
+except Exception:
+    reprice_feed = None
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -420,6 +437,7 @@ def atm_iv(spot, step, book, T, F):
 
 
 WEEK_N = 40   # matches Mithil's LiveLog_v18 edit: +-40 steps (81 strikes)
+WEEK_MAX_DTE = 16   # 2026-11-25: the idx pull grew from 12 to 26 expiries; the live week rows keep the old ~16-day reach
 END_HH = 17   # stop with the collector, before the ~18:00 buy/sell counter reset
 SYMS = ("SPX", "SPY", "QQQ")
 
@@ -599,6 +617,8 @@ def build_week(dec, today):
         except Exception:
             continue
         if fam == "AM" and dte < 1:      # the monthly settles at today's open: not in the live week book
+            continue
+        if dte > WEEK_MAX_DTE:           # 2026-11-25: the pull now lists ~36 days; the live week rows stay as before
             continue
         Fi, _ = parity_forward([(k, c, p) for k, (c, p) in bk.items()], spot)
         Ti = t_iv() if dte == 0 else (dte / 365.0)
@@ -817,6 +837,7 @@ def process(rebuild=False):
         log("rebuild: cleared live flow lines, kept %d backfilled" % len(kept))
     n = 0
     last_live = None
+    last_dec = None
     wrote_flow = False
     pending_vix = state.get("_vix") or {}
     for i, rec in recs:
@@ -845,6 +866,12 @@ def process(rebuild=False):
             state["lines_done"] = i + 1
             continue
         if not rebuild:
+            if chain_bank_min is not None:
+                try:
+                    chain_bank_min.on_idx(dec, rec.get("ts", ""), exp_date, today_et(), log=log, now=now_et())
+                except Exception as exc:
+                    log("chain bank: %s" % str(exc)[:80])
+            last_dec = (dec, rec.get("ts", ""))
             if straddle_feed is not None:
                 try:
                     straddle_feed.on_idx(dec, rec.get("ts", ""), DATA, exp_date)
@@ -916,6 +943,16 @@ def process(rebuild=False):
         atomic_write(os.path.join(DATA, "live.json"), last_live)
         if not rebuild:
             _log_regime(day, last_live, state)
+    if last_dec is not None and book30_feed is not None:
+        try:
+            book30_feed.write(DATA, book30_feed.build(last_dec[0], today, last_dec[1], exp_date, _endpoint))
+        except Exception as exc:
+            log("book30: %s" % str(exc)[:80])
+    if n and not rebuild and reprice_feed is not None:
+        try:
+            reprice_feed.run(DATA, now_et())
+        except Exception as exc:
+            log("reprice: %s" % str(exc)[:80])
     if n and not rebuild:
         for _mod in (straddle_feed, constellation):
             if _mod is not None:

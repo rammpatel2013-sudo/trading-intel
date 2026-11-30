@@ -218,7 +218,7 @@ def build_rows(
                     "skew_25d": _skew_at_horizon(surface, h),
                     "regime_zone": gate.zone,
                     "richness_score": row.richness_score,
-                    "label": gated_label(row.label, gate),
+                    "label": gated_label(row.label, gate)[:64],
                 }
             )
     return records

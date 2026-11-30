@@ -21,6 +21,7 @@ from trading_intel.equity import damage, gate, nhnl, parse, store, universe
 from trading_intel.equity.factor_model import factor_rows, run_model, stock_rows
 from trading_intel.equity.panel import Panel, load_panel
 from trading_intel.equity.styles import compute_styles
+from trading_intel.memory.models_compass import FACTOR_COLS, CompassDaily
 from trading_intel.memory.models_equity import (
     EquityBar,
     EquityCallIv,
@@ -29,7 +30,6 @@ from trading_intel.memory.models_equity import (
     EquityFundamental,
     EquityGateDaily,
     EquityProfile,
-    EquityStockFactor,
     ExternalNhNl,
 )
 
@@ -43,7 +43,9 @@ def refresh_universe(
     session: Session, src: Any, today: date
 ) -> list[universe.Interval]:
     ivs = universe.sp500_intervals(src.sp500_current(), src.sp500_changes(), since=HISTORY_START)
-    for code, etf in (("SP400", "IJH"), ("SP600", "IJR")):
+    # NDX100 (2026-11-22): Nasdaq 100 members for the Norseman rising-minus-falling line; equity panels use
+    # codes SP500/SP400/SP600 only, so these names never enter the stock models.
+    for code, etf in (("SP400", "IJH"), ("SP600", "IJR"), ("NDX100", "QQQ")):
         try:
             ivs += universe.etf_intervals(src.etf_holdings(etf), code, etf)
         except Exception as exc:
@@ -297,7 +299,6 @@ def compute(
     gate_days: int = 1,
     factor_days: int | None = 10,
     start: date | None = None,
-    prune_days: int = 400,
 ) -> dict:
     """Panel -> styles -> factor model -> gate -> candidates; writes the newest rows."""
     p = load(session, today, start=start)
@@ -308,13 +309,9 @@ def compute(
     fr = factor_rows(run, last=factor_days)
     store.upsert(session, EquityFactorReturn, fr, ["date", "factor"], commit=False)
     sr = stock_rows(run, p.sector, last=write_days)
-    store.upsert(session, EquityStockFactor, sr, ["date", "symbol"], commit=False, chunk=2000)
-    if prune_days:
-        session.execute(
-            delete(EquityStockFactor).where(
-                EquityStockFactor.date < today - timedelta(days=prune_days)
-            )
-        )
+    # rule 8: exposures + own move live on the ONE per-name row (compass_daily fx_*), only these columns
+    fx = [{"symbol": r["symbol"], "date": r["date"], **{c: r.get(k) for k, c in FACTOR_COLS.items()}} for r in sr]
+    store.upsert(session, CompassDaily, fx, ["symbol", "date"], commit=False, chunk=2000)
     gr = gate_rows(session, p, last=gate_days)
     store.upsert(session, EquityGateDaily, gr, ["date"], commit=False)
     cr = cand.build(p, run)

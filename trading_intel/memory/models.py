@@ -26,6 +26,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -152,6 +153,34 @@ class GreeksChain(Base):
     spot: Mapped[float | None] = mapped_column(Float)
     px_vwap: Mapped[float | None] = mapped_column(Float)
     px_close: Mapped[float | None] = mapped_column(Float)
+    ingested_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # 0082 (2026-11-25): minute chain bank (source 'convex_min', scripts/cvxmap/chain_bank_min.py) - the quote and the
+    # vendor's measured buy / sell volume split (day-cumulative contracts), as the cockpit minute log carries them.
+    bid: Mapped[float | None] = mapped_column(Float)
+    ask: Mapped[float | None] = mapped_column(Float)
+    vol_buy: Mapped[int | None] = mapped_column(Integer)
+    vol_sell: Mapped[int | None] = mapped_column(Integer)
+
+
+class TiltEvent(Base):
+    """One Skew-tab tilt event (0082, 2026-11-25): calls / puts richer than normal for that minute of the day near
+    the day's high / low / middle, a quadrant change, or a dealer re-price spike, with SPX 15 and 30 minutes later.
+    Written nightly by scheduler/jobs/skew_tilt.py from the minute log + tas_prints (rule tilt-v0). Derived."""
+
+    __tablename__ = "tilt_events"
+
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(16), primary_key=True)
+    minute: Mapped[int] = mapped_column(SmallInteger, primary_key=True)   # minutes after midnight ET
+    kind: Mapped[str] = mapped_column(String(32), primary_key=True)
+    z_call: Mapped[float | None] = mapped_column(Float)
+    z_put: Mapped[float | None] = mapped_column(Float)
+    pos_in_range: Mapped[float | None] = mapped_column(Float)   # 0 = at the day's low so far, 1 = at the high
+    spot: Mapped[float | None] = mapped_column(Float)
+    chg_15m: Mapped[float | None] = mapped_column(Float)        # index points
+    chg_30m: Mapped[float | None] = mapped_column(Float)
+    strength: Mapped[float | None] = mapped_column(Float)       # spike: x normal
+    rule: Mapped[str] = mapped_column(String(16), default="tilt-v0", server_default="tilt-v0")
     ingested_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
@@ -514,6 +543,9 @@ class IndexSkewDaily(Base):
     sdex: Mapped[float | None] = mapped_column(Float)
     spx_rr_25d_30d: Mapped[float | None] = mapped_column(Float)
     spx_rr_pctile_252d: Mapped[float | None] = mapped_column(Float)
+    # 0081: 25-delta put IV / call IV at 30d - skew with the vol level taken out (the Sell Gate's skew sign)
+    spx_skew_ratio_30d: Mapped[float | None] = mapped_column(Float)
+    spx_skew_ratio_pctile_252d: Mapped[float | None] = mapped_column(Float)
     sdex_pctile_252d: Mapped[float | None] = mapped_column(Float)
     vvix: Mapped[float | None] = mapped_column(Float)
     vix_call_skew_25d: Mapped[float | None] = mapped_column(Float)

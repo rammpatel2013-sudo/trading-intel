@@ -164,3 +164,9 @@ def test_coverage_text_before_any_percent_exists():
     assert pos_book.coverage_text((None, None, "ok", None, 447529)) == "Tape captured: 447,529 prints (ok)"
     assert pos_book.coverage_text((96.4, None, "ok", None, 1)) == "Tape captured: 96% of normal (ok)"
     assert pos_book.coverage_text((None, 40.0, "thin", "10:30", 1)).endswith("(thin) · empty: 10:30")
+
+
+def test_tape_health_longest_gap():
+    seen = set(range(570, 960)) - set(range(841, 873))  # 14:01-14:32 missing (the 2026-11-25 hole)
+    assert tape_health.longest_gap(seen, 570, 960) == (841, 872)
+    assert tape_health.longest_gap(set(range(570, 960)), 570, 960) is None

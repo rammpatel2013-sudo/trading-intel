@@ -30,6 +30,12 @@ GROUPS: dict[str, tuple[str, ...]] = {
 }
 GRID = tuple(s for g in GROUPS.values() for s in g)
 GROUP_OF = {s: g for g, ss in GROUPS.items() for s in ss}
+# 2026-11-23: the ETF board's 48 ("Alt ETF Selects") also get a Compass read (IV, rank, skew, carry, dark pool) on
+# their one compass_daily row - the board's hidden-rotation read uses their skew. Not shown in the grid.
+from trading_intel.etf_board import ETF_LIST as _BOARD  # noqa: E402
+BOARD_GROUP = "Alt ETF"
+for _s in _BOARD:
+    GROUP_OF.setdefault(_s, BOARD_GROUP if _s != "BRK-B" else "stock")
 
 TRADING_DAYS = 252
 MIN_RANK_OBS = 20          # a 1-year rank needs at least this many sessions of history
@@ -225,6 +231,10 @@ SCANNERS: dict[str, tuple[str, str, str]] = {
     "balance3": ("Auction", "3-day balance", "Three overlapping value areas - a coil; watch which side breaks."),
     "dark_high_falling": ("Dark pool", "Dark buying while falling", "Off-exchange short ratio 1+ standard deviation above its normal while the price fell 3%+ in a week - quiet buying into weakness."),
     "dark_spike": ("Dark pool", "Dark ratio spike", "Off-exchange short ratio 2+ standard deviations above its 20-day normal."),
+    "cx_up": ("Convexity", "Cheap upside", "Calls cheap on a stock in a rising trend (weekly Stage 2, beating SPY, IV in the bottom 30% of its year, options pricing no more than recent moves). No earnings within 25 days."),
+    "cx_down": ("Convexity", "Cheap downside", "Puts cheap on a stock in a falling trend that lags SPY (IV rank 40% or less, put skew not already rich)."),
+    "cx_rich": ("Convexity", "Rich premium", "Options expensive (top 20% of the year, 5+ vol points over recent moves) on a stock still rising - premium-selling idea space."),
+    "cx_avoid": ("Convexity", "Avoid selling", "Falling stock whose options price LESS movement than it is making, short-dated vol above long-dated."),
     "accumulation": ("Combos", "Accumulation", "Dark ratio above normal + call-heavy option money + closed above VWAP + IV not rich."),
     "distribution": ("Combos", "Distribution", "Dark ratio below normal + put-heavy option money + closed below VWAP."),
 }

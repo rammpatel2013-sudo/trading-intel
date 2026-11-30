@@ -17,9 +17,10 @@ from trading_intel.memory.models import (
     GreeksSnapshot,
     LiveGex,
     OiChainEod,
+    TasDailyFlow,
 )
 
-_TABLES = (OiChainEod, GreeksSnapshot, LiveGex, FlowSnapshot)
+_TABLES = (OiChainEod, GreeksSnapshot, LiveGex, FlowSnapshot, TasDailyFlow)
 
 
 @pytest.fixture
@@ -96,16 +97,14 @@ def _seed_live_gex_ticks(session: Session, n: int = 60) -> None:
 
 
 def _seed_flow_snapshots(session: Session, days: int = 5) -> None:
-    """Seed ``days`` of FlowSnapshot rows."""
+    """Seed ``days`` of tas_daily_flow rows (2026-11-23: the drift reads the tape roll-up)."""
     for i in range(days):
         session.add(
-            FlowSnapshot(
-                symbol="SPX",
-                ts=datetime(2026, 9, 24 + i, 15, 55),
-                source="convex",
+            TasDailyFlow(
+                trade_date=date(2026, 9, 24 + i),
+                root="SPX",
                 call_notional=1_000_000.0 + i * 50_000,
                 put_notional=800_000.0 + i * 30_000,
-                net_premium=200_000.0 + i * 20_000,
             )
         )
     session.commit()
@@ -188,3 +187,19 @@ def test_net_premium_drift_returns_shape(session: Session) -> None:
     assert "cum_net" in out
     assert "bias" in out
     assert out["bias"] == "call-heavy"  # call > put in our seed
+
+
+def test_net_premium_drift_adds_spxw_and_ignores_flow_snapshots(session: Session) -> None:
+    """11/23 failure: flow_snapshots filed $0 and SPXW (all 0DTE) was never counted."""
+    d = date(2026, 11, 23)
+    session.add(TasDailyFlow(trade_date=d, root="SPX", call_notional=3.0e9, put_notional=6.0e9))
+    session.add(TasDailyFlow(trade_date=d, root="SPXW", call_notional=2.0e9, put_notional=1.0e9))
+    session.add(TasDailyFlow(trade_date=d, root="QQQ", call_notional=9.0e9, put_notional=0.0))
+    session.add(FlowSnapshot(symbol="SPX", ts=datetime(2026, 11, 23, 15, 30), source="convex",
+                             call_notional=0.0, put_notional=0.0, net_premium=0.0))
+    session.commit()
+    out = ext.get_net_premium_drift(session, "SPX", days=5)
+    assert out["count"] == 1
+    assert out["series"][0]["call_notional"] == pytest.approx(5.0e9)
+    assert out["series"][0]["put_notional"] == pytest.approx(7.0e9)
+    assert out["bias"] == "put-heavy"

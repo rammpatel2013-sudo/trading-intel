@@ -5,7 +5,9 @@ Every input is the PRIOR session's close, so the gate is known before the open:
   2. Front vol rising      - 7d at-the-money vol up vs 1, 3 AND 5 sessions earlier (vol_surface_cm, 7d rung, 50 delta).
                              v1 PROXY: constant-delta, not true fixed-strike vol (that needs the chain bank).
   3. VIX above 25          - vix_data.vix
-  4. Skew >= 75th pct      - index_skew_daily.spx_rr_pctile_252d (25 delta put - call, 30d)
+  4. Skew >= 75th pct      - index_skew_daily.spx_skew_ratio_pctile_252d (25 delta put IV / call IV, 30d; 2026-11-23,
+                             the ratio takes the vol level out - put - call in vol points rises with any vol spike).
+                             Falls back to spx_rr_pctile_252d on days with no ratio.
 
 Count 0 = sell as normal, 1-2 = half size / wider wings, 3-4 = no premium selling (debit only).
 Descriptor only (rule 4): it tags days; it never changes the frozen seven-test parameters.
@@ -23,10 +25,10 @@ VIX_LINE = 25.0
 SKEW_PCT_LINE = 0.75
 SIGN_NAMES = ("short_gamma", "front_vol_rising", "vix_above_25", "skew_high")
 PLAIN = {
-    "short_gamma": "Dealers short gamma - their hedging adds to the move both ways",
-    "front_vol_rising": "Front-week vol rising on the 1, 3 and 5 day view (constant-delta proxy)",
-    "vix_above_25": "VIX above 25",
-    "skew_high": "Put skew at or above its 75th percentile (1 year)",
+    "short_gamma": "Option dealers are set up to push moves further, not calm them",
+    "front_vol_rising": "Option prices for this week have gone up over the last 1, 3 and 5 days",
+    "vix_above_25": "The fear gauge (VIX) is above 25",
+    "skew_high": "Crash protection is expensive - in the top quarter of its year",
 }
 
 
@@ -37,9 +39,9 @@ def bucket(count: int | None) -> str:
 
 
 BUCKET_PLAIN = {
-    "sell": "0 signs - sell premium as normal",
-    "caution": "1-2 signs - half size, wider wings",
-    "stop": "3-4 signs - no premium selling (debit trades only)",
+    "sell": "0 warning signs - OK to sell options as usual",
+    "caution": "1-2 warning signs - half size, keep wider protection",
+    "stop": "3-4 warning signs - don't sell options today; only trades that buy options",
     "unknown": "not enough data",
 }
 
@@ -101,12 +103,17 @@ def _vix(s: Session, day: date) -> float | None:
 
 
 def _skew_pct(s: Session, day: date) -> float | None:
-    v = s.execute(
-        select(IndexSkewDaily.spx_rr_pctile_252d)
-        .where(IndexSkewDaily.date < day, IndexSkewDaily.spx_rr_pctile_252d.is_not(None))
+    """Last close's skew percentile: the put/call RATIO (vol level removed); the put-minus-call RR if no ratio."""
+    row = s.execute(
+        select(IndexSkewDaily.spx_skew_ratio_pctile_252d, IndexSkewDaily.spx_rr_pctile_252d)
+        .where(IndexSkewDaily.date < day)
+        .where((IndexSkewDaily.spx_skew_ratio_pctile_252d.is_not(None)) | (IndexSkewDaily.spx_rr_pctile_252d.is_not(None)))
         .order_by(IndexSkewDaily.date.desc())
         .limit(1)
-    ).scalar()
+    ).first()
+    if row is None:
+        return None
+    v = row[0] if row[0] is not None else row[1]
     return float(v) if v is not None else None
 
 

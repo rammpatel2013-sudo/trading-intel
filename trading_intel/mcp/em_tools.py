@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 from trading_intel.config import Settings, get_settings
 from trading_intel.earnings.em_break import em_break, over_realization
 from trading_intel.flows import aggregate_systematic_buying, cohort_flow, cohort_for
+from trading_intel.flows.cta import model as cta_model
 from trading_intel.greeks.gamma_burnoff import burnoff_state, front_dte_share
 from trading_intel.memory.models import (
     EarningsEvent,
@@ -215,7 +216,14 @@ def _flow_for_index(
     proj = rv_rolloff_projection(close, window=window, horizon=horizon)
     rv_path = [float(x) for x in proj["projected_rv"].tolist()]
     rv_today = rv_path[0]
-    trend_sign = 1.0 if float(close.iloc[-1]) >= float(close.tail(min(50, close.size)).mean()) else -1.0
+    # 2026-11-25 (monday1 #22, McElligott gap G2): the CTA gate is the multi-window trend SCORE (-1..+1, 1/3/6/
+    # 12-month windows, flows/cta.py) instead of close-vs-50-day; the model's flip levels ride along.
+    long_close = _index_closes(session, idx, limit=300)
+    cta_read = cta_model(long_close.tolist(), aum_usd=float(settings.CTA_AUM)) if long_close.size >= 64 else None
+    if cta_read is not None:
+        trend_sign = float(cta_read["score"])
+    else:
+        trend_sign = 1.0 if float(close.iloc[-1]) >= float(close.tail(min(50, close.size)).mean()) else -1.0
     aum = {
         "vol_control": settings.VOL_CONTROL_AUM,
         "cta": settings.CTA_AUM,
@@ -250,11 +258,40 @@ def _flow_for_index(
         ),
         "total_buying_usd": agg["total_buying_usd"],
         "direction": agg["direction"],
+        "cta_model": _cta_brief(cta_read),
         "roll_off": [
             {"offset": int(r.session_offset), "projected_rv": _num(r.projected_rv)}
             for r in proj.itertuples()
         ],
     }
+
+
+def _cta_brief(m: dict[str, Any] | None) -> dict[str, Any] | None:
+    if m is None:
+        return None
+    return {
+        "score": round(m["score"], 3), "regime": m["regime"], "position_usd": m["position_usd"],
+        "flips": [{"window": f["window"], "weight": f["weight"], "flip": round(f["flip"], 2),
+                   "dist_pct": round(f["dist_pct"], 2), "now": f["now"]} for f in m["flips"]],
+        "complete": m["complete"],
+    }
+
+
+def get_cta_levels(session: Session, index: str = "SPX") -> dict[str, Any]:
+    """CTA trend model for one index (2026-11-25, McElligott gap G2): 1/3/6/12-month windows (12m = 46%), each
+    window's FLIP LEVEL for the next close, the weighted score / regime, position $ (assumed CTA AUM) and the
+    flow for next-close moves of -5% .. +5%. Public replica of Nomura's CTA read; descriptor only (rule 4)."""
+    settings = get_settings()
+    idx = index.strip().upper()
+    close = _index_closes(session, idx, limit=300)
+    m = cta_model(close.tolist(), aum_usd=float(settings.CTA_AUM)) if close.size >= 64 else None
+    if m is None:
+        return {"index": idx, "found": False, "reason": f"need >= 64 daily closes for {idx} (have {close.size})"}
+    m["index"] = idx
+    m["found"] = True
+    if not m["complete"]:
+        m["warning"] = f"only {m['n_closes']} closes - the 12-month window needs 253 (backfill_quotes --period max)"
+    return m
 
 
 def get_vol_control_flow(

@@ -64,6 +64,8 @@ DATA = os.path.join(HERE, "data")
 # symbols from FMP via CVForge after a refused round (idxquote.py). Wired only by main() (the container);
 # a VolX built without it is Cboe-only, as before (tests).
 sys.path.insert(0, HERE)
+import vbeta  # noqa: E402 - live VIX beta (2026-11-22), ships next to this file
+
 try:
     import idxquote
 except Exception:  # pragma: no cover - the file ships next to this one
@@ -73,9 +75,10 @@ _Q_ETF = "https://cdn-api.cboe.com/api/global/delayed_quotes/quotes/%s.json"
 _H_IDX = "https://cdn.cboe.com/api/global/us_indices/daily_prices/%s_History.csv"
 _H_ETF = "https://cdn.cboe.com/api/global/delayed_quotes/charts/historical/%s.json"
 _UA = {"User-Agent": "Mozilla/5.0"}
-IDX = ("VIX", "VIX9D", "VIXEQ", "DSPX", "COR1M", "COR3M", "SPX", "VXN")
+# 2026-11-22 (monday1 #6): VVIX quoted every minute too (was board-only, every 5 min) for the live VIX-beta gauge.
+IDX = ("VIX", "VIX9D", "VIXEQ", "DSPX", "COR1M", "COR3M", "SPX", "VXN", "VVIX")
 ETF = ("VIXM", "VIXY")
-INTRA = ("VIX", "VIX9D", "VIXEQ", "DSPX", "COR1M", "COR3M", "SPX")
+INTRA = ("VIX", "VIX9D", "VIXEQ", "DSPX", "COR1M", "COR3M", "SPX", "VVIX")
 H_IDX = ("VIX", "VIX9D", "SPX")
 STK = ("VIX", "DSPX", "VIXEQ")
 # 2026-11-14 vol board: (symbol, plain name, group)
@@ -584,6 +587,7 @@ class VolX:
                 "hist_through": {s: (v[-1][0].isoformat() if v else None)
                                  for s, v in self.hist.items()},
                 "board": _safe_board(self.hist, {**self.bq, **self.q}, today, self._vixmap(today)),
+                "vbeta": _safe_vbeta(self.intra, self.q, self.hist),
                 "qsrc": sorted({(x or {}).get("src", "cboe") for x in {**self.bq, **self.q}.values()}),
                 "err": self.err}
 
@@ -619,6 +623,13 @@ def _safe_board(hist: dict, q: dict, today: datetime.date, vxm: dict | None = No
         return board(hist, q, today, vxm)
     except Exception as exc:  # descriptive extra: log and carry on
         print("volx board error:", str(exc)[:200], flush=True)
+        return None
+
+
+def _safe_vbeta(intra: dict, q: dict, hist: dict) -> dict | None:
+    try:
+        return vbeta.vix_beta(intra, q, hist)
+    except Exception:       # display only: never stop the poller
         return None
 
 

@@ -670,6 +670,8 @@ def get_index_skew(session: Session, *, days: int = 60) -> dict[str, Any]:
             "sdex_pctile_252d": _num(r.sdex_pctile_252d),
             "spx_rr_25d_30d": _num(r.spx_rr_25d_30d),
             "spx_rr_pctile_252d": _num(r.spx_rr_pctile_252d),
+            "spx_skew_ratio_30d": _num(r.spx_skew_ratio_30d),
+            "spx_skew_ratio_pctile_252d": _num(r.spx_skew_ratio_pctile_252d),
             "vvix": _num(r.vvix),
             "vix_tail_hedging_score": _num(r.vix_tail_hedging_score),
             "voli": _num(r.voli),

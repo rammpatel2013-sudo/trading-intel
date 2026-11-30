@@ -33,6 +33,7 @@ def test_stage_job_writes_rows_and_page_data(session, tmp_path):
     o = json.loads((tmp_path / "stagetab.json").read_text(encoding="utf-8"))
     assert o["asof"] == END.isoformat() and [c["id"] for c in o["cards"]][:2] == ["STAGE2", "STAGE4"]
     assert {"WS2", "WS4"} <= {c["id"] for c in o["cards"]} and o["weekly"]["mix"]["dates"]
+    assert o["adbb"]["weeks"]["dates"] and o["adbb"]["today"]["up"] + o["adbb"]["today"]["down"] > 0
     n1 = session.execute(select(func.count()).select_from(EquityStage)).scalar()
     again = stage_breadth.run(session, src=src, day=END, out_dir=tmp_path, refresh=False)
     assert again["rows"] < out["rows"]                             # later runs redo only the last sessions
