@@ -46,6 +46,7 @@ def _skew_for_day(session: Session, symbol: str, ts: datetime):
         ).where(
             OiChainEod.symbol == symbol,
             OiChainEod.ts == ts,
+            OiChainEod.source.like("convex%"),   # 2026-11-30 D1 audit: one book per ts
             OiChainEod.iv.is_not(None),
             OiChainEod.delta.is_not(None),
         )

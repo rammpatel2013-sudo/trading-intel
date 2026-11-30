@@ -53,13 +53,14 @@ def chain_spot(session: Session, symbol: str = "SPX", *, ts: datetime | None = N
     sym = symbol.strip().upper()
     if ts is None:
         ts = session.execute(
-            select(func.max(OiChainEod.ts)).where(OiChainEod.symbol == sym)
+            select(func.max(OiChainEod.ts)).where(OiChainEod.symbol == sym, OiChainEod.source.like("convex%"))
         ).scalar_one_or_none()
     if ts is None:
         return None
     front = session.execute(
         select(func.min(OiChainEod.expiry)).where(
-            OiChainEod.symbol == sym, OiChainEod.ts == ts, OiChainEod.expiry >= ts.date()
+            OiChainEod.symbol == sym, OiChainEod.ts == ts, OiChainEod.expiry >= ts.date(),
+            OiChainEod.source.like("convex%"),   # 2026-11-30 D1: never the ledger's cvx_full rows (same 00:00 ts)
         )
     ).scalar_one_or_none()
     if front is None:
@@ -67,7 +68,7 @@ def chain_spot(session: Session, symbol: str = "SPX", *, ts: datetime | None = N
     rows = session.execute(
         select(OiChainEod.strike, OiChainEod.delta).where(
             OiChainEod.symbol == sym, OiChainEod.ts == ts, OiChainEod.expiry == front,
-            OiChainEod.cp == "C", OiChainEod.delta.isnot(None),
+            OiChainEod.cp == "C", OiChainEod.delta.isnot(None), OiChainEod.source.like("convex%"),
         ).order_by(OiChainEod.strike)
     ).all()
     pts = [(float(k), float(d)) for k, d in rows if d is not None and 0.0 < float(d) < 1.0]

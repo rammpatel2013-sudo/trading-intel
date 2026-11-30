@@ -58,6 +58,11 @@ WATCH: tuple[tuple[str, str, str, int, str], ...] = (
     ("finra_short_volume", "date", "", 1, "TI finra dix"),
     # added 2026-11-26 after the full audit (each one was found short or stale that night)
     ("oi_chain_eod", "ts", "symbol = 'SPX'", 0, "EOD OI chain 17:15"),
+    # 2026-11-30 (D1): SPX has three books a day - convex_am (08:35, ts 00:00), cvx_full (ledger, ts 00:00) and
+    # convex_eod (closing book, ts 16:00). Readers filter source LIKE 'convex%' and take the newest ts; if the
+    # 16:00 closing book is missing they fall back to the 00:00 stamp, so watch it on its own.
+    ("oi_chain_eod", "ts", "symbol = 'SPX' AND source LIKE 'convex_eod%'", 0,
+     "EOD OI chain 17:15 - SPX closing book (16:00 stamp)"),
     ("greeks_snapshots", "ts", "source = 'convex'", 0, "trading-intel daily (greeks_snapshot)"),
     ("gex_rolling", "ts", "", 0, "trading-intel daily (gex_rolling)"),
     ("vol_richness", "ts", "", 0, "vol richness 18:40"),

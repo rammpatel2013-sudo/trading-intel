@@ -126,6 +126,10 @@ def test_job_build(db, tmp_path):
     p_spy = json.loads((tmp_path / "compass_p" / "SPY.json").read_text())
     assert j["groups"]["Indices"][0] == "SPY" and len(p_spy["d"]) == 120 and p_spy["date"] == "2026-11-19"
     assert p_spy["gamma"]["k"] == [600.0]
+    pb = p_spy["pb"]                                    # 2026-11-30 (0t): positioning board from the bank chain
+    assert pb["all"]["rows"] == [{"k": 600.0, "n": 5000}] and pb["all"]["pos"]["k"] == 600.0
+    assert pb["all"]["pos"]["pct_adv"] == pytest.approx(5000 * 600 * 0.01 / 1_000_000 * 100, rel=1e-6)
+    assert pb["week"]["net"] == 5000 and pb["adv"] == 1_000_000 and j["market"]["ref"] == "SPY"
     assert sorted(f.stem for f in (tmp_path / "compass_p").glob("*.json")) == ["NVDA", "SPY", "TLT"]   # every name
     sc = {s["id"]: s for s in j["scanners"]}
     assert "NVDA" in sc["iv_high"]["hits"] and sc["iv_high"]["meaning"]

@@ -39,6 +39,33 @@ main{padding:10px 14px 40px}
 .kp{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin:6px 0 10px}
 .kp div{background:var(--pane);border:1px solid var(--rule);border-radius:7px;padding:6px 9px;font-size:13px;color:var(--mute)} .kp b{display:block;font-size:18px;color:var(--ink)}
 .charts{display:grid;grid-template-columns:repeat(auto-fill,minmax(440px,1fr));gap:10px}
+/* positioning board (2026-11-30, build-queue 0t): the shared gexstream-style card on our own data */
+.pb{background:#1c1d20;border:2px solid #3a4a66;border-radius:18px;padding:12px;margin:4px 0 14px;box-shadow:0 0 0 5px rgba(80,110,160,.12)}
+.pb-hd{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0 0 10px}
+.pb-hd h3{margin:0;font-size:22px}.pb-badge{margin-left:auto;display:flex;border:2px solid #f2b632;border-radius:24px;overflow:hidden;font:700 14px ui-monospace,monospace}
+.pb-badge span{padding:6px 12px}.pb-badge span:first-child{color:#e8dcc0}.pb-badge span:last-child{background:#f2b632;color:#111}
+.pb-pick{display:flex;gap:4px}.pb-pick button{font:600 14px var(--font);background:#2a2d33;color:var(--ink);border:1px solid #3c4048;border-radius:8px;padding:7px 12px;min-height:38px;cursor:pointer}
+.pb-pick button[aria-pressed=true]{border-color:#f2b632;color:#f2b632}
+.pb-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:12px}
+@media(max-width:860px){.pb-grid{grid-template-columns:minmax(0,1fr)}.pb-badge{margin-left:0}}
+.pb-lad,.pb-side{background:#202226;border-radius:10px;padding:8px 10px}
+.pb-ax{display:grid;grid-template-columns:64px minmax(0,1fr);font:500 13px ui-monospace,monospace;color:var(--mute)}
+.pb-ax .t{display:flex;justify-content:space-between}
+.pb-rows{position:relative}.pb-row{display:grid;grid-template-columns:64px minmax(0,1fr);height:22px;align-items:center}
+.pb-row .k{font:700 15px ui-monospace,monospace;text-align:right;padding-right:8px}.pb-row .k.g{color:#5fd38d}.pb-row .k.r{color:#ef6f63}.pb-row .k.s{color:#f2b632}
+.pb-plot{position:relative;height:100%;background-image:linear-gradient(90deg,transparent calc(50% - 1px),#3b3f47 calc(50% - 1px),#3b3f47 50%,transparent 50%)}
+.pb-plot i{position:absolute;top:3px;bottom:3px;border-radius:2px;opacity:.85}.pb-plot i.box{outline:3px solid #f2b632;outline-offset:2px}
+.pb-plot b{position:absolute;top:50%;width:9px;height:9px;margin:-4px 0 0 -4px;border-radius:50%}
+.pb-spot{position:absolute;left:64px;right:0;border-top:2px dashed #f2b632;pointer-events:none}.pb-spot span{position:absolute;right:4px;top:-21px;font:700 16px ui-monospace,monospace;color:#f2b632}
+.pb-flip{position:absolute;left:64px;right:0;border-top:1px dotted #7fb3ff;pointer-events:none}.pb-flip span{position:absolute;left:4px;top:-17px;font:600 12px ui-monospace,monospace;color:#7fb3ff}
+.pb-leg{font-size:13px;color:var(--mute);margin-top:6px;display:flex;flex-wrap:wrap;gap:4px 12px}.pb-leg em{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px}
+.pb table{width:100%;border-collapse:collapse;font:500 15px ui-monospace,monospace}.pb th{font-size:13px;color:var(--mute);text-align:right;padding:2px 4px}
+.pb td{padding:3px 4px;white-space:nowrap}.pb td:first-child{font-family:var(--font);font-weight:700;color:#cfd5de}.pb td.n{text-align:right}
+.pb .p{color:#5fd38d}.pb .m{color:#ef6f63}.pb .w{color:var(--ink)}.pb .z{color:var(--mute);font-size:12px;margin-left:4px}
+.pb tr.sep td{border-top:1px solid #2c2f35;padding-top:5px}.pb tr.hl td{background:#26282d}
+.pb-hm h4{margin:10px 0 2px;font-size:15px}.pb-hm svg{width:100%;height:auto;display:block}
+.pb-read{margin-top:12px;background:#1a1410;border:2px solid #ef6f63;border-radius:12px;padding:10px 14px;font-size:17px;line-height:1.45}.pb-read b{color:#ffb4aa}
+.pb-note{color:var(--mute);font-size:13px;margin-top:8px}
 .ch{background:var(--pane);border:1px solid var(--rule);border-radius:8px;padding:8px 10px}
 .ch h4{margin:0 0 2px;font-size:15px} .ch .how{color:var(--mute);font-size:13px;margin:0 0 4px}
 .ch svg{width:100%;height:auto;display:block} .flags{display:flex;flex-wrap:wrap;gap:5px;margin:4px 0}
@@ -129,13 +156,89 @@ async function openPanel(s){
     +k("Call / put wall",num(n.call_wall,2)+" / "+num(n.put_wall,2))+k("Gamma flip",num(n.gex_flip,2))
     +k("VWAP · POC",num(n.vwap,2)+" · "+num(n.poc,2),n.val!=null?` value ${num(n.val,2)}–${num(n.vah,2)}`:"")+k("Day type",esc(n.day_type||"–"),n.open_vs_value?` opened ${n.open_vs_value} value`:"")+`</div>`;
   if(!P) h+=`<div class="note">No chart file for ${esc(s)} for this session yet.</div>`;
-  else h+=`<div class="charts">${charts(s,n,P)}</div>`;
+  else h+=(P.pb?posBoard(s,n,P):"")+`<div class="charts">${charts(s,n,P)}</div>`;
   h+=`<div class="note">Bollinger = 20-day average ± 2 standard deviations. Carry = what options price (IV30) minus what the stock has done (HV10): positive = options rich. Dark short ratio = FINRA off-exchange short volume / total; most of it is market makers filling buy orders, so a high ratio leans to buying. Descriptive, not signals.</div>`;
-  $("panel").innerHTML=h; $("panel").style.display="block"; $("panel").scrollTop=0;
+  $("panel").innerHTML=h; $("panel").style.display="block"; $("panel").scrollTop=0; if(P&&P.pb) pbWire(s,n,P);
   $("px").onclick=closePanel; }
 function closePanel(){ $("panel").style.display="none"; history.replaceState(null,"",location.pathname+location.search); }
 document.addEventListener("keydown",e=>{ if(e.key==="Escape") closePanel(); });
 
+
+/* ---------------- positioning board (2026-11-30, build-queue 0t; spec claude/positioning-card-20261130.md) */
+let PBV="week";
+function kfmt(v){ const a=Math.abs(v); return (v<0?"−":"")+(a>=1e6?(a/1e6).toFixed(1)+"M":a>=1e3?(a/1e3).toFixed(a>=1e4?0:1)+"K":Math.round(a)); }
+function pbZ(v){ return v==null?"":`<span class="z">${v>0?"+":""}${v}σ</span>`; }
+function pbHeat(rows,cols,Z,fmtY,diverge,spotY){
+  const W=440,H=200,L=58,T=4,B=22,R=4, nr=rows.length, nc=cols.length; if(!nr||!nc) return "";
+  const cw=(W-L-R)/nc, rh=(H-T-B)/nr; const vals=Z.flat().filter(v=>v!=null&&isFinite(v));
+  const mx=Math.max(1e-9,...vals.map(Math.abs)), lo=Math.min(...vals), hi=Math.max(...vals);
+  const col=v=>{ if(v==null||!isFinite(v)) return "#15171a"; if(diverge){ const t=Math.min(1,Math.abs(v)/mx); return v>=0?`rgba(95,211,141,${0.15+0.85*t})`:`rgba(239,111,99,${0.15+0.85*t})`; }
+    const t=(v-lo)/Math.max(hi-lo,1e-9); return `rgb(${Math.round(20+40*t)},${Math.round(70+150*t)},${Math.round(60+80*t)})`; };
+  let g="";
+  for(let r=0;r<nr;r++){ const y=T+(nr-1-r)*rh; for(let c=0;c<nc;c++){ const v=Z[c]?Z[c][r]:null; g+=`<rect x="${L+c*cw}" y="${y}" width="${cw+0.4}" height="${rh+0.4}" fill="${col(v)}"><title>${cols[c]} · ${fmtY(rows[r])}: ${v==null?"–":diverge?kfmt(v)+" sh/$1":v+"%"}</title></rect>`; }
+    if(nr<=12||r%Math.ceil(nr/8)===0) g+=`<text x="${L-4}" y="${y+rh/2+4}" fill="#9DB0CA" font-size="11" text-anchor="end">${fmtY(rows[r])}</text>`; }
+  for(const c of [0,Math.floor(nc/2),nc-1]) g+=`<text x="${L+c*cw+cw/2}" y="${H-6}" fill="#9DB0CA" font-size="11" text-anchor="middle">${cols[c]}</text>`;
+  if(spotY!=null) g+=`<line x1="${L}" x2="${W-R}" y1="${T+(nr-1-spotY)*rh+rh/2}" y2="${T+(nr-1-spotY)*rh+rh/2}" stroke="#f2b632" stroke-dasharray="4 3"/>`;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img">${g}</svg>`; }
+function posBoard(s,n,P){
+  const B=P.pb, Ld=B[PBV]||B.all; if(!Ld) return "";
+  const spot=B.spot, R=Ld.rows, lim=Math.max(1,...R.map(r=>Math.abs(r.n)));
+  const dm=Math.max(1,...R.map(r=>Math.max(Math.abs(r.ac||0),Math.abs(r.ap||0))));
+  const big=R.reduce((a,r)=>Math.abs(r.n)>Math.abs(a.n)?r:a,R[0]);
+  const near=R.reduce((a,r)=>Math.abs(r.k-spot)<Math.abs(a.k-spot)?r:a,R[0]);
+  let rows="";
+  for(const r of R){ const w=Math.abs(r.n)/lim*50;
+    const cls=r.k===Ld.call_oi.k?"g":r.k===Ld.put_oi.k?"r":r.k===near.k?"s":"";
+    const bar=r.n>=0?`<i class="${r===big?"box":""}" style="left:50%;width:${w}%;background:#5fd38d"></i>`:`<i class="${r===big?"box":""}" style="right:50%;width:${w}%;background:#ef6f63"></i>`;
+    let dots=""; if(r.ac) dots+=`<b title="calls ${r.ac>0?"+":""}${r.ac} OI" style="left:${50+r.ac/dm*46}%;background:#5fd38d"></b>`; if(r.ap) dots+=`<b title="puts ${r.ap>0?"+":""}${r.ap} OI" style="left:${50+r.ap/dm*46}%;background:#ef6f63"></b>`;
+    rows+=`<div class="pb-row"><span class="k ${cls}">${num(r.k,r.k>=100?0:2)}</span><span class="pb-plot" title="${num(r.k,2)}: ${kfmt(r.n)} shares per $1">${bar}${dots}</span></div>`; }
+  const exp=PBV==="week"?B.week_exp:B.all_exp, z=B.z||{}, iv=B.iv||{}, pr=B.prem||{};
+  const callIV=iv.iv30!=null&&iv.skew25!=null?iv.iv30-iv.skew25/2:null, putIV=iv.iv30!=null&&iv.skew25!=null?iv.iv30+iv.skew25/2:null;
+  const premNet=pr.usd!=null&&pr.call_share!=null?pr.usd*(2*pr.call_share-1):null;
+  const cl=v=>v>0?"p":v<0?"m":"w", ratio=v=>v==null?"":`<span class="${v>=0.5?"p":"m"}">${v.toFixed(2)}</span>`;
+  const adv=x=>x==null?"":` <span class="z" style="color:${x>=B.wall_pct?"#f2b632":"#9DB0CA"}">${x}% ADV</span>`;
+  const T=[["GEX",ratio(Ld.gex_ratio),`<span class="${cl(Ld.net)}">${kfmt(Ld.net)}</span>${pbZ(z.gex)}`],
+    ["Flow",ratio(Ld.flow&&Ld.flow.ratio),Ld.flow?`<span class="${cl(Ld.flow.net)}">${kfmt(Ld.flow.net)}</span>`:"–"],
+    ["Premium",ratio(pr.call_share),premNet!=null?`<span class="${cl(premNet)}">${premNet<0?"−":"+"}$${kfmt(Math.abs(premNet))}</span>`:"–","hl"],
+    ["Convexity","",`<span class="${cl(Ld.convexity)}">${kfmt(Ld.convexity)}</span>`,"hl"],
+    ["Call OI","",`${kfmt(Ld.call_oi.v)} @ ${num(Ld.call_oi.k,2)}`],
+    ["Pos GEX","",`<span class="p">${kfmt(Ld.pos.v)} @ ${num(Ld.pos.k,2)}</span>${adv(Ld.pos.pct_adv)}`,"hl"],
+    ["Zero gamma","",B.flip!=null?num(B.flip,2):"–","hl"],
+    ["Neg GEX","",`<span class="m">${kfmt(Ld.neg.v)} @ ${num(Ld.neg.k,2)}</span>${adv(Ld.neg.pct_adv)}`],
+    ["Put OI","",`${kfmt(Ld.put_oi.v)} @ ${num(Ld.put_oi.k,2)}`],
+    ["Call IV","",callIV!=null?(callIV*100).toFixed(1)+"%":"–","sep"],
+    ["Put IV","",putIV!=null?(putIV*100).toFixed(1)+"%"+pbZ(z.iv30):"–"],
+    ["Net IV","",iv.skew25!=null?`<span class="${cl(-iv.skew25)}">${(-iv.skew25*100).toFixed(1)}%</span>${pbZ(z.skew25)}`:"–"],
+    ["Net ÷ gross","",Ld.net_gross!=null?Ld.net_gross.toFixed(2):"–","sep"]];
+  let t=`<tr><th></th><th>RATIO</th><th>NET</th></tr>`+T.map(([a,b,c,k])=>`<tr class="${k||""}"><td>${a}</td><td class="n">${b}</td><td class="n">${c}</td></tr>`).join("");
+  const M=J.market||{};
+  t+=`<tr class="sep"><td>Breadth</td><td class="n" style="color:#9DB0CA">stocks</td><td class="n"><span class="p">${M.up??"–"} up</span> / <span class="m">${M.down??"–"} down</span></td></tr>`;
+  if(M.ref) t+=`<tr><td>${esc(M.ref)} gamma</td><td class="n"></td><td class="n"><span class="${cl(M.gex)}">${M.gex!=null?num(M.gex,2):"–"}</span> · ${num(M.close,0)} / flip ${num(M.flip,0)}</td></tr>`;
+  let hm=""; if(B.hm){ const H=B.hm, si=H.lv.reduce((a,v,i)=>Math.abs(v-spot)<Math.abs(H.lv[a]-spot)?i:a,0);
+    hm=`<div class="pb-hm"><h4>Net gamma by price × day</h4>${pbHeat(H.lv,H.days,H.g,v=>num(v,v>=100?0:1),true,si)}`
+      +`<h4>IV by distance from price × day (≈30-day expiry; + = above price, calls)</h4>${pbHeat(H.ivx,H.days,H.iv,v=>v<0?`−${Math.round(-v*100)}%`:v>0?`+${Math.round(v*100)}%`:"price",false,null)}</div>`; }
+  else hm=`<p class="pb-note">Heatmaps are drawn for the grid names, today's scanner hits and Focus picks (they need the chain history).</p>`;
+  const pa=Ld.pos.pct_adv, na=Ld.neg.pct_adv, wall=Math.max(pa||0,na||0);
+  const read=`<b>Read:</b> biggest call-side bar ${num(Ld.pos.k,2)} (${kfmt(Ld.pos.v)} shares per $1), biggest put-side bar ${num(Ld.neg.k,2)} (${kfmt(Ld.neg.v)}). `
+    +(pa==null&&na==null?"No volume history to size them. ":wall>=B.wall_pct?`At ${wall}% of a normal day's volume the bigger one is large enough to act as a <b>real wall</b>. `:`That is only ${wall}% of a normal day's volume — under the 10% rule, so <b>these levels are unlikely to hold price</b>. `)
+    +(B.flip!=null?`Price ${num(spot,2)} is ${spot>=B.flip?"above":"below"} zero gamma (${num(B.flip,2)}). `:"")
+    +(Ld.net_gross!=null?`Net ÷ gross gamma ${Ld.net_gross.toFixed(2)} (near 0 = calls and puts cancel, levels matter less).`:"");
+  return `<div class="pb" id="pbBox"><div class="pb-hd"><h3>Positioning</h3><div class="pb-pick"><button data-v="week" aria-pressed="${PBV==="week"}">This week</button><button data-v="all" aria-pressed="${PBV==="all"}">All ≤45 days</button></div>`
+    +`<div class="pb-badge"><span>CLOSE · ${esc(P.date||"")}</span><span>${esc(exp[0].slice(5))} → ${esc(exp[1].slice(5))}</span></div></div>`
+    +`<div class="pb-grid"><section class="pb-lad"><div class="pb-ax"><span></span><div class="t"><span>−${kfmt(dm)}</span><span>OI added overnight</span><span>+${kfmt(dm)}</span></div></div>`
+    +`<div class="pb-rows" id="pbRows" data-spot="${spot}" data-flip="${B.flip??""}">${rows}</div>`
+    +`<div class="pb-ax" style="margin-top:4px"><span style="font-size:12px">sh / $1</span><div class="t"><span>−${kfmt(lim)}</span><span>0</span><span>+${kfmt(lim)}</span></div></div>`
+    +`<div class="pb-leg"><span>Bars: net gamma (calls +, puts −; assumed sign)</span><span><em style="background:#5fd38d"></em>call OI added</span><span><em style="background:#ef6f63"></em>put OI added</span><span style="color:#7fb3ff">dotted = zero gamma</span></div></section>`
+    +`<section class="pb-side"><table>${t}</table>${hm}</section></div><div class="pb-read">${read}</div>`
+    +`<div class="pb-note">Shares per $1 = how many shares the gamma at that strike would trade if price moves $1 (gamma × open interest × 100), from the evening chain bank. We never know who is long or short, so calls are counted + and puts −. % ADV = that bar for a 1% move ÷ the 20-day average volume (Lakha: 10%+ = a real wall). Flow = calls vs puts open interest added since the session before. Premium = today's option $ (calls vs puts). Convexity = net gamma just above price minus just below (±2%). Call / put IV ≈ 30-day 25-delta from IV30 and skew. σ = vs this name's last ~20 sessions (blank while that history builds).</div></div>`; }
+function pbLines(){ const el=document.getElementById("pbRows"); if(!el) return; el.querySelectorAll(".pb-spot,.pb-flip").forEach(e=>e.remove());
+  const rs=[...el.querySelectorAll(".pb-row")], ks=rs.map(r=>parseFloat(r.querySelector(".k").textContent.replace(/,/g,""))); if(ks.length<2) return;
+  const rh=rs[0].offsetHeight, y=p=>{ for(let i=0;i<ks.length-1;i++) if(p<=ks[i]&&p>=ks[i+1]) return (i+(ks[i]-p)/(ks[i]-ks[i+1]))*rh+rh/2; return null; };
+  const sp=parseFloat(el.dataset.spot), fl=parseFloat(el.dataset.flip), ys=y(sp), yf=isFinite(fl)?y(fl):null;
+  if(ys!=null) el.insertAdjacentHTML("beforeend",`<div class="pb-spot" style="top:${ys}px"><span>${num(sp,2)}</span></div>`);
+  if(yf!=null) el.insertAdjacentHTML("beforeend",`<div class="pb-flip" style="top:${yf}px"><span>zero γ ${num(fl,2)}</span></div>`); }
+function pbWire(s,n,P){ const box=document.getElementById("pbBox"); if(!box) return; pbLines();
+  box.querySelectorAll(".pb-pick button").forEach(b=>b.onclick=()=>{ PBV=b.dataset.v; box.outerHTML=posBoard(s,n,P); pbWire(s,n,P); }); }
 /* ---------------- charts (inline SVG) */
 const W=440,H=170,L=44,R=8,T=8,B=20;
 function scale(vals,pad=0.05){ const v=vals.filter(x=>x!=null&&isFinite(x)); if(!v.length) return null; let lo=Math.min(...v),hi=Math.max(...v); if(hi===lo){hi+=1;lo-=1;} const p=(hi-lo)*pad; return [lo-p,hi+p]; }
@@ -168,7 +271,7 @@ function charts(s,n,P){
     for(const t of P.term) g+=`<path d="${t.pts.map((p,i)=>(i?"L":"M")+x(p[0]).toFixed(1)+" "+y(p[1]).toFixed(1)).join("")}" fill="none" stroke="${cols[t.label]||"#fff"}" stroke-width="${t.label==="now"?2:1.3}"/>`;
     g+=`<text x="${W-R}" y="${H-5}" fill="#9DB0CA" font-size="11" text-anchor="end">days to expiry →</text>`;
     out.push(card("Term structure","ATM IV by expiry from the chain bank: today vs ~1 week and ~1 month ago. Front above back = near-term stress or an event.",svg(g)+legend(P.term.map(t=>[cols[t.label]||"#fff",t.label])))); }
-  if(P.gamma&&P.gamma.k.length){ const G=P.gamma, m=Math.max(...G.c,...G.p,1), n2=G.k.length, rh=(H-T-B)/n2;
+  if(P.gamma&&P.gamma.k.length&&!P.pb){ const G=P.gamma, m=Math.max(...G.c,...G.p,1), n2=G.k.length, rh=(H-T-B)/n2;
     let g=`<line x1="${W/2}" x2="${W/2}" y1="${T}" y2="${H-B}" stroke="#556"/>`;
     G.k.forEach((k,i)=>{ const y=H-B-(i+1)*rh, wc=(W/2-L)*G.c[i]/m, wp=(W/2-L)*G.p[i]/m; g+=`<rect x="${W/2}" y="${y}" width="${wc}" height="${Math.max(rh-1,1)}" fill="#2BB8D9"/><rect x="${W/2-wp}" y="${y}" width="${wp}" height="${Math.max(rh-1,1)}" fill="#E0579E"/>`;
       if(n2<=30||i%Math.ceil(n2/15)===0) g+=`<text x="${L-4}" y="${y+rh/2+4}" fill="#9DB0CA" font-size="10" text-anchor="end">${num(k,k>=100?0:1)}</text>`; });
@@ -178,7 +281,7 @@ function charts(s,n,P){
 
 document.querySelectorAll("#view button").forEach(b=>b.onclick=()=>{ VIEW=b.dataset.v; render(); });
 $("q").addEventListener("keydown",e=>{ if(e.key==="Enter"&&J){ openPanel($("q").value.trim().toUpperCase()); } });
-addEventListener("hashchange",()=>{ const h=location.hash.slice(1); if(h&&J) openPanel(h.toUpperCase()); else if(!h) $("panel").style.display="none"; });
+addEventListener("resize",pbLines); addEventListener("hashchange",()=>{ const h=location.hash.slice(1); if(h&&J) openPanel(h.toUpperCase()); else if(!h) $("panel").style.display="none"; });
 load(); setInterval(()=>{ if(!document.hidden&&$("panel").style.display!=="block") load(); },300000);
 </script>
 </body>

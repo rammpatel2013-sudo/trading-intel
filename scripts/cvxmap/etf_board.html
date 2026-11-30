@@ -61,7 +61,7 @@ const COLS=[["symbol","Symbol",null],["rot_read","Rotation",v=>v?`<span class="c
  ["quadrant","vs SPY",v=>v||"–"],["rel20","RS 20D %",v=>pct(v,1),1],["legs","Flow·Vol·Skew·Brd",null],["skew_chg","Skew Δ5D",v=>num(v,1),-1],
  ["cb_ma50_up","MA50↑ %",v=>v==null?"–":Math.round(v*100)],["cb_ma50_chg","MA50↑ Δ2W",v=>v==null?"–":(v>0?"+":"")+Math.round(v*100),1],["cb_bo_hold","BO hold %",v=>v==null?"–":Math.round(v*100)],["chg_1d","1D %",v=>pct(v,2),1],["chg_5d","5D %",v=>pct(v,2),1],["bsr","BSR",v=>num(v,1),1],
  ["buy_usd","Buying",money],["sell_usd","Selling",money],["strength","Strength",v=>num(v,2),1],["building","Building",v=>num(v,3),1],
- ["corr20","Corr QQQ",v=>num(v,2)],["stretch","Stretch",v=>num(v,2),1],["mo1","Mo1",v=>num(v,2),1],["mo2","Mo2",v=>num(v,2),1],["mo3","Mo3",v=>v==null?"–":String(v)],
+ ["corr20","Corr QQQ",v=>num(v,2)],["impl_corr_30d","Move together",v=>v==null?"–":Math.round(v*100)+"%"],["stretch","Stretch",v=>num(v,2),1],["mo1","Mo1",v=>num(v,2),1],["mo2","Mo2",v=>num(v,2),1],["mo3","Mo3",v=>v==null?"–":String(v)],
  ["price_vol","Price vol",v=>num(v,2)],["relvol","RelVol",v=>num(v,2)],["volume","Volume",v=>v==null?"–":Math.round(v).toLocaleString()],
  ["last","Last",v=>num(v,2)],["vwap","Weighted",v=>num(v,2)],["chg_open","Ch %",v=>pct(v,2),1],["pc_ratio","P/C",v=>num(v,2)],
  ["iv","IV",v=>ivp(v)],["iv_front","Front",v=>ivp(v)],["iv_back","Back",v=>ivp(v)],["iv_diff","Vol diff",v=>ivp(v),1],["iv_chg_1d","IV 1D",v=>num(v,1),1],["iv_chg_5d","IV 5D",v=>num(v,1),1]];
@@ -115,7 +115,8 @@ function rotView(){ const rs=J.rows.filter(r=>r.rs_ratio!=null&&r.rs_mom!=null),
     `<h3>Confirmed in</h3>${chips("confirmed in")}<h3>Confirmed out</h3>${chips("confirmed out")}`+
     `<p class="sub">Legs ▲ in / ▼ out / · none: <b>Flow</b> = today's buying vs selling $ and the 10-day build-up agree · `+
     `<b>Vol</b> = IV down 5 days (calm buying) or up (protection bought) · <b>Skew</b> = puts vs calls 25-delta, cheaper puts = upside bid · `+
-    `<b>Breadth</b> (stock ETFs) = more of its holdings with a rising 50-day average than 2 weeks ago, and recent breakouts holding (– = holds futures / bonds).</p></div></div>`;
+    `<b>Breadth</b> (stock ETFs) = more of its holdings with a rising 50-day average than 2 weeks ago, and recent breakouts holding (– = holds futures / bonds).</p>`+
+    `<p class="sub"><b>Move together</b> = how much options expect this ETF's stocks to move as one over the next month (30-day IVs of the ETF and its holdings). High = one macro trade, stocks rise and fall together; low = a stock picker's market. Blank = not enough holdings with an IV (or the fund holds no stocks).</p></div></div>`;
   el.innerHTML+=trackView(J.track);
   el.querySelectorAll("[data-s]").forEach(x=>x.onclick=()=>card(J.rows.find(r=>r.symbol===x.dataset.s))); }
 function trackView(t){ if(!t||!t.by_read) return "";

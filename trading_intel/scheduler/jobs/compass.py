@@ -420,6 +420,37 @@ def _term_gamma(session: Session, sym: str, day: date, spot: float | None) -> tu
     return term, gamma
 
 
+def _posboard(session: Session, PB, s: str, r: dict, day: date, now, prev, bars, hist: dict,  # noqa: ANN001
+              rich: bool) -> dict | None:
+    """The positioning board for one name (compass/posboard.py) + the compass numbers its table shows."""
+    pb = PB.board(now, prev, day, r.get("close"), PB.adv20(bars, day))
+    if not pb:
+        return None
+    pb["flip"] = _r(r.get("gex_flip"), 4)
+    pb["iv"] = {"iv30": _r(r.get("iv30")), "skew25": _r(r.get("skew25")), "iv_rank": _r(r.get("iv_rank")),
+                "skew_rank": _r(r.get("skew_rank"))}
+    pb["prem"] = {"usd": _r(r.get("prem_usd"), 0), "call_share": _r(r.get("call_share"), 3)}
+    pb["z"] = {"gex": PB.zscore(hist.get("gex", []), _f(r.get("gex"))),
+               "iv30": PB.zscore(hist.get("iv30", []), _f(r.get("iv30"))),
+               "skew25": PB.zscore(hist.get("skew25", []), _f(r.get("skew25"))), "n": len(hist.get("gex", []))}
+    if rich:
+        try:
+            pb["hm"] = PB.history(session, s, day, pb["spot"])
+        except Exception as exc:  # noqa: BLE001
+            session.rollback()
+            log.warning("compass.posboard_history_failed", symbol=s, error=str(exc)[:160])
+    return pb
+
+
+def _market_block(rows: list[dict]) -> dict:
+    """Market line under every board: S&P (SPX, else SPY) gamma + flip and today's up - down count of the stocks."""
+    by = {r["symbol"]: r for r in rows}
+    ref = by.get("SPX") or by.get("SPY") or {}
+    st = [r.get("ret1") for r in rows if r.get("grp") == "stock" and r.get("ret1") is not None]
+    return {"ref": ref.get("symbol"), "close": _r(ref.get("close"), 2), "gex": _r(ref.get("gex"), 2),
+            "flip": _r(ref.get("gex_flip"), 2), "up": sum(1 for x in st if x > 0), "down": sum(1 for x in st if x < 0)}
+
+
 # ── build ──────────────────────────────────────────────────────────────
 def build(session: Session, day: date, out_dir: Path | None = None) -> dict:
     from trading_intel.equity.store import upsert
@@ -478,13 +509,31 @@ def build(session: Session, day: date, out_dir: Path | None = None) -> dict:
     folder = Path(out_dir or os.environ.get("DASH_DIR") or COCKPIT_DATA)
     pdir = folder / "compass_p"
     pdir.mkdir(parents=True, exist_ok=True)
-    panels = 0
+    # 2026-11-30 (0t): positioning board for EVERY name with a bank chain - two bulk chain queries per run
+    from trading_intel.compass import posboard as PB
+
+    try:
+        pb_now, pb_prev = PB.load_today(session, day)
+        pb_hist = PB.compass_history(session, day)
+    except Exception as exc:  # noqa: BLE001 - the board is an extra; the panels still get written
+        session.rollback()
+        log.warning("compass.posboard_load_failed", error=str(exc)[:160])
+        pb_now = pb_prev = pd.DataFrame(columns=PB.COLS)
+        pb_hist = {}
+    now_by = {s: g for s, g in pb_now.groupby("symbol")} if len(pb_now) else {}
+    prev_by = {s: g for s, g in pb_prev.groupby("symbol")} if len(pb_prev) else {}
+    panels = boards = 0
     for s, r in by.items():
         try:
             term, gamma = (_term_gamma(session, s, day, r.get("close"))
                            if s in rich and bank_by.get(s) is not None else ([], None))
             pj = panel(s, r, bars[s], bank_by.get(s), cvx_by.get(s), fin.get(s), auc.get(s), term, gamma)
             pj["date"] = day.isoformat()
+            pb = _posboard(session, PB, s, r, day, now_by.get(s), prev_by.get(s), bars.get(s), pb_hist.get(s, {}),
+                           s in rich)
+            if pb:
+                pj["pb"] = pb
+                boards += 1
             (pdir / f"{s.replace('/', '_')}.json").write_text(json.dumps(pj, separators=(",", ":"), default=str),
                                                               encoding="utf-8")
             panels += 1
@@ -509,6 +558,7 @@ def build(session: Session, day: date, out_dir: Path | None = None) -> dict:
            "bank_days": int(bank["date"].nunique()) if len(bank) else 0}
     out = {"v": 2, "date": day.isoformat(), "generated": stamp.isoformat(), "groups": C.GROUPS,
            "scanners": scanners, "names": names, "coverage": cov, "levels": E.levels_block(rows, full_levels),
+           "market": _market_block(rows),
            "note": "Descriptive, not signals. sigma-move = today's move / (yesterday's IV30 / sqrt 252); HV20 "
                    "when no IV. IV rank = share of the past year's IV30 at or below today's (needs 20 sessions). "
                    "Dark ratio = FINRA off-exchange short volume / total (mostly market makers filling buys)."}
@@ -517,7 +567,7 @@ def build(session: Session, day: date, out_dir: Path | None = None) -> dict:
     os.replace(tmp, folder / "compass.json")
     if PAGE_SRC.exists():
         shutil.copyfile(PAGE_SRC, folder / "compass.html")
-    return {"rows": len(rows), "panels": panels, **cov}
+    return {"rows": len(rows), "panels": panels, "boards": boards, **cov}
 
 
 def run(session: Session, settings: Settings | None = None, day: date | None = None,
