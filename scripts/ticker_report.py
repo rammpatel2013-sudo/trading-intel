@@ -144,7 +144,7 @@ def build(sym: str, *, days: int = 180) -> str:
 
     # wall history (call/put wall per EOD snapshot, <=60 DTE)
     wr = pd.DataFrame(
-        rows("SELECT ts,cp,strike,SUM(gxoi) g FROM oi_chain_eod WHERE symbol=:s "
+        rows("SELECT ts,cp,strike,SUM(gxoi) g FROM oi_chain_eod WHERE source LIKE 'convex%' AND symbol=:s "
              "AND dte BETWEEN 0 AND 60 GROUP BY ts,cp,strike", s=sym),
         columns=["ts", "cp", "strike", "g"],
     )
@@ -156,26 +156,26 @@ def build(sym: str, *, days: int = 180) -> str:
                       pdf.loc[pdf.g.idxmax(), "strike"] if not pdf.empty else None))
     wh = pd.DataFrame(wlist, columns=["ts", "call_wall", "put_wall"]).sort_values("ts").reset_index(drop=True)
 
-    wts = one("SELECT max(ts) FROM oi_chain_eod WHERE symbol=:s", **P)
+    wts = one("SELECT max(ts) FROM oi_chain_eod WHERE source LIKE 'convex%' AND symbol=:s", **P)
     wts = wts[0] if wts else None
     voi = rows("SELECT strike,cp,oi,volume,(volume::float/NULLIF(oi,0)) r FROM oi_chain_eod "
-               "WHERE symbol=:s AND ts=:t AND dte BETWEEN 0 AND 60 AND volume>=500 AND oi>=50 "
+               "WHERE source LIKE 'convex%' AND symbol=:s AND ts=:t AND dte BETWEEN 0 AND 60 AND volume>=500 AND oi>=50 "
                "ORDER BY r DESC NULLS LAST LIMIT 7", s=sym, t=wts) if wts else []
-    termcp = rows("SELECT expiry,dte,cp,SUM(gxoi) g FROM oi_chain_eod WHERE symbol=:s AND ts=:t "
+    termcp = rows("SELECT expiry,dte,cp,SUM(gxoi) g FROM oi_chain_eod WHERE source LIKE 'convex%' AND symbol=:s AND ts=:t "
                   "GROUP BY expiry,dte,cp ORDER BY dte", s=sym, t=wts) if wts else []
     tas = rows("SELECT ts,cp,strike,side,size,notional FROM tas_prints WHERE root=:s "
                "ORDER BY notional DESC LIMIT 5", **P)
 
     # day-over-day positioning: diff 2 latest snapshots, conversion vs PRIOR-session volume
-    ts2 = [r[0] for r in rows("SELECT DISTINCT ts FROM oi_chain_eod WHERE symbol=:s "
+    ts2 = [r[0] for r in rows("SELECT DISTINCT ts FROM oi_chain_eod WHERE source LIKE 'convex%' AND symbol=:s "
                               "ORDER BY ts DESC LIMIT 2", **P)]
     posn_rows: list[tuple] = []
     if len(ts2) == 2:
         cur_ts, prev_ts = ts2
-        cf = pd.DataFrame(rows("SELECT strike,cp,oi,iv FROM oi_chain_eod WHERE symbol=:s AND ts=:t "
+        cf = pd.DataFrame(rows("SELECT strike,cp,oi,iv FROM oi_chain_eod WHERE source LIKE 'convex%' AND symbol=:s AND ts=:t "
                                "AND dte BETWEEN 0 AND 60", s=sym, t=cur_ts),
                           columns=["strike", "cp", "oi_curr", "iv_curr"])
-        pf = pd.DataFrame(rows("SELECT strike,cp,oi,iv,volume FROM oi_chain_eod WHERE symbol=:s AND ts=:t "
+        pf = pd.DataFrame(rows("SELECT strike,cp,oi,iv,volume FROM oi_chain_eod WHERE source LIKE 'convex%' AND symbol=:s AND ts=:t "
                                "AND dte BETWEEN 0 AND 60", s=sym, t=prev_ts),
                           columns=["strike", "cp", "oi_prev", "iv_prev", "volume_prev"])
         m = cf.merge(pf, on=["strike", "cp"], how="left")

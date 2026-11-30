@@ -195,7 +195,11 @@ def find_players(
 
 def _override(slug: str, ev: dict) -> dict:
     rule = PL.RULE_BY_SLUG.get(slug)
-    return {} if rule is None or ev.get("side") == rule.side else PL.leg_leans(slug, ev)
+    if rule is None:
+        return {}
+    if ev.get("structure") == "single":  # named single-leg player: always its known side, full weight
+        return PL.leg_leans(slug, ev)
+    return {} if ev.get("side") == rule.side else PL.leg_leans(slug, ev)
 
 
 def session_book(

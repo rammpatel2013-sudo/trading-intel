@@ -101,6 +101,11 @@ def model(closes: Sequence[float], *, target_vol: float = 0.12, w_max: float = 2
                       "flow_usd": (sc2 - sc) * scaler * aum_usd})
     return {
         "last": c[-1], "vol_63d": vol, "vol_scaler": scaler, "score": sc,
+        # 2026-11-30 (McElligott round 2, Q1): his -100..+100 signal score and the +-2% / +-4% $ he quotes
+        "score_100": round(sc * 100.0, 1),
+        "key_moves": [{"move_pct": r["move_pct"], "price": round(r["price"], 2), "flow_usd": r["flow_usd"],
+                       "score_100": round(r["score"] * 100.0, 1)}
+                      for r in table if abs(abs(r["move_pct"]) - 2.0) < 1e-9 or abs(abs(r["move_pct"]) - 4.0) < 1e-9],
         "regime": "long" if sc > 0.2 else "short" if sc < -0.2 else "flat / mixed",
         "position": pos, "position_usd": pos * aum_usd, "aum_usd": aum_usd,
         "windows": sigs, "flips": flip_levels(c), "shock_table": table,

@@ -186,4 +186,5 @@ def test_server_registers_tenor_tools():
         "get_vega_by_tenor",
         "get_tenor_history",
         "get_factor_cards",
+        "get_position_book",
     } <= names

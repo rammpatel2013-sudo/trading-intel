@@ -23,6 +23,8 @@ BOARD_COLS: dict[str, str] = {
     "price_vol": "price_vol", "stretch": "stretch", "mo1": "mo1", "mo2": "mo2", "mo3": "mo3", "relvol": "relvol",
     "chg_open": "chg_open", "corr10": "corr10_qqq", "corr20": "corr20_qqq", "n_minutes": "board_minutes",
     "rot_read": "rot_read", "rot_score": "rot_score",  # 0080: the day's rotation call, kept for the paper track
+    # 0083 (2026-11-30): sector implied correlation from the ETF's and its holdings' IV30 (etf_board/impl_corr.py)
+    "impl_corr_30d": "impl_corr_30d", "impl_corr_cover": "impl_corr_cover",
 }
 BOARD_INT = ("mo3", "board_minutes")
 # every number the board shows (stored or recomputed) - the MCP tool's column list

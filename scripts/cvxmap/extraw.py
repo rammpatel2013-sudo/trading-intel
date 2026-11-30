@@ -12,7 +12,11 @@ already writes. Nothing in this module is used by the Map.
 import datetime
 import json
 import os
+import sys
 import zlib
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rawio  # noqa: E402
 
 
 def read_new(path, offset=0):
@@ -26,8 +30,18 @@ def read_new(path, offset=0):
         d = zlib.decompressobj(wbits=31)
         try:
             out = d.decompress(data)
+            broken = False
         except zlib.error:
-            break
+            broken = True
+        if broken or (not d.eof and len(data) > rawio.STUCK):
+            # 2026-11-30: a cut-off member (power cut mid-append) used to stop this reader for good
+            nxt = rawio.resync(path, offset + used + 1)
+            if nxt is None:
+                break
+            rawio._skip_note(path, offset + used, nxt)
+            data = data[nxt - (offset + used):]
+            used = nxt - offset
+            continue
         if not d.eof:                      # partial member at EOF: try again next time
             break
         consumed = len(data) - len(d.unused_data)

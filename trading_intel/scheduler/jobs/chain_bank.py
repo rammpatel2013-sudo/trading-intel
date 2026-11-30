@@ -3,7 +3,13 @@
 NAS DSM task, Mon-Fri (user root):
     "TI chain bank"   10:05, repeat every 60 min until 16:05   run_job.sh chain_bank
 (the 16:05 run is the day's closing book.) Universe: current S&P 1500 (equity_members) + QQQ holdings
-(FMP etf/holdings) + the ETF board list + MACRO_ETFS + SPX NDX RUT VIX XSP.
+(FMP etf/holdings) + the ETF board list + MACRO_ETFS + SPX NDX RUT VIX XSP + the day's Focus picks.
+
+2026-11-30 option B ([stated] "monday1 ship already let sstart with option B"): the FIRST run at or after the
+close (16:05; 13:05 on a half day) also banks every OTHER optionable name CVForge carries (~4,400 more,
+options step only, no 1-minute bars) -> greeks_chain + greeks_snapshots, same source. So every stock with
+options gets a daily closing chain (IV per contract, 25-delta call / put IV, walls); the ~1,550 + picks
+stay hourly. ``--eod-all`` forces that pass (e.g. a re-run after a failed close run).
 
 Each run (one timestamp ``ts`` = start minute, naive Eastern, via eastern_now):
   options  CVForge options_snapshots (refreshes ~every 3 min; IV, greeks, OI, day volume / close / VWAP;
@@ -19,7 +25,7 @@ Hour-on-hour flow and the option-$ VWAP are read from consecutive greeks_snapsho
 Pace: at most PACE_PER_MIN CVForge calls a minute for this job (the key allows ~830; other jobs share it).
 Descriptors only (rule 4); no AI (rule 7).
 
-    python -m trading_intel.scheduler.jobs.chain_bank [--steps options,bars] [--force] [--limit N]
+    python -m trading_intel.scheduler.jobs.chain_bank [--steps options,bars] [--force] [--limit N] [--eod-all]
 """
 
 from __future__ import annotations
@@ -30,7 +36,7 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pandas as pd
 import structlog
@@ -123,6 +129,14 @@ def load_universe(session: Session, cv, day: date) -> list[str]:  # noqa: ANN001
     from trading_intel.etf_board import ETF_LIST
     from trading_intel.memory.models_equity import EquityMember
 
+    picks: list[str] = []
+    try:
+        from trading_intel import focus as _focus
+
+        picks = _focus.get_picks(session, day)
+    except Exception:  # noqa: BLE001 - focus_names may not exist in an old schema
+        session.rollback()
+
     rows = session.execute(
         select(EquityMember.symbol).where((EquityMember.end_date.is_(None)) | (EquityMember.end_date >= day))
     ).scalars().all()
@@ -132,7 +146,38 @@ def load_universe(session: Session, cv, day: date) -> list[str]:  # noqa: ANN001
         qqq = [str(r.get("asset") or "") for r in (raw or []) if isinstance(r, dict)]
     except Exception as exc:  # noqa: BLE001 - the S&P 1500 already holds almost all of them
         log.warning("chain_bank.qqq_holdings_failed", error=str(exc)[:120])
-    return cb.universe(rows, qqq, ETF_LIST)
+    return cb.universe([*rows, *picks], qqq, ETF_LIST)
+
+
+def close_pass_due(now: datetime) -> bool:
+    """True for the one hourly run that falls in [close, close + 60 min) - the closing book."""
+    from trading_intel.etf_flows.close_flow import session_close
+
+    c = datetime.combine(now.date(), session_close(now.date()))
+    n = now.replace(tzinfo=None)
+    return c <= n < c + timedelta(minutes=60)
+
+
+def load_extras(cv, have: list[str], pacer: Pacer) -> list[str]:  # noqa: ANN001
+    """Every optionable underlying CVForge carries that is NOT in ``have`` (our spelling, sorted).
+
+    One /query call (~5,900 underlyings, under the 10,000-row cap). Names whose spelling does not round-trip
+    (other cash indexes such as I:DJX) are left out - the bank's readers key on our spelling.
+    """
+    from trading_intel.clients.symbols import normalize_symbol
+
+    pacer.wait()
+    rows = _retry(lambda: _query(cv, "select underlying_ticker u, count(*) n from options_snapshots group by 1"))
+    got = set(have)
+    out = set()
+    for r in rows:
+        u = str(r.get("u") or "")
+        if not u or int(r.get("n") or 0) < 2:
+            continue
+        ours = normalize_symbol(u)
+        if ours and ours not in got and _cv_name(ours) == u:
+            out.add(ours)
+    return sorted(out)
 
 
 def _cv_name(sym: str) -> str:
@@ -242,6 +287,7 @@ def run(
     steps: tuple[str, ...] = STEPS,
     limit: int | None = None,
     pacer: Pacer | None = None,
+    eod_all: bool | None = None,
 ) -> dict:
     settings = settings or get_settings()
     now = now or eastern_now()
@@ -269,6 +315,18 @@ def run(
         except Exception as exc:  # noqa: BLE001
             session.rollback()
             errors.append(f"options: {type(exc).__name__}: {str(exc)[:200]}")
+    # option B: the closing run also banks every other optionable name (options only)
+    if "options" in steps and (eod_all if eod_all is not None else close_pass_due(now)):
+        try:
+            extras = load_extras(cvforge, names, pacer)
+            if limit:
+                extras = extras[:limit]
+            out["extras"] = pull_options(session, cvforge, extras, day, ts, eastern_now().replace(tzinfo=None),
+                                         pacer, now=now) if extras else {"underlyings": 0}
+            out["extras"]["names"] = len(extras)
+        except Exception as exc:  # noqa: BLE001
+            session.rollback()
+            errors.append(f"extras: {type(exc).__name__}: {str(exc)[:200]}")
     if "bars" in steps:
         try:
             out["bars"] = pull_bars(session, cvforge, names, day, pacer)
@@ -280,11 +338,13 @@ def run(
     try:
         from trading_intel.scheduler import track
 
-        o = out.get("options") or {}
-        track.report(rows_attempted=o.get("rows", 0), rows_written=o.get("chain_rows", 0))
+        o, e = out.get("options") or {}, out.get("extras") or {}
+        track.report(rows_attempted=o.get("rows", 0) + e.get("rows", 0),
+                     rows_written=o.get("chain_rows", 0) + e.get("chain_rows", 0))
     except Exception:  # noqa: S110 - bookkeeping only
         pass
-    (bound.info if not errors else bound.error)("chain_bank.done", **{k: v for k, v in out.items() if k not in ("options", "bars")})
+    (bound.info if not errors else bound.error)("chain_bank.done", **{k: v for k, v in out.items() if k not in ("options", "bars", "extras")},
+                                                extra_names=(out.get("extras") or {}).get("names", 0))
     return out
 
 
@@ -293,12 +353,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--steps", default=",".join(STEPS))
     ap.add_argument("--force", action="store_true", help="run on a non-session day")
     ap.add_argument("--limit", type=int, help="first N names only (test)")
+    ap.add_argument("--eod-all", action="store_true",
+                    help="also bank every other optionable name now (normally only the first run after the close)")
     a = ap.parse_args(argv)
     from trading_intel.memory.db import make_session_factory
 
     st = get_settings()
     with make_session_factory(st)() as s:
-        res = run(s, st, force=a.force, steps=tuple(x for x in a.steps.split(",") if x), limit=a.limit)
+        res = run(s, st, force=a.force, steps=tuple(x for x in a.steps.split(",") if x), limit=a.limit,
+                  eod_all=True if a.eod_all else None)
     print(res)
     return 1 if res.get("errors") else 0
 

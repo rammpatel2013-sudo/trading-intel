@@ -746,6 +746,9 @@ def build_server(
 
     from trading_intel.mcp import tenor_tools  # Tenor tab tools (2026-11-09)
     tenor_tools.register(mcp, settings, session_factory)
+    from trading_intel.mcp import posbook_tool  # signed SPX position book + VolSignals label score (2026-11-30)
+
+    posbook_tool.register(mcp, settings, session_factory)
     from trading_intel.mcp import event_tools  # hedge response / close odds / CPI days (2026-11-10)
     event_tools.register(mcp, settings, session_factory)
 
@@ -828,6 +831,28 @@ def build_server(
             res = gaps(session, _date.fromisoformat(day) if day else eastern_today(), min_gap=min_gap, top=top)
             res["page"] = "http://192.168.1.211:8899/gaps.html"
             return res
+
+    @mcp.tool()
+    def get_quiet_builds(day: str = "", symbol: str = "SPX") -> dict[str, Any]:
+        """Strikes where SPX open interest grew by 1,500+ in a session with no single print over 100 lots
+        (a line being built quietly in small clips). From the position book + our tape. Descriptor only."""
+        from datetime import date as _date
+
+        from trading_intel.positions import lines
+
+        with session_factory() as session:
+            return lines.quiet_builds(session, _date.fromisoformat(day) if day else None, symbol=symbol)
+
+    @mcp.tool()
+    def get_big_lines(day: str = "", symbol: str = "SPX", top: int = 8) -> dict[str, Any]:
+        """The contracts that carry most of the dealers' SHORT gamma in the position book: share of all short
+        gamma, $ per 1%, ES per 1%, OI and its change, alert when a line's OI fell 10%+ . Descriptor only."""
+        from datetime import date as _date
+
+        from trading_intel.positions import lines
+
+        with session_factory() as session:
+            return lines.big_lines(session, _date.fromisoformat(day) if day else None, symbol=symbol, top=top)
 
     tgt.register(mcp, settings)
     p5t.register(mcp, settings, session_factory)

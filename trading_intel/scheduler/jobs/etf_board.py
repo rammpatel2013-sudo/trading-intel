@@ -296,11 +296,13 @@ def build(session: Session, day: date, write_page: bool = True, store: bool = Tr
     ref = {b[0]: b[4] for b in daily.get(CORR_REF, [])}
     if mins.get(CORR_REF) and (not daily.get(CORR_REF) or daily[CORR_REF][-1][0] < day):
         ref[day] = mins[CORR_REF][-1][3]
-    keys = ("date", "symbol", "mo3", "n_minutes", "trades_24h", *FLOAT_COLS, *under.ROT_KEYS)
+    keys = ("date", "symbol", "mo3", "n_minutes", "trades_24h", *FLOAT_COLS, *under.ROT_KEYS,
+            "impl_corr_30d", "impl_corr_cover", "impl_corr_n")
     sk = under.skew(session, list(ETF_LIST), day)
     rows = [board_row(s, day, daily.get(s, []), mins.get(s, []), ref, und.get(s), ivh.get(s, []), net.get(s, []))
             for s in ETF_LIST]
     under.add_components(rows, session, day)
+    under.add_impl_corr(rows, session, day)     # 2026-11-30 (McElligott Q3): sector implied correlation
     rows = [under.add_rotation(r, daily.get(r["symbol"], []), daily.get(under.RS_REF, []), sk.get(r["symbol"], []), day)
             for r in rows]
     rows = [{k: r.get(k) for k in keys} for r in rows]

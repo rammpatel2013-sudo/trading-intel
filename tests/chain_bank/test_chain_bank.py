@@ -186,3 +186,54 @@ def test_every_greeks_snapshots_reader_states_its_source():
             if pat.search(line) and "source" not in "\n".join(lines[max(0, i - 3):i + 10]).lower():
                 bad.append(f"{f.relative_to(REPO)}:{i + 1}")
     assert not bad, f"say which source these read (e.g. source != 'cvforge_bank'): {bad}"
+
+
+# ---- 2026-11-30 option B: the closing run also banks every other optionable name (options only) ----
+
+def test_close_pass_due_only_first_run_after_close():
+    assert J.close_pass_due(datetime(2026, 11, 30, 16, 5))
+    assert not J.close_pass_due(datetime(2026, 11, 30, 15, 5))
+    assert not J.close_pass_due(datetime(2026, 11, 30, 17, 5))
+    assert J.close_pass_due(datetime(2026, 11, 27, 13, 5))       # half day: 13:00 close
+    assert not J.close_pass_due(datetime(2026, 11, 27, 14, 5))   # later half-day runs do not repeat it
+
+
+class FakeCVAll(FakeCV):
+    def _post(self, path, body):
+        if body["sql"].startswith("select underlying_ticker u, count(*) n from options_snapshots group by 1"):
+            g = self.chain.groupby("underlying_ticker").size()
+            return {"rows": [{"u": u, "n": int(n)} for u, n in g.items()]}
+        return super()._post(path, body)
+
+
+def test_close_run_banks_every_other_optionable_name():
+    chain = pd.concat([_raw("XYZ"), _raw("ABC", spot=50, lo=30, hi=70), _raw("MOG.A", spot=500, lo=400, hi=600),
+                       _raw("I:ZZZ", spot=450, lo=400, hi=500)], ignore_index=True)
+    eng = _db()
+    with Session(eng) as s:
+        s.add(EquityMember(symbol="XYZ", index_code="SP500", start_date=date(2020, 1, 1), end_date=None, source="t"))
+        s.commit()
+        kw = dict(settings=object(), cvforge=FakeCVAll(chain), force=True, pacer=J.Pacer(10**9, sleep=lambda x: None))
+        mid = J.run(s, now=datetime(2026, 11, 20, 14, 5), **kw)            # hourly run: no extras
+        assert "extras" not in mid and not mid["errors"]
+        assert set(s.execute(select(GreeksSnapshot.symbol).distinct()).scalars()) == {"XYZ"}
+        r = J.run(s, now=datetime(2026, 11, 20, 16, 5), **kw)              # closing run: everyone else too
+        assert not r["errors"], r["errors"]
+        assert r["extras"]["names"] == 2                                   # ABC + MOG-A; I:ZZZ (unknown cash index) does not round-trip
+        last = s.execute(select(func.max(GreeksSnapshot.ts))).scalar()
+        syms = set(s.execute(select(GreeksSnapshot.symbol).where(GreeksSnapshot.ts == last)).scalars())
+        assert syms == {"XYZ", "ABC", "MOG-A"}
+        assert set(s.execute(select(GreeksChain.source).distinct()).scalars()) == {cb.BANK_SOURCE}
+        assert not {b.symbol for b in s.execute(select(Bars1m)).scalars()} & {"ABC", "MOG-A"}   # no 1-min bars for extras
+        # --eod-all off on a mid-day run with eod_all=False explicitly
+        r3 = J.run(s, now=datetime(2026, 11, 20, 16, 5), eod_all=False, **kw)
+        assert "extras" not in r3
+
+
+def test_focus_picks_join_the_hourly_universe(monkeypatch):
+    from trading_intel import focus as F
+
+    monkeypatch.setattr(F, "get_picks", lambda session, day: ["ABC"])
+    with Session(_db()) as s:
+        names = J.load_universe(s, FakeCV(pd.DataFrame(columns=list(cb.SNAP_COLS))), DAY)
+    assert "ABC" in names and "XYZ" in names

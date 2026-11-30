@@ -207,6 +207,17 @@ def _index_closes(session: Session, sym: str, *, limit: int = 260) -> pd.Series:
     return pd.Series(vals, dtype="float64")
 
 
+def _index_series(session: Session, sym: str, *, limit: int = 9000) -> tuple[list[date], list[float]]:
+    rows = session.execute(
+        select(QuoteDaily.date, QuoteDaily.close)
+        .where(QuoteDaily.symbol == sym, QuoteDaily.close.is_not(None))
+        .order_by(QuoteDaily.date.desc())
+        .limit(limit)
+    ).all()
+    rows = list(reversed(rows))
+    return [r[0] for r in rows], [float(r[1]) for r in rows]
+
+
 def _flow_for_index(
     session: Session, idx: str, settings: Settings, *, window: int, horizon: int
 ) -> dict[str, Any] | None:
@@ -270,7 +281,8 @@ def _cta_brief(m: dict[str, Any] | None) -> dict[str, Any] | None:
     if m is None:
         return None
     return {
-        "score": round(m["score"], 3), "regime": m["regime"], "position_usd": m["position_usd"],
+        "score": round(m["score"], 3), "score_100": m.get("score_100"), "regime": m["regime"],
+        "position_usd": m["position_usd"], "key_moves": m.get("key_moves"),
         "flips": [{"window": f["window"], "weight": f["weight"], "flip": round(f["flip"], 2),
                    "dist_pct": round(f["dist_pct"], 2), "now": f["now"]} for f in m["flips"]],
         "complete": m["complete"],
@@ -311,6 +323,12 @@ def get_vol_control_flow(
     if out is None:
         return {"index": idx, "found": False, "reason": "insufficient quotes_daily history"}
     out["found"] = True
+    # 2026-11-30 (McElligott round 2, Q2): RV21 / RV63 + percentile, calm-month and one-shock-day projections,
+    # and the day each 3%+ move leaves the window. Computed on read from the same closes.
+    from trading_intel.flows.vol_control_read import read as vol_control_read
+
+    dates, closes = _index_series(session, idx)
+    out["vol_control_read"] = vol_control_read(dates, closes, aum_usd=float(settings.VOL_CONTROL_AUM))
     out["caveat"] = "AUM/target are estimates; consume $ as a percentile, not a hard number"
     return out
 

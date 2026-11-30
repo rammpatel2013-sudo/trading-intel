@@ -60,10 +60,10 @@ def _collect(session, sym: str) -> dict:
     now = get_profile(session, sym, n_points=81, greeks=_GREEKS)
     before = None
     if now.get("found"):
-        days = session.execute(
-            select(OiChainEod.ts).where(OiChainEod.symbol == sym).distinct()
-            .order_by(OiChainEod.ts.desc()).limit(_WINDOW + 1)
-        ).scalars().all()
+        # 2026-11-30 (D1): SPX has two books a day (00:00 AM book + cvx_full, 16:00 EOD) - count DAYS, not ts
+        from trading_intel.market.book_days import book_days
+
+        days = book_days(session, sym, _WINDOW + 1)
         if len(days) > _WINDOW:
             d = days[-1]
             before = get_profile(session, sym, n_points=81, greeks=_GREEKS,

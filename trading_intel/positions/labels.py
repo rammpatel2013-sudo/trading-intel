@@ -1,0 +1,148 @@
+"""VolSignals position labels - the benchmark for the OI-anchored book (2026-11-30). Pure, no DB.
+
+VolSignals (Cboe participant-tagged data) disclosed who holds these SPX lines; we use them ONLY to score our own
+book (pos_book_daily.cust_pos), never as inputs. Source: project doc claude/vs-position-labels.md (weekly X
+harvest). ``cust`` = customer net position VolSignals reported (+ long / - short), ``as_of`` = the session it held.
+Labels are descriptors for scoring (CLAUDE.md rule 4), not signals.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+
+
+@dataclass(frozen=True)
+class Label:
+    as_of: date
+    expiry: date
+    strike: float
+    cp: str
+    cust: float  # customer net contracts per VolSignals (+ long / - short)
+    note: str
+
+
+LABELS: tuple[Label, ...] = (
+    Label(
+        date(2026, 11, 20), date(2026, 12, 31), 7250, "P", 27200, "year-end put whale (bought Oct)"
+    ),
+    Label(date(2026, 11, 27), date(2026, 12, 31), 7250, "P", 27000, "year-end put whale, not sold"),
+    Label(
+        date(2026, 11, 20),
+        date(2026, 11, 30),
+        7450,
+        "C",
+        2700,
+        "quiet clip build, 445 prints <= 77 lots",
+    ),
+    Label(date(2026, 11, 23), date(2026, 11, 30), 7450, "C", 0, "closed Monday 9:35-9:50"),
+    Label(
+        date(2026, 11, 20),
+        date(2026, 12, 31),
+        6000,
+        "P",
+        -57284,
+        "weekly put-spread seller roll (short)",
+    ),
+    Label(
+        date(2026, 11, 20),
+        date(2026, 12, 31),
+        5900,
+        "P",
+        57282,
+        "weekly put-spread seller roll (wing)",
+    ),
+    Label(
+        date(2026, 11, 20),
+        date(2027, 1, 8),
+        5900,
+        "P",
+        -58303,
+        "weekly put-spread seller roll 2 (short)",
+    ),
+    Label(
+        date(2026, 11, 20),
+        date(2027, 1, 8),
+        5800,
+        "P",
+        58302,
+        "weekly put-spread seller roll 2 (wing)",
+    ),
+    Label(
+        date(2026, 11, 27),
+        date(2027, 3, 19),
+        6950,
+        "P",
+        2500,
+        "3-expiry print 11/27 11:04 (bought)",
+    ),
+    Label(
+        date(2026, 11, 27), date(2027, 9, 17), 7000, "P", -1500, "3-expiry print 11/27 11:04 (sold)"
+    ),
+    Label(
+        date(2026, 11, 27),
+        date(2026, 12, 31),
+        7000,
+        "P",
+        -1000,
+        "3-expiry print 11/27 11:04 (sold)",
+    ),
+    Label(date(2026, 11, 27), date(2027, 3, 19), 8100, "C", 2000, "upside call bought 11/27 12:30"),
+    Label(date(2026, 11, 27), date(2027, 6, 17), 9500, "C", 6000, "far upside calls bought 11/27"),
+    Label(date(2026, 11, 25), date(2027, 6, 17), 9000, "C", -4000, "far calls sold Tue/Wed"),
+    Label(date(2026, 11, 25), date(2027, 1, 15), 8000, "C", -7000, "Jan calls sold Tue/Wed"),
+)
+
+# dealer gamma split by days to expiry VolSignals showed (sign only; Fri 11/27 close)
+VS_TENOR_SIGN = {"1-7": -1, "8-21": 1, "22-45": -1, "46-90": -1, "91-180": -1, ">180": -1}
+VS_TOTAL_GAMMA_BN = {date(2026, 11, 20): -3.7, date(2026, 11, 27): -4.3}  # dealer $bn per 1%
+
+
+def tenor_bucket(dte: int) -> str:
+    for hi, name in ((7, "1-7"), (21, "8-21"), (45, "22-45"), (90, "46-90"), (180, "91-180")):
+        if dte <= hi:
+            return name
+    return ">180"
+
+
+def score(book: dict[tuple, float], labels: tuple[Label, ...] = LABELS) -> dict:
+    """``book`` = {(as_of, expiry, strike, cp): our cust_pos}. Side right = same sign (a closed label, cust 0, is right
+    when |ours| <= 25% of the opening size or <= 500). Size = ours / theirs for the open ones."""
+    rows, right, n = [], 0, 0
+    for lb in labels:
+        ours = book.get((lb.as_of, lb.expiry, float(lb.strike), lb.cp))
+        if ours is None:
+            rows.append({"label": lb.note, "theirs": lb.cust, "ours": None, "side_ok": None})
+            continue
+        n += 1
+        if lb.cust == 0:
+            ok = abs(ours) <= 500
+        else:
+            ok = ours * lb.cust > 0
+        right += ok
+        rows.append(
+            {
+                "label": lb.note,
+                "as_of": str(lb.as_of),
+                "contract": f"{lb.expiry} {lb.strike:g}{lb.cp}",
+                "theirs": lb.cust,
+                "ours": round(ours),
+                "side_ok": ok,
+                "size_ratio": None if lb.cust == 0 else round(ours / lb.cust, 2),
+            }
+        )
+    return {
+        "scored": n,
+        "side_right": right,
+        "pct": None if not n else round(100 * right / n),
+        "rows": rows,
+    }
+
+
+def tenor_check(split: dict[str, float]) -> dict:
+    """Our dealer gamma by bucket vs VolSignals' signs: how many buckets carry the same sign."""
+    same = [b for b, s in VS_TENOR_SIGN.items() if split.get(b) is not None and split[b] * s > 0]
+    return {
+        "buckets_same_sign": len(same),
+        "of": sum(1 for b in VS_TENOR_SIGN if split.get(b) is not None),
+    }

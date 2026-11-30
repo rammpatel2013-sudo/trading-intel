@@ -297,7 +297,16 @@ class RawReader:
                     try:
                         parts.append(dz.decompress(data))
                     except zlib.error:
-                        return
+                        # 2026-11-30: cut-off member (power cut mid-append) - jump to the next good one
+                        import rawio
+                        nxt = rawio.resync(self.path, self.off + 1)
+                        if nxt is None:
+                            return
+                        rawio._skip_note(self.path, self.off, nxt)
+                        self.off = nxt
+                        fh.seek(nxt)
+                        dz, parts, pending, data = zlib.decompressobj(31), [], 0, b""
+                        continue
                     if dz.eof:                 # one member (= one collector write) complete
                         rest = dz.unused_data
                         self.off += pending + len(data) - len(rest)

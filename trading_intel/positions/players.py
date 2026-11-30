@@ -210,11 +210,13 @@ def leg_leans(slug: str, ev: dict) -> dict:
     book where the tape could not (e.g. the weekly put-spread seller before package data existed).
     """
     r = RULE_BY_SLUG.get(slug)
-    if (
-        r is None
-        or r.side is None
-        or ev.get("structure") not in ("vertical", "calendar")
-        or len(ev.get("legs", ())) != 2
-    ):
+    if r is None or r.side is None:
         return {}
-    return {ev["legs"][0]: float(r.side), ev["legs"][1]: float(-r.side)}
+    legs = tuple(ev.get("legs", ()))
+    if ev.get("structure") == "single" and len(legs) == 1:
+        # 2026-11-30 (VolSignals labels): a named single-leg player's build is signed in full on its known side -
+        # the tape signed only ~1/3 of the Dec 31 7,250P whale (10.3k of ~27k) and is a coin flip on worked clips.
+        return {legs[0]: float(r.side)}
+    if ev.get("structure") not in ("vertical", "calendar") or len(legs) != 2:
+        return {}
+    return {legs[0]: float(r.side), legs[1]: float(-r.side)}

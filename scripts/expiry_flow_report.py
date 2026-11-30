@@ -81,7 +81,9 @@ def fetch(symbol: str, days: int, *, settings=None) -> dict:
             r[0]
             for r in cx.execute(
                 text(
-                    "SELECT DISTINCT ts FROM oi_chain_eod WHERE symbol = :s ORDER BY ts DESC LIMIT 2"
+                    # 2026-11-30 (D1): newest book + the newest book of an EARLIER day (SPX has two a day)
+                    "SELECT ts FROM (SELECT max(ts) AS ts FROM oi_chain_eod WHERE symbol = :s "
+                    "AND source LIKE 'convex%' GROUP BY CAST(ts AS DATE)) d ORDER BY ts DESC LIMIT 2"
                 ),
                 {"s": sym},
             ).all()
@@ -94,8 +96,9 @@ def fetch(symbol: str, days: int, *, settings=None) -> dict:
                 text(
                     "SELECT c.expiry, c.cp, c.oi, c.oi_change, c.iv, p.iv "
                     "FROM oi_chain_eod c LEFT JOIN oi_chain_eod p ON p.symbol = c.symbol AND p.ts = :pt "
+                    "AND p.source LIKE 'convex%' "
                     "AND p.expiry = c.expiry AND p.strike = c.strike AND p.cp = c.cp "
-                    "WHERE c.symbol = :s AND c.ts = :t AND c.expiry >= :f"
+                    "WHERE c.symbol = :s AND c.ts = :t AND c.source LIKE 'convex%' AND c.expiry >= :f"
                 ),
                 {"s": sym, "t": t, "pt": pt, "f": floor},
             ).all()

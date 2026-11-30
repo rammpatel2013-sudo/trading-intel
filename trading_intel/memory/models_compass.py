@@ -57,6 +57,8 @@ class CompassDaily(Base):
     board_minutes: Mapped[int | None] = mapped_column(Integer)       # 1-minute bars behind buy/sell $
     rot_read: Mapped[str | None] = mapped_column(String(16))        # hidden-rotation call (0080; etf_board/rotation.py)
     rot_score: Mapped[int | None] = mapped_column(Integer)           # legs + RS, -5..+5
+    impl_corr_30d: Mapped[float | None] = mapped_column(Float)       # sector implied correlation (0083; etf_board)
+    impl_corr_cover: Mapped[float | None] = mapped_column(Float)     # fund weight behind it (0..1)
     computed_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 

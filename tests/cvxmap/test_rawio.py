@@ -82,3 +82,60 @@ def test_crlf_lines_read_like_gzip(tmp_path):
         lines, off, line0 = rawio.read_lines(str(p), 0, 0)
         assert [t for _, t in lines] == _gz_lines(p) == [json.dumps({"k": k}) for k in range(5)]
         assert off == p.stat().st_size and line0 == 5
+
+
+def _break_middle(tmp_path):
+    """20 good records, a cut-off member (power cut mid-append), then 15 good records."""
+    p = tmp_path / "raw.ndjson.gz"
+    _write(p, 20)
+    good_a = p.stat().st_size
+    q = tmp_path / "one.gz"
+    _write(q, 1, start=999)
+    with open(p, "ab") as fh:
+        fh.write(q.read_bytes()[:-9])          # member without its tail
+    _write(p, 15, start=100)
+    return p, good_a
+
+
+def test_cut_off_member_is_skipped(tmp_path, capsys):
+    p, good_a = _break_middle(tmp_path)
+    lines, off, line0 = rawio.read_lines(str(p), 0, 0)
+    ks = [json.loads(t)["k"] for _, t in lines]
+    assert ks == list(range(20)) + list(range(100, 115))
+    assert off == p.stat().st_size and line0 == 35
+    assert "skipped" in capsys.readouterr().err
+    assert rawio.read_lines(str(p), off, line0) == ([], off, line0)
+    # a reader that had already stopped at the broken member recovers from its saved offset
+    lines2, off2, _ = rawio.read_lines(str(p), good_a, 20)
+    assert [json.loads(t)["k"] for _, t in lines2] == list(range(100, 115)) and off2 == off
+
+
+def test_half_written_tail_still_waits(tmp_path):
+    p = tmp_path / "raw.ndjson.gz"
+    _write(p, 5)
+    good = p.stat().st_size
+    q = tmp_path / "one.gz"
+    _write(q, 1, start=7)
+    with open(p, "ab") as fh:
+        fh.write(q.read_bytes()[:-9])
+    lines, off, _ = rawio.read_lines(str(p), 0, 0)
+    assert len(lines) == 5 and off == good       # nothing good after it: wait, don't skip
+
+
+def test_other_readers_skip_too(tmp_path):
+    import sys
+    sys.path.insert(0, str(_P.parent))
+    import extraw
+    p, _ = _break_middle(tmp_path)
+    recs, off = extraw.read_new(str(p), 0)
+    assert [r["k"] for r in recs] == list(range(20)) + list(range(100, 115)) and off == p.stat().st_size
+
+
+def test_wide_reader_skips_too(tmp_path):
+    import sys
+    sys.path.insert(0, str(_P.parent))
+    import wide_feed
+    p, _ = _break_middle(tmp_path)
+    r = wide_feed.RawReader(str(p))
+    assert [x["k"] for x in r.new_records()] == list(range(20)) + list(range(100, 115))
+    assert r.off == p.stat().st_size

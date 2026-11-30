@@ -128,14 +128,15 @@ def _pick_winners(session, groups, td):
 def _chain_map(session, sym):
     """{(expiry, strike, cp): (oi, volume, dte)} from the latest EOD chain for sym."""
     ts = session.execute(
-        select(func.max(OiChainEod.ts)).where(OiChainEod.symbol == sym)
+        select(func.max(OiChainEod.ts)).where(OiChainEod.symbol == sym, OiChainEod.source.like("convex%"))
     ).scalar_one_or_none()
     if ts is None:
         return {}
     rows = session.execute(
         select(OiChainEod.expiry, OiChainEod.strike, OiChainEod.cp, OiChainEod.oi,
                OiChainEod.volume, OiChainEod.dte)
-        .where(OiChainEod.symbol == sym, OiChainEod.ts == ts)
+        # 2026-11-30 (D1): the SPX 00:00 ts also holds the cvx_full book - without this OI / volume doubled
+        .where(OiChainEod.symbol == sym, OiChainEod.ts == ts, OiChainEod.source.like("convex%"))
     ).all()
     m = {}
     for r in rows:

@@ -143,6 +143,31 @@ def add_components(rows: list[dict], session: Session, day: date) -> None:
                  cb_leg=b["leg"] if b["cover"] else None)
 
 
+def add_impl_corr(rows: list[dict], session: Session, day: date) -> None:
+    """impl_corr_30d / impl_corr_cover on the stock ETFs' rows (etf_board/impl_corr.py): IV30 of the ETF and its
+    holdings = each one's newest compass_daily.iv30 within the last 7 days; weights = etf_holdings."""
+    from trading_intel.etf_board.impl_corr import implied_corr
+
+    hold = _holdings(session, day)
+    names = sorted(hold.pop("_all", {}))
+    if not names:
+        return
+    want = sorted(set(names) | {r["symbol"] for r in rows})
+    ivs: dict[str, float] = {}
+    for i in range(0, len(want), 500):
+        q = (select(CompassDaily.symbol, CompassDaily.date, CompassDaily.iv30)
+             .where(CompassDaily.symbol.in_(want[i:i + 500]), CompassDaily.date <= day,
+                    CompassDaily.date >= day - timedelta(days=7), CompassDaily.iv30.is_not(None))
+             .order_by(CompassDaily.date))
+        for s, _d, v in session.execute(q).all():
+            ivs[s] = v if v < 5 else v / 100.0     # newest wins; IV stored as a decimal (guard for vol points)
+    for r in rows:
+        h = hold.get(r["symbol"])
+        res = implied_corr(ivs.get(r["symbol"]), h, ivs) if h else None
+        if res:
+            r.update(impl_corr_30d=round(res["rho"], 4), impl_corr_cover=round(res["cover"], 3), impl_corr_n=res["n"])
+
+
 TRACK_DAYS = 400
 
 
