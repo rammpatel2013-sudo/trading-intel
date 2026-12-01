@@ -1180,6 +1180,11 @@ body.phone #navPhone{display:inline-flex;align-items:center;justify-content:cent
 .tgopseg button[aria-pressed=true]{background:#1F8FC4;color:#fff}
 .tgop{border:1px dashed #ffcc00;border-radius:8px;margin-top:8px;padding:6px 8px;font-size:16px;line-height:1.5;color:#fff;background:var(--pane)}
 .tgop canvas{display:block;width:100%;height:260px;margin-top:4px}
+/* 2026-12-01 (Mithil 14:12-14:18): collapse arrow for the top area; Skew tab = Tilt + flex, old panels behind a button */
+#topMinBtn{font:700 18px var(--font);line-height:1;background:var(--pane);color:#fff;border:1.5px solid #2BB8D9;border-radius:8px;padding:6px 12px;cursor:pointer}
+body.topmin-on #tgBar,body.topmin-on section.read{display:none!important}
+body.topmin-on .app{grid-template-rows:auto 1fr}
+#tabSkew:not(.skoldon) .skewgrid,#tabSkew:not(.skoldon) #smileCmp,#tabSkew:not(.skoldon) #smileX{display:none!important}
 </style>
 <div class="app">
 <div id="tgBar" class="tgbar">TEST COCKPIT loading…</div>
@@ -1247,7 +1252,8 @@ body.phone #navPhone{display:inline-flex;align-items:center;justify-content:cent
     </div>
     <div class="clock"><div><b id="clk">–</b> ET</div><div id="ttc">waiting for data</div></div>
     <span class="demo-flag">Demo data</span>
-    <button class="snapbtn" id="screenshotBtn" title="Copy a picture of what you are looking at to the clipboard, ready to paste. If the browser does not allow copying, it downloads a PNG."><span class="ic">📷</span><span class="tx">Copy view</span></button><div class="fresh"><span class="dot" id="fdot"></span><span id="ftxt">connecting…</span></div>
+    <button class="snapbtn" id="screenshotBtn" title="Copy a picture of what you are looking at to the clipboard, ready to paste. If the browser does not allow copying, it downloads a PNG."><span class="ic">📷</span><span class="tx">Copy view</span></button>
+    <button id="topMinBtn" type="button" aria-expanded="true" title="Fold away the top area (test bar, read line, level tiles, Pulse / Robustness / Range / Whales) so the charts get the room. Remembered after a reload.">▲</button><div class="fresh"><span class="dot" id="fdot"></span><span id="ftxt">connecting…</span></div>
   </header>
   <div id="focPop" hidden></div>
 
@@ -1393,7 +1399,7 @@ body.phone #navPhone{display:inline-flex;align-items:center;justify-content:cent
       <div class="seg" role="group" aria-label="Smile x-axis" id="smileX">
         <span class="lbl">Smile by</span><button data-v="k" aria-pressed="true">Strike</button><button data-v="m" aria-pressed="false">Moneyness</button>
       </div>
-      <button class="btn" id="skTfBtn" aria-pressed="false" title="Tilt + flex (off by default): how rich calls and puts are vs normal for this minute of the day, put vs call buying, dealer re-price spikes from the trade tape, a 2x2 map and a plain read with its past record. Display only.">Tilt + flex</button>
+      <button class="btn" id="skOldBtn" aria-pressed="false" title="2026-12-01: the smile, skew-through-the-day and term-structure panels, off by default (Mithil 14:18 not needed now). Press to show them under Tilt + flex.">Smile, skew, term</button><button class="btn" id="skTfBtn" hidden aria-pressed="false" title="Tilt + flex (off by default): how rich calls and puts are vs normal for this minute of the day, put vs call buying, dealer re-price spikes from the trade tape, a 2x2 map and a plain read with its past record. Display only.">Tilt + flex</button>
       <span class="sp"></span><span class="hint">0DTE chain · IV of the out-of-the-money side at each strike · 25Δ from Black-Scholes with minutes to the close</span>
     </div>
     <div id="skTf" hidden>
@@ -1401,11 +1407,11 @@ body.phone #navPhone{display:inline-flex;align-items:center;justify-content:cent
       <div class="tfgrid">
         <div><h3>How rich are calls and puts vs normal for this minute <span class="tfleg"><i style="background:#3DF07A"></i>calls<i style="background:#C58CFF"></i>puts<i style="background:#fff;height:2px"></i>price</span></h3>
           <div class="seg" role="group" aria-label="Tilt view" id="tfMode"><button data-v="z" aria-pressed="true">vs normal</button><button data-v="raw" aria-pressed="false">raw tilt</button></div>
-          <canvas id="tfTiltC"></canvas></div>
+          <canvas id="tfTiltC"></canvas>
+          <h3 style="font-size:18px;margin:8px 0 4px;color:#fff">Who is buying, and when dealers re-price <span class="tfleg"><i style="background:#3DF07A"></i>call buying<i style="background:#FF4FD8"></i>put buying<i style="background:#FFB020"></i>re-price spike · map levels: <b style="color:#3DF07A">■</b> biggest long gamma <b style="color:#FFD23F">■</b> biggest short gamma <b>■</b> flip</span></h3>
+      <canvas id="tfFlexC"></canvas></div>
         <div><h3>Where we are now</h3><canvas id="tfQuadC"></canvas></div>
       </div>
-      <h3 style="font-size:18px;margin:8px 0 4px;color:#fff">Who is buying, and when dealers re-price <span class="tfleg"><i style="background:#3DF07A"></i>call buying<i style="background:#FF4FD8"></i>put buying<i style="background:#FFB020"></i>re-price spike · map levels: <b style="color:#3DF07A">■</b> biggest long gamma <b style="color:#FFD23F">■</b> biggest short gamma <b>■</b> flip</span></h3>
-      <canvas id="tfFlexC"></canvas>
       <div id="tfCard" hidden></div>
     </div>
     <div class="skewgrid">
@@ -3508,7 +3514,7 @@ let smileGeo=null, skewGeo=null;
    dealer re-price spikes from the trade tape, 10-second buckets, SPX only).
    Tested 11/24: calls rich near the high at 10:01 (+2.5 sigma) -> SPX -46.5 in 30 min; past 19 days 8 of 12 lower. */
 const TF={norm:null,normAt:0,rp:null,rpAt:0,rpDay:"",mode:load("skTfMode","z"),hov:null,key:"",pts:null,geo:{}};
-st.skTf=load("skTf","0")==="1";
+st.skTf=true; st.skOld=load("skOld","0")==="1";   // 2026-12-01 test: Tilt + flex IS the Skew tab; old panels behind "Smile, skew, term"
 const TF_STEP={SPX:5,SPY:1,QQQ:1}, TF_STRONG=6;   // 11/24 tape: 4x+ fired ~50 times a day, so the setup step needs a 6x+ re-price
 const TF_KIND={calls_rich_high:"Calls rich near the day's high",calls_rich_low:"Calls rich near the day's low",calls_rich_mid:"Calls rich, price mid-range",
   puts_rich_low:"Puts rich near the day's low",puts_rich_high:"Puts rich near the day's high",puts_rich_mid:"Puts rich, price mid-range",quad_calls_cheap_puts_rich:"Calls cheap + puts rich (SkewBot long)",spike:"Dealers re-priced (spike)"};
@@ -3642,7 +3648,7 @@ function tfCard(P,m,which){ const el=document.getElementById("tfCard"); if(!el) 
   el.hidden=false; const g=TF.geo[which]; const x=g?g.X(p.m):0; const cv=document.getElementById(which==="flex"?"tfFlexC":"tfTiltC");
   el.style.left=(x>(g?g.w/2:0)?Math.max(8,x-260):x+14)+"px"; el.style.top=((cv?cv.offsetTop:0)+12)+"px"; }
 function tfRender(se,d){ const box=document.getElementById("skTf"), btn=document.getElementById("skTfBtn"), tab=document.getElementById("tabSkew");
-  if(btn) btn.setAttribute("aria-pressed",!!st.skTf); if(tab) tab.classList.toggle("tfon",!!st.skTf); if(!box) return; box.hidden=!st.skTf; if(!st.skTf) return;
+  if(btn) btn.setAttribute("aria-pressed",!!st.skTf); if(tab){ tab.classList.toggle("tfon",!!st.skTf); tab.classList.toggle("skoldon",!!st.skOld); } { const ob=document.getElementById("skOldBtn"); if(ob) ob.setAttribute("aria-pressed",!!st.skOld); } if(!box) return; box.hidden=!st.skTf; if(!st.skTf) return;
   tfFetch(); syncSeg("tfMode",TF.mode);
   const P=tfSeries(st.sym,se?se.m:0); const rd=document.getElementById("tfRead");
   if(!P.length){ rd.innerHTML=`<div class="tfb">Waiting for the minute log</div>`; return; }
@@ -3657,6 +3663,7 @@ function tfRender(se,d){ const box=document.getElementById("skTf"), btn=document
   tfDrawTilt(P,ev); tfDrawQuad(P); tfDrawFlex(P,sp,L); tfCard(P,TF.hov,TF.hovW); }
 function tfHoverDraw(){ const T=TF.last; if(!T||!st.skTf) return; tfDrawTilt(T.P,T.ev); tfDrawFlex(T.P,T.sp,T.L); tfCard(T.P,TF.hov,TF.hovW); }
 function tfBind(){ const btn=document.getElementById("skTfBtn"); if(btn) btn.addEventListener("click",()=>{ st.skTf=!st.skTf; save("skTf",st.skTf?"1":"0"); render(); });
+  { const ob=document.getElementById("skOldBtn"); if(ob) ob.addEventListener("click",()=>{ st.skOld=!st.skOld; save("skOld",st.skOld?"1":"0"); render(); }); }
   document.querySelectorAll("#tfMode button").forEach(b=>b.addEventListener("click",()=>{ TF.mode=b.dataset.v; save("skTfMode",TF.mode); render(); }));
   for(const [id,which] of [["tfTiltC","tilt"],["tfFlexC","flex"]]){ const cv=document.getElementById(id); if(!cv) continue;
     const mv=e=>{ const g=TF.geo[which]; if(!g) return; const r=cv.getBoundingClientRect(), x=e.clientX-r.left; if(x<g.pl) return;
@@ -3985,7 +3992,7 @@ function render(){
   else if(st.tab==="orbs"){ if(typeof OR!=="undefined"&&OR) renderOrbs(); }
   else if(st.tab==="surface"){ if(typeof SF!=="undefined"&&SF) renderSurface(); }
   else if(st.tab==="bets"){ if(typeof BT!=="undefined"&&BT) renderBets(); }   // 2026-11-12 Bets
-  else { const R=frAt(se); renderSkew(R?R.se:se,d); frBar("frBarSkew",se); try{ tfRender(R?R.se:se,d); }catch(e){ console.error(e); } }   // 2026-11-12 Replay; 2026-11-25 Tilt + flex
+  else { const R=frAt(se); if(st.skOld) renderSkew(R?R.se:se,d); frBar("frBarSkew",se); try{ tfRender(R?R.se:se,d); }catch(e){ console.error(e); } }   // 2026-11-12 Replay; 2026-11-25 Tilt + flex
 }
 
 /* ============================================================ signed-position ledger */
@@ -11131,6 +11138,11 @@ function renderBets(){
 }
 if(st.tab==="bets") renderBets();
 
+/* 2026-12-01 collapse arrow (test): hides the test bar + read area, remembered in localStorage */
+(function(){ const b=document.getElementById("topMinBtn"); if(!b) return;
+  const apply=on=>{ document.body.classList.toggle("topmin-on",on); b.textContent=on?"▼":"▲"; b.setAttribute("aria-expanded",on?"false":"true"); b.title=on?"Show the top area again":"Fold away the top area so the charts get the room"; };
+  apply(load("topMin","0")==="1");
+  b.addEventListener("click",()=>{ const on=!document.body.classList.contains("topmin-on"); save("topMin",on?"1":"0"); apply(on); try{ render(); draw(); }catch(e){ try{ render(); }catch(e2){} } }); })();
 /* TEST COCKPIT bar (2026-11-08): toggles, ALL OFF, link back to production, live stats, "My read" notes,
    and the 15-minute read-outs (proof test + per-toggle forward scoring). Everything posts to the TEST server only. */
 (function(){
