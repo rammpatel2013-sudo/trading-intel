@@ -312,10 +312,14 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--full-only", action="store_true", help="only the SPX full-chain step")
     args = ap.parse_args()
-    source = ConvexClient(settings)
+    # batch5 fix 3 (2026-12-01): after the close, one Convex pull per name shared by the four evening jobs
+    from trading_intel.clients.shared_chain import SharedChainSource
+
+    source = SharedChainSource(ConvexClient(settings))
     session_factory = make_session_factory(settings)
     with session_factory() as session:
         run(session, source, settings=settings, full_only=args.full_only)
+    structlog.get_logger("shared_chain").info("shared_chain.stats", job="oi_chain_eod", **source.stats)
 
 
 if __name__ == "__main__":

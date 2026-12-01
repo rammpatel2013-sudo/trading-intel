@@ -69,3 +69,20 @@ BOARD_FLOATS = ("buy_usd sell_usd bsr strength building price_vol stretch mo1 mo
 FACTOR_COLS = {s: f"fx_{s}" for s in ("momentum", "size", "value", "beta", "volatility", "quality", "growth", "resid")}
 for _c in (*COMPASS_FLOATS, *AUCTION_COLS.values(), *BOARD_FLOATS, *FACTOR_COLS.values()):
     setattr(CompassDaily, _c, mapped_column(_c, Float, nullable=True))
+
+# batch5 (2026-12-01, 0086): all-stock technical study, written ONLY by the tech_study job (maths:
+# market/tech_study.py) - every stock with equity_bars, so most of these rows carry no Compass read (grp NULL).
+# Ripster 5/12 + 34/50 clouds daily (_d) / weekly (_w), MA slopes, Fibonacci in the 126-session swing, 20-day breaks.
+TECH_INTS = ("c512_d", "c3450_d", "c3450_days", "c512_w", "c3450_w")
+TECH_FLOATS = ("cloud_dist", "slope20", "slope50", "slope200", "swing_hi", "swing_lo", "fib_pos", "fib_near",
+               "fib_near_px", "hi20", "lo20", "atr14", "relvol", "dv20")
+TECH_BOOLS = ("above200", "swing_up", "bo20", "bd20")
+TECH_COLS = {c: f"tc_{c}" for c in (*TECH_INTS, *TECH_FLOATS, *TECH_BOOLS, "setup")}
+for _c in TECH_INTS:
+    setattr(CompassDaily, f"tc_{_c}", mapped_column(f"tc_{_c}", Integer, nullable=True))
+for _c in TECH_FLOATS:
+    setattr(CompassDaily, f"tc_{_c}", mapped_column(f"tc_{_c}", Float, nullable=True))
+for _c in TECH_BOOLS:
+    setattr(CompassDaily, f"tc_{_c}", mapped_column(f"tc_{_c}", Boolean, nullable=True))
+CompassDaily.tc_setup = mapped_column("tc_setup", String(24), nullable=True)
+

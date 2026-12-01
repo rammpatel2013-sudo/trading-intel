@@ -136,10 +136,14 @@ def main() -> None:
         ]
     )
 
-    source = ConvexClient(settings)
+    # batch5 fix 3 (2026-12-01): after the close, one Convex pull per name shared by the four evening jobs
+    from trading_intel.clients.shared_chain import SharedChainSource
+
+    source = SharedChainSource(ConvexClient(settings))
     session_factory = make_session_factory(settings)
     with session_factory() as session:
         run(session, source, settings=settings)
+    structlog.get_logger("shared_chain").info("shared_chain.stats", job="gex_rolling", **source.stats)
 
 
 if __name__ == "__main__":

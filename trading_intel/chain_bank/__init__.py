@@ -279,3 +279,23 @@ def snapshot_record(g: pd.DataFrame, symbol: str, day: date, ts: datetime, stamp
         if isinstance(v, float) and not math.isfinite(v):
             rec[k] = None
     return rec
+
+
+# 2026-12-01 batch5: the job files every contract only on the 10:05 run and the closing pass; the hourly runs in
+# between write greeks_snapshots rows only. Readers that join a snapshot ts to greeks_chain use this list.
+CHAIN_REF = ("SPY", "QQQ", "SPX")
+
+
+def chain_run_ts(session, start: datetime, end: datetime, syms: Sequence[str] = ()) -> list[datetime]:  # noqa: ANN001
+    """Run timestamps in [start, end) that have bank chain rows. Read off a few always-banked names (+ ``syms``)
+    so the 80M-row table is touched through its (symbol, ts) key; only if none of them is there does it fall
+    back to a plain ts scan of the window."""
+    from sqlalchemy import select
+
+    from trading_intel.memory.models import GreeksChain as G
+
+    base = select(G.ts).where(G.source == BANK_SOURCE, G.ts >= start, G.ts < end).distinct()
+    got = {t for (t,) in session.execute(base.where(G.symbol.in_([*CHAIN_REF, *syms]))).all() if t is not None}
+    if not got:
+        got = {t for (t,) in session.execute(base).all() if t is not None}
+    return sorted(got)

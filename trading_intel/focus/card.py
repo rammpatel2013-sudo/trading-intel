@@ -19,7 +19,7 @@ from datetime import date, datetime, time, timedelta
 
 import numpy as np
 import pandas as pd
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from trading_intel.chain_bank import BANK_SOURCE
@@ -169,10 +169,15 @@ def build(session: Session, sym: str, asof: datetime) -> dict:
     if s and iv:
         card["em"] = {"d1": round(s * iv * math.sqrt(1 / 252), 2), "d5": round(s * iv * math.sqrt(5 / 252), 2)}
 
+    # 2026-12-01 batch5: chains are filed at 10:05 + the close only - use the newest run that has one
+    cts = session.execute(select(func.max(GreeksChain.ts)).where(
+        GreeksChain.symbol == sym, GreeksChain.source == BANK_SOURCE, GreeksChain.ts >= since,
+        GreeksChain.ts <= asof)).scalar()
+    card["chain_ts"] = cts.isoformat(timespec="minutes") if cts else None
     rows = session.execute(
         select(GreeksChain.expiry, GreeksChain.strike, GreeksChain.cp, GreeksChain.oi, GreeksChain.gxoi)
-        .where(GreeksChain.symbol == sym, GreeksChain.source == BANK_SOURCE, GreeksChain.ts == last.ts)
-    ).all()
+        .where(GreeksChain.symbol == sym, GreeksChain.source == BANK_SOURCE, GreeksChain.ts == cts)
+    ).all() if cts else []
     if rows:
         ch = pd.DataFrame(rows, columns=["expiry", "strike", "cp", "oi", "gxoi"])
         ch["expiry"] = pd.to_datetime(ch["expiry"]).dt.date

@@ -36,15 +36,20 @@ COLS = ["symbol", "expiry", "strike", "cp", "oi", "iv", "gxoi", "spot"]
 
 
 def _last_chains(session: Session, start: datetime, end: datetime, syms: list[str] | None = None) -> pd.DataFrame:
-    """Each name's LAST bank chain with ts in [start, end). The run times come from greeks_snapshots (one row per
-    name per run, same ts as the chain rows - chain_bank writes both with the run's ts), so the big chain table is
-    only read for the (symbol, ts) pairs we need."""
+    """Each name's LAST bank chain with ts in [start, end). The run times come from the snapshot table (source
+    cvforge_bank: one row per name per run, same ts as the chain rows), restricted to the runs that filed chains
+    (10:05 + close since batch5), so the big chain table is only read for the (symbol, ts) pairs we need."""
     from sqlalchemy import tuple_
 
     from trading_intel.memory.models import GreeksChain as G
     from trading_intel.memory.models import GreeksSnapshot as S
 
-    q = select(S.symbol, func.max(S.ts)).where(S.source == BANK, S.ts >= start, S.ts < end)
+    from trading_intel.chain_bank import chain_run_ts
+
+    runs = chain_run_ts(session, start, end, syms or ())    # 2026-12-01 batch5: only runs that filed chains (10:05 + close)
+    if not runs:
+        return pd.DataFrame(columns=COLS)
+    q = select(S.symbol, func.max(S.ts)).where(S.source == BANK, S.ts.in_(runs))
     if syms:
         q = q.where(S.symbol.in_(syms))
     pairs = [(s, t) for s, t in session.execute(q.group_by(S.symbol)).all() if t is not None]
@@ -194,8 +199,11 @@ def history(session: Session, sym: str, day: date, spot: float) -> dict | None:
     end = datetime.combine(day + timedelta(days=1), time(0))
     from trading_intel.memory.models import GreeksSnapshot as S
 
-    runs = session.execute(select(S.ts).where(S.symbol == sym, S.source == BANK, S.ts >= start, S.ts < end)
-                           ).scalars().all()
+    from trading_intel.chain_bank import chain_run_ts
+
+    with_chain = set(chain_run_ts(session, start, end, [sym]))   # 2026-12-01 batch5: 10:05 + close runs only
+    runs = [t for t in session.execute(select(S.ts).where(S.symbol == sym, S.source == BANK, S.ts >= start,
+                                                          S.ts < end)).scalars().all() if t in with_chain]
     last: dict[date, datetime] = {}
     for t in runs:
         if t.date() not in last or t > last[t.date()]:

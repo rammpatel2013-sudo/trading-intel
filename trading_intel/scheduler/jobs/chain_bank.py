@@ -21,11 +21,19 @@ Each run (one timestamp ``ts`` = start minute, naive Eastern, via eastern_now):
            term / 25-delta skew / call-put OI / call-put $ premium.
   bars     FMP 1-minute bars via CVForge, today, every name -> bars_1m (source 'fmp', upsert: the same rows
            flow_bank writes, so one copy).
+2026-12-01 batch5 (audit fixes 1 + 2, [stated] "we want to bank option data and stock price bar at the end"):
+  * greeks_chain (every contract) is written only on the FIRST run of the day (10:05) and the closing pass;
+    the hourly runs in between still pull every chain but keep only the per-name greeks_snapshots row
+    (~1.9 GB a day less). Minute IV / bid-ask for the strikes that matter comes from optionsdata.ai instead.
+  * 1-minute bars are pulled once, on the closing pass (the whole day in one call per name), not every hour
+    (~10k FMP calls a day less). ``--bars-now`` / ``--full-chain`` force either on any run.
+Readers that want a chain must use a ts that has chain rows: ``trading_intel.chain_bank.chain_run_ts``.
 Hour-on-hour flow and the option-$ VWAP are read from consecutive greeks_snapshots rows (derived, not stored).
 Pace: at most PACE_PER_MIN CVForge calls a minute for this job (the key allows ~830; other jobs share it).
 Descriptors only (rule 4); no AI (rule 7).
 
     python -m trading_intel.scheduler.jobs.chain_bank [--steps options,bars] [--force] [--limit N] [--eod-all]
+                                                      [--full-chain] [--bars-now]
 """
 
 from __future__ import annotations
@@ -37,6 +45,7 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
+from datetime import time as dtime
 
 import pandas as pd
 import structlog
@@ -163,6 +172,15 @@ def close_pass_due(now: datetime) -> bool:
     return c <= n < c + timedelta(minutes=60)
 
 
+FIRST_RUN = (dtime(10, 0), dtime(11, 0))   # the DSM's 10:05 run
+
+
+def full_chain_due(now: datetime) -> bool:
+    """True for the runs that file every contract: the first of the day (10:05) and the closing pass."""
+    t = now.replace(tzinfo=None).time()
+    return FIRST_RUN[0] <= t < FIRST_RUN[1] or close_pass_due(now)
+
+
 def load_extras(cv, have: list[str], pacer: Pacer) -> list[str]:  # noqa: ANN001
     """Every optionable underlying CVForge carries that is NOT in ``have`` (our spelling, sorted).
 
@@ -192,8 +210,9 @@ def _cv_name(sym: str) -> str:
 
 
 def pull_options(session: Session, cv, names: list[str], day: date, ts: datetime, stamp: datetime,  # noqa: ANN001
-                 pacer: Pacer, *, now: datetime, workers: int = WORKERS) -> dict:
-    """Whole chains for ``names`` -> greeks_chain (page by page) + one greeks_snapshots row per name."""
+                 pacer: Pacer, *, now: datetime, workers: int = WORKERS, write_chain: bool = True) -> dict:
+    """Whole chains for ``names`` -> greeks_chain (page by page, only when ``write_chain``) + one greeks_snapshots
+    row per name (always)."""
     from trading_intel.memory.models import GreeksChain, GreeksSnapshot
 
     ours = {_cv_name(s): s for s in names}
@@ -209,7 +228,7 @@ def pull_options(session: Session, cv, names: list[str], day: date, ts: datetime
     floor = live_expiry_floor(day, now)
     lock = threading.Lock()
     st = {"underlyings": len(counts), "missing": sorted(set(keys) - set(counts))[:50], "calls": 0, "rows": 0,
-          "chain_rows": 0}
+          "chain_rows": 0, "chain_written": write_chain}
 
     def one(group: list[str]) -> list[pd.DataFrame]:
         got, off = [], 0
@@ -236,9 +255,10 @@ def pull_options(session: Session, cv, names: list[str], day: date, ts: datetime
             d = pd.concat([x for x in got if len(x)], ignore_index=True) if any(len(x) for x in got) else None
             if d is None:
                 continue
-            st["chain_rows"] += _insert(session, GreeksChain, cb.chain_records(d, ts, stamp),
-                                        ["symbol", "ts", "source", "root", "expiry", "strike", "cp"])
-            session.commit()
+            if write_chain:
+                st["chain_rows"] += _insert(session, GreeksChain, cb.chain_records(d, ts, stamp),
+                                            ["symbol", "ts", "source", "root", "expiry", "strike", "cp"])
+                session.commit()
             for sym, g in d.groupby("symbol", sort=True):
                 try:
                     r = cb.snapshot_record(g, sym, day, ts, stamp)
@@ -293,6 +313,8 @@ def run(
     limit: int | None = None,
     pacer: Pacer | None = None,
     eod_all: bool | None = None,
+    full_chain: bool | None = None,
+    bars_now: bool | None = None,
 ) -> dict:
     settings = settings or get_settings()
     now = now or eastern_now()
@@ -313,10 +335,12 @@ def run(
     out: dict = {"day": day.isoformat(), "ts": ts.isoformat(), "universe": len(names)}
     errors: list[str] = []
     t0 = time.monotonic()
+    write_chain = full_chain if full_chain is not None else full_chain_due(now)
+    out["full_chain"] = write_chain
     if "options" in steps:
         try:
             out["options"] = pull_options(session, cvforge, names, day, ts, eastern_now().replace(tzinfo=None),
-                                          pacer, now=now)
+                                          pacer, now=now, write_chain=write_chain)
         except Exception as exc:  # noqa: BLE001
             session.rollback()
             errors.append(f"options: {type(exc).__name__}: {str(exc)[:200]}")
@@ -332,7 +356,8 @@ def run(
         except Exception as exc:  # noqa: BLE001
             session.rollback()
             errors.append(f"extras: {type(exc).__name__}: {str(exc)[:200]}")
-    if "bars" in steps:
+    out["bars_due"] = bars_now if bars_now is not None else close_pass_due(now)
+    if "bars" in steps and out["bars_due"]:
         try:
             out["bars"] = pull_bars(session, cvforge, names, day, pacer)
         except Exception as exc:  # noqa: BLE001
@@ -360,13 +385,18 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--limit", type=int, help="first N names only (test)")
     ap.add_argument("--eod-all", action="store_true",
                     help="also bank every other optionable name now (normally only the first run after the close)")
+    ap.add_argument("--full-chain", action="store_true",
+                    help="file every contract now (normally only the 10:05 run and the closing pass)")
+    ap.add_argument("--bars-now", action="store_true",
+                    help="pull today's 1-minute bars now (normally only on the closing pass)")
     a = ap.parse_args(argv)
     from trading_intel.memory.db import make_session_factory
 
     st = get_settings()
     with make_session_factory(st)() as s:
         res = run(s, st, force=a.force, steps=tuple(x for x in a.steps.split(",") if x), limit=a.limit,
-                  eod_all=True if a.eod_all else None)
+                  eod_all=True if a.eod_all else None, full_chain=True if a.full_chain else None,
+                  bars_now=True if a.bars_now else None)
     print(res)
     return 1 if res.get("errors") else 0
 

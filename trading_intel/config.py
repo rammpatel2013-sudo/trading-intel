@@ -62,6 +62,7 @@ class Settings(BaseSettings):
     # for the live regime engine (rule 1). Never logged (rule 2). Its /ai gateway
     # is out of scope — scheduled LLM stays on local Ollama (rule 7).
     CVFORGE_API_KEY: SecretStr = SecretStr("")
+    OPTIONSDATA_API_KEY: SecretStr = SecretStr("")  # optionsdata.ai REST (batch5 wall read; od_nightly reads env)
     CVFORGE_BASE_URL: str = "https://tap.convexvalue.com/api/data"
 
     # ── Discord webhooks (multiple channels) ───────────────────────────
