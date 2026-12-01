@@ -11,6 +11,9 @@ newest row always had COR3M / COR10D / COR90D = NULL (11/20 blank on a big corre
 ``fill_latest`` now fills the newest SPX date from ``prices.fetch_cboe_index_close`` (Cboe quote,
 then FMP). The next night's full recompute overwrites it with the official CSV close.
 
+2026-12-01: credit leg - HYG / IEI daily closes (same FMP source) -> HYG/IEI ratio, credit state and the
+combined ``verdict``. A failed HYG/IEI fetch leaves the credit columns NULL and never blocks the job.
+
 Manual run:
     python -m trading_intel.scheduler.jobs.beta_reset
 """
@@ -42,6 +45,14 @@ def _closes(price_source: Any, symbol: str) -> dict[date, float]:
         if c == c and c:
             out[dd] = float(c)
     return out
+
+
+def _credit_closes(price_source: Any) -> tuple[dict[date, float], dict[date, float]]:
+    try:
+        return _closes(price_source, "HYG"), _closes(price_source, "IEI")
+    except Exception as exc:  # noqa: BLE001 - context only; never block the job
+        log.warning("beta_reset.credit_failed", error=str(exc)[:160])
+        return {}, {}
 
 
 def _cor(cboe: Any) -> dict[str, dict[date, float]]:
@@ -102,9 +113,10 @@ def run(session: Session, price_source: Any, cboe: Any) -> dict:
     spx = _closes(price_source, "SPX")
     splv = _closes(price_source, "SPLV")
     sphb = _closes(price_source, "SPHB")
+    hyg, iei = _credit_closes(price_source)
     cor = _cor(cboe)
     filled = fill_latest(cor, max(spx) if spx else None)
-    rows = br.compute(spx, splv, sphb, cor)
+    rows = br.compute(spx, splv, sphb, cor, hyg, iei)
     n = upsert(session, rows)
     last = rows[-1] if rows else None
     bound.info(
@@ -112,6 +124,7 @@ def run(session: Session, price_source: Any, cboe: Any) -> dict:
         rows=n,
         last=last.date.isoformat() if last else None,
         label=last.label if last else None,
+        verdict=last.verdict if last else None,
         cor_rows={k: len(v) for k, v in cor.items()},
         cor_filled_latest=filled,
     )

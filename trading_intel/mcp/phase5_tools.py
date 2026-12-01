@@ -40,7 +40,7 @@ def vix_overshoot(session: Session, days: int = 20) -> dict[str, Any]:
 
 
 def beta_reset(session: Session, days: int = 20) -> dict[str, Any]:
-    from trading_intel.market.beta_reset import BetaResetRow, plain_read
+    from trading_intel.market.beta_reset import BetaResetRow, plain_read, simple_read
 
     rows = _rows(
         session, "SELECT * FROM beta_reset_daily ORDER BY date DESC LIMIT :n", n=max(1, days)
@@ -54,7 +54,7 @@ def beta_reset(session: Session, days: int = 20) -> dict[str, Any]:
             for k, v in r0.items()
         }
     )
-    return {"found": True, "latest": r0, "read": plain_read(br), "recent": rows}
+    return {"found": True, "latest": r0, "read": plain_read(br), "simple": simple_read(br), "recent": rows}
 
 
 def register(mcp: Any, settings: Any, session_factory: sessionmaker[Session]) -> None:

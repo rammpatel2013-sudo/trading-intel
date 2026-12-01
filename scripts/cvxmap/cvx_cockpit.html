@@ -202,6 +202,21 @@ body.phone #tabVol{grid-template-columns:1fr;grid-template-rows:520px 520px 520p
 .vesvg{width:100%;height:auto;display:block}
 .vesvg text{fill:#DCE6F2;font-size:15px;font-family:var(--font)}
 body.phone .vegrid{grid-template-columns:1fr}
+/* B1 beta reset + credit (2026-12-01) */
+.b1head{font-size:22px;font-weight:700;line-height:1.35;margin:6px 0 12px;padding:10px 14px;border-radius:8px;border:2px solid var(--rule);color:#fff}
+.b1head.go{border-color:var(--longg);background:rgba(63,208,176,.10)}.b1head.wait{border-color:var(--warn);background:rgba(255,179,71,.10)}.b1head.no{border-color:var(--shortg);background:rgba(255,92,92,.08)}
+.b1tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 12px}
+.b1tile{border:2px solid var(--rule);border-radius:8px;padding:10px 12px;background:var(--pane2)}
+.b1tile.ok{border-color:var(--longg)}.b1tile.bad{border-color:var(--shortg)}
+.b1tile .q{font-size:16px;font-weight:700;color:#fff;margin-bottom:6px}
+.b1tile .yn{font-size:26px;font-weight:800;margin-right:8px}.b1tile.ok .yn{color:var(--longg)}.b1tile.bad .yn{color:var(--shortg)}
+.b1tile .a{font-size:16px;line-height:1.45;color:#fff}
+.b1wrap{position:relative}
+.b1tip{position:absolute;pointer-events:none;display:none;background:#0A1426;border:2px solid #9DB0CA;border-radius:8px;padding:8px 12px;font-size:16px;line-height:1.5;color:#fff;min-width:230px;z-index:5}
+.b1tip b{color:#FFD84D}
+details.b1more{margin:10px 0 0;border-top:1px solid var(--rule)}details.b1more>summary{cursor:pointer;font-size:17px;font-weight:700;color:#fff;padding:9px 0}
+.b1more ul{margin:4px 0 10px 20px;padding:0}.b1more li{font-size:17px;line-height:1.55;color:#fff;margin:6px 0}
+body.phone .b1tiles{grid-template-columns:1fr}
 /* --- Straddle (S1) + Flow Constellation (S2) tabs, 2026-11-04: big, high-contrast text --- */
 #tabStraddle,#tabConstel{display:block;overflow:auto;min-height:0;min-width:0;max-width:100vw}
 .sxbtn{background:var(--pane2);border:1px solid var(--rule);color:#fff;border-radius:6px;padding:5px 14px;font-size:15px;font-weight:700;cursor:pointer}
@@ -7699,6 +7714,95 @@ function veChart(dates, lines, o){
 function veLegend(items){ return '<div class="velegend">'+items.map(([c,t,dash])=>`<span><i style="background:${dash?"repeating-linear-gradient(90deg,"+c+" 0 5px,transparent 5px 9px)":c}"></i>${t}</span>`).join("")+'</div>'; }
 function veSec(id,title,sub,body){ return `<section class="vxsec" id="${id}"><div class="vxh"><h2>${title}</h2><span class="vxsub">${sub}</span></div>${body}</section>`; }
 function veTail(a,n){ return (a||[]).slice(-(n||260)); }
+/* B1 beta reset + credit (2026-12-01): three stacked panels on one date axis, red bands = low beta breaking,
+   tap/hover anywhere for that day's numbers. Data: voltab.json b1.points (beta_reset_daily). */
+const B1CR={calm:"#3FD0B0",nervous:"#FFB347",panic:"#FF5C5C"};
+function b1Svg(pb){
+  const n=pb.length; if(n<2) return '<p class="veread">Not enough history yet.</p>';
+  const ph=typeof document!=="undefined"&&document.body&&document.body.classList.contains("phone");
+  const W=ph?520:1000,L=ph?62:78,R=ph?8:16,PH=150,GAP=ph?58:40,T=ph?48:30,H=T+3*PH+2*GAP+34, X=i=>L+(W-L-R)*i/(n-1), dx=(W-L-R)/(n-1);
+  const sc=(vals,top,zero)=>{ let lo=Infinity,hi=-Infinity; vals.forEach(v=>{ if(v!=null&&isFinite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v);} });
+    if(!isFinite(lo)) return null; if(zero){lo=Math.min(lo,0);hi=Math.max(hi,0);} if(hi-lo<1e-9){hi+=1;lo-=1;} const p=(hi-lo)*.08; lo-=p; hi+=p;
+    return {lo,hi,Y:v=>top+PH*(1-(v-lo)/(hi-lo))}; };
+  const tops=[T,T+PH+GAP,T+2*(PH+GAP)];
+  const ratio=pb.map(p=>p.splv&&p.sphb?p.splv/p.sphb:null), res=pb.map(p=>p.sphb_resid!=null?p.sphb_resid*100:null), cr=pb.map(p=>p.hyg_iei);
+  const ma=cr.map((v,i)=>{ if(i<19) return null; const w=cr.slice(i-19,i+1); return w.some(x=>x==null)?null:w.reduce((a,b)=>a+b,0)/20; });
+  let g='';
+  // red bands across all three panels where low beta is breaking/broken
+  let i0=null; pb.forEach((p,i)=>{ const on=p.low_beta_state&&p.low_beta_state!=="intact";
+    if(on&&i0==null) i0=i; if((!on||i===n-1)&&i0!=null){ const j=on?i:i-1;
+      g+=`<rect x="${(X(i0)-dx/2).toFixed(1)}" y="${T}" width="${(X(j)-X(i0)+dx).toFixed(1)}" height="${3*PH+2*GAP}" fill="#FF5C5C" fill-opacity=".16"/>`; i0=null; } });
+  const titles=[["Safe stocks vs risky stocks (SPLV ÷ SPHB)","up = money hiding in safe stocks"],
+                ["Risky stocks vs their normal swing (SPHB)","green = holding up · red = lagging"],
+                ["Bond market: junk bonds vs Treasuries (HYG ÷ IEI)","down = lenders nervous"]];
+  const scales=[sc(ratio,tops[0]),sc(res,tops[1],1),sc(cr.concat(ma),tops[2])];
+  const fmts=[v=>v.toFixed(2),v=>(v>0?"+":"")+v.toFixed(1)+"%",v=>v.toFixed(3)];
+  tops.forEach((t,k)=>{ const s0=scales[k];
+    g+=`<rect x="${L}" y="${t}" width="${W-L-R}" height="${PH}" fill="none" stroke="#2A3F63"/>`;
+    g+=ph?`<text x="4" y="${t-30}" style="font-size:19px;font-weight:700;fill:#fff">${titles[k][0]}</text><text x="4" y="${t-9}" style="font-size:17px;fill:#FFD84D">${titles[k][1]}</text>`
+         :`<text x="${L+8}" y="${t-10}" style="font-size:17px;font-weight:700;fill:#fff">${titles[k][0]}</text><text x="${W-R}" y="${t-10}" text-anchor="end" style="font-size:16px;fill:#FFD84D">${titles[k][1]}</text>`;
+    if(!s0){ g+=`<text x="${L+12}" y="${t+PH/2}" style="font-size:16px;fill:#DCE6F2">No data yet (fills after the next nightly run).</text>`; return; }
+    const vals=k===1?[s0.lo+(s0.hi-s0.lo)*.1,0,s0.hi-(s0.hi-s0.lo)*.1]:[0.15,0.5,0.85].map(f=>s0.lo+(s0.hi-s0.lo)*f);
+    vals.forEach(v=>{ g+=`<text x="${L-8}" y="${s0.Y(v)+6}" text-anchor="end" style="font-size:${ph?17:15}px;fill:#fff">${k===1&&v===0?"0%":fmts[k](v)}</text>`; }); });
+  // panel 1: ratio line + reset dots
+  if(scales[0]){ let d='',pen=false; ratio.forEach((v,i)=>{ if(v==null){pen=false;return;} d+=(pen?"L":"M")+X(i).toFixed(1)+" "+scales[0].Y(v).toFixed(1); pen=true; });
+    g+=`<path d="${d}" fill="none" stroke="#FFD84D" stroke-width="3"/>`;
+    pb.forEach((p,i)=>{ if(ratio[i]==null) return; if(p.label==="RESET") g+=`<circle cx="${X(i)}" cy="${scales[0].Y(ratio[i])}" r="8" fill="#3FD0B0" stroke="#0A1426" stroke-width="2"/>`;
+      else if(p.label==="reset forming") g+=`<circle cx="${X(i)}" cy="${scales[0].Y(ratio[i])}" r="4.5" fill="#3FD0B0" fill-opacity=".8"/>`; }); }
+  // panel 2: residual bars
+  if(scales[1]){ const s1=scales[1], y0=s1.Y(0), bw=Math.max(2,dx*.75);
+    g+=`<line x1="${L}" x2="${W-R}" y1="${y0}" y2="${y0}" stroke="#9DB0CA" stroke-width="1.5"/>`;
+    res.forEach((v,i)=>{ if(v==null) return; const y=s1.Y(v); g+=`<rect x="${(X(i)-bw/2).toFixed(1)}" y="${Math.min(y,y0).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1,Math.abs(y-y0)).toFixed(1)}" fill="${v>=0?"#3FD0B0":"#FF6B5A"}"/>`; }); }
+  // panel 3: credit line coloured by state + 20-day average
+  if(scales[2]){ const s2=scales[2]; let d='',pen=false;
+    ma.forEach((v,i)=>{ if(v==null){pen=false;return;} d+=(pen?"L":"M")+X(i).toFixed(1)+" "+s2.Y(v).toFixed(1); pen=true; });
+    g+=`<path d="${d}" fill="none" stroke="#9DB0CA" stroke-width="2" stroke-dasharray="7 6"/>`;
+    for(let i=1;i<n;i++){ if(cr[i]==null||cr[i-1]==null) continue;
+      g+=`<line x1="${X(i-1).toFixed(1)}" y1="${s2.Y(cr[i-1]).toFixed(1)}" x2="${X(i).toFixed(1)}" y2="${s2.Y(cr[i]).toFixed(1)}" stroke="${B1CR[pb[i].credit_state]||"#DCE6F2"}" stroke-width="3.5"/>`; } }
+  const xt=ph?[0,Math.round((n-1)/2),n-1]:[0,Math.round((n-1)/4),Math.round((n-1)/2),Math.round(3*(n-1)/4),n-1];
+  xt.forEach((i,k)=>{ g+=`<text x="${X(i)}" y="${H-8}" text-anchor="${k===0?"start":k===xt.length-1?"end":"middle"}" style="font-size:${ph?17:15}px;fill:#fff">${pb[i].date}</text>`; });
+  g+=`<line id="b1x" x1="0" x2="0" y1="${T}" y2="${T+3*PH+2*GAP}" stroke="#fff" stroke-width="1.5" visibility="hidden"/>`;
+  return `<div class="b1wrap" id="b1wrap"><svg class="vesvg" id="b1svg" data-w="${W}" data-l="${L}" data-r="${R}" viewBox="0 0 ${W} ${H}" role="img">${g}</svg><div class="b1tip" id="b1tip"></div></div>`;
+}
+function b1Wire(pb){
+  const svg=document.getElementById("b1svg"), tip=document.getElementById("b1tip"), wrap=document.getElementById("b1wrap");
+  if(!svg||!tip||!pb||pb.length<2) return;
+  const n=pb.length, W=+svg.dataset.w, L=+svg.dataset.l, R=+svg.dataset.r, line=document.getElementById("b1x");
+  const show=ev=>{ const rc=svg.getBoundingClientRect(), cx=(ev.touches?ev.touches[0].clientX:ev.clientX);
+    const x=(cx-rc.left)*W/rc.width, i=Math.max(0,Math.min(n-1,Math.round((x-L)/(W-L-R)*(n-1)))), p=pb[i];
+    const xx=L+(W-L-R)*i/(n-1); line.setAttribute("x1",xx); line.setAttribute("x2",xx); line.setAttribute("visibility","visible");
+    const pct=v=>v==null?"—":(v>0?"+":"")+(v*100).toFixed(1)+"%";
+    const yes=(b,t,f)=>b?`<span style="color:#3FD0B0">${t}</span>`:`<span style="color:#FF6B5A">${f}</span>`;
+    tip.innerHTML=`<b>${veEsc(p.date)}</b><br>${veEsc(p.verdict||p.label||"—")}`+
+      `<br>Safe stocks cracked: ${yes(p.low_beta_state&&p.low_beta_state!=="intact","yes ("+veEsc(p.low_beta_state)+")","no")}`+
+      `<br>Risky stocks: ${yes(p.high_beta_state==="holding","holding","lagging")} ${pct(p.sphb_resid)}`+
+      (p.credit_state?`<br>Bonds: <span style="color:${B1CR[p.credit_state]}">${veEsc(p.credit_state)}</span>${p.credit_turning&&p.credit_state!=="calm"?" · ticking up":""} (${pct(p.credit_vs_ma)} vs 20-day avg)`:"");
+    tip.style.display="block"; const wr=wrap.getBoundingClientRect(); let left=cx-wr.left+14;
+    if(left+tip.offsetWidth>wr.width) left=cx-wr.left-tip.offsetWidth-14; tip.style.left=Math.max(0,left)+"px"; tip.style.top="8px"; };
+  const hide=()=>{ tip.style.display="none"; line.setAttribute("visibility","hidden"); };
+  svg.addEventListener("mousemove",show); svg.addEventListener("mouseleave",hide);
+  svg.addEventListener("touchstart",show,{passive:true}); svg.addEventListener("touchmove",show,{passive:true});
+}
+function b1Section(b1){
+  if(b1.err) return veSec("veB1","B1 · Beta reset","",`<p class="veread">Not built yet — the nightly beta_reset job (17:50 ET) fills it.</p>`);
+  const pb=veTail(b1.points,260), sr=b1.simple||{}, lb=pb[pb.length-1]||{};
+  const hv=(lb.verdict||lb.label||"");
+  const cls=/confirms|turning up/.test(hv)?"go":/wait|falling|stress|forming/.test(hv)?"wait":"no";
+  const tiles=(sr.answers||[]).map(a=>`<div class="b1tile ${a.ok?"ok":"bad"}"><div class="q">${veEsc(a.q)}</div><div class="a"><span class="yn">${a.ok?"✓":"✗"}</span>${veEsc(a.a)}</div></div>`).join("");
+  const more=`<details class="b1more"><summary>What is this? (plain English)</summary><ul>
+<li>When the market falls, money first runs to <b>safe stocks</b> (utilities, staples, low-beta names). The yellow line rises.</li>
+<li>The real low usually comes when <b>even the safe stocks get sold</b> — everyone is out. Those days are shaded red.</li>
+<li>If, right then, the <b>risky stocks hold up</b> better than their normal swing (green bars), sellers are done. That is the <b>reset</b> (big green dot).</li>
+<li>The <b>bond market</b> is the check. Junk bonds vs safe Treasuries: green = calm, orange = nervous, red = panic. If junk bonds are still falling, lenders are still scared — <b>wait</b>.</li>
+<li>10 years of data (2016–2026, next 20 trading days): reset days with calm bonds rose 79% of the time with small dips (about −1%). With bonds still falling: only 58%, dips about −4%, worst −28% (Feb 2020).</li>
+</ul>
+<p class="veread" style="font-size:15px">Details: ${veEsc(b1.read||"")}</p>`+
+veLegend([["#FF6B5A","COR90D (downside wing)"],["#3FD0B0","COR10D (upside wing)"]])+
+veChart(pb.map(p=>p.date),[{v:pb.map(p=>p.cor90d),c:"#FF6B5A"},{v:pb.map(p=>p.cor10d),c:"#3FD0B0"}],{w:1000,h:220})+`</details>`;
+  return veSec("veB1","B1 · Beta reset — is the sell-off washed out?","tap or hover on the chart for any day",
+    `<div class="b1head ${cls}">${veEsc(sr.headline||hv)}${sr.score?` <span style="font-size:17px;font-weight:600">(${veEsc(sr.score)} green)</span>`:""}</div>`+
+    `<div class="b1tiles">${tiles}</div>`+b1Svg(pb)+more);
+}
 function renderVolEod(){
   const head=document.getElementById("veHead"), body=document.getElementById("veBody");
   if(!veData){ loadVolEod(); head.innerHTML='<span class="big">Vol EOD</span><span>loading…</span>'; body.innerHTML=""; return; }
@@ -7743,15 +7847,12 @@ function renderVolEod(){
     `<p class="veread">${veEsc(c5.read||"No EOD chain yet.")}</p>`+
     '<p class="vxnote" style="font-size:14px;color:var(--ink)">Bars below: the total day-over-day change in net GEX as the EOD chain records it — new open interest, the spot move and time all mixed together. The pills above isolate time alone.</p>'+
     veChart(p5.map(p=>p.d),[{v:p5.map(p=>p.chg),bars:1}],{w:620,zero:1,h:240,fmt:veBig}));
-  const b1=D.b1||{}, pb=veTail(b1.points,260), lb=pb[pb.length-1]||{};
-  const s6=b1.err?veSec("veB1","B1 · Beta reset","",`<p class="veread">Not built yet — the nightly beta_reset job (17:50 ET) fills it.</p>`):veSec("veB1","B1 · Beta reset","low beta (SPLV) breaking × high beta (SPHB) holding vs its own frozen beta · correlation skew",
-    `<div class="vepills"><span class="vepill${lb.low_beta_state!=="intact"?" hot":""}">low beta <b>${veEsc(lb.low_beta_state||"—")}</b></span><span class="vepill${lb.high_beta_state==="holding"?" ok":""}">high beta <b>${veEsc(lb.high_beta_state||"—")}</b></span><span class="vepill${lb.label==="RESET"?" ok":""}"><b>${veEsc(lb.label||"—")}</b></span></div>`+
-    `<p class="veread">${veEsc(b1.read||"")}</p>`+veLegend([["#FF6B5A","COR90D (downside wing)"],["#3FD0B0","COR10D (upside wing)"]])+
-    veChart(pb.map(p=>p.date),[{v:pb.map(p=>p.cor90d),c:"#FF6B5A"},{v:pb.map(p=>p.cor10d),c:"#3FD0B0"}],{w:620,h:240}));
-  h+=`<div class="vegrid">${s5}${s6}</div>`;
+  const b1=D.b1||{};
+  h+=s5+b1Section(b1);
   const ev=(D.events||[]).map(e=>`<span class="vepill">${veEsc(e.d)} ${veEsc(e.t||"")} · ${veEsc(e.label)}</span>`).join("");
   if(ev) h+=veSec("veEv","Upcoming events","hand-kept list",`<div class="vepills">${ev}</div>`);
   body.innerHTML=h;
+  b1Wire(veTail((b1||{}).points,260));
 }
 
 /* ============================================================ Straddle tab (S1, 2026-11-04)

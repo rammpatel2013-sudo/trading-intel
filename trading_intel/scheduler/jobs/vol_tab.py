@@ -315,7 +315,8 @@ def beta_panel(session: Session) -> dict:
             session.execute(
                 text(
                     "SELECT date, spx, splv, sphb, cor10d, cor90d, cor3m, low_beta_state, high_beta_state, "
-                    "sphb_resid, label, splv_off_high, abs_break, rel_break, corr_break, beta_frozen, episode_start "
+                    "sphb_resid, label, splv_off_high, abs_break, rel_break, corr_break, beta_frozen, episode_start, "
+                    "hyg_iei, credit_vs_ma, credit_chg20, credit_state, credit_turning, verdict "
                     "FROM beta_reset_daily ORDER BY date DESC LIMIT 260"
                 )
             )
@@ -330,27 +331,20 @@ def beta_panel(session: Session) -> dict:
         pts.append({k: (v.isoformat() if isinstance(v, date) else v) for k, v in dict(r).items()})
     out: dict = {"points": pts}
     if rows:
-        from trading_intel.market.beta_reset import BetaResetRow, plain_read
+        from trading_intel.market.beta_reset import BetaResetRow, plain_read, simple_read
 
         r0 = dict(rows[0])
-        br = BetaResetRow(
-            date=r0["date"],
-            spx=r0["spx"] or 0,
-            splv=r0["splv"] or 0,
-            sphb=r0["sphb"] or 0,
-            cor10d=r0["cor10d"],
-            cor90d=r0["cor90d"],
-            abs_break=bool(r0["abs_break"]),
-            rel_break=bool(r0["rel_break"]),
-            corr_break=bool(r0["corr_break"]),
-            low_beta_state=r0["low_beta_state"] or "intact",
-            episode_start=r0["episode_start"],
-            beta_frozen=r0["beta_frozen"],
-            sphb_resid=r0["sphb_resid"],
-            high_beta_state=r0["high_beta_state"] or "n/a",
-            label=r0["label"] or "no reset",
-        )
+        keep = {k: r0[k] for k in r0 if k in BetaResetRow.__dataclass_fields__}
+        for k in ("spx", "splv", "sphb"):
+            keep[k] = keep.get(k) or 0
+        for k in ("abs_break", "rel_break", "corr_break"):
+            keep[k] = bool(keep.get(k))
+        keep["low_beta_state"] = keep.get("low_beta_state") or "intact"
+        keep["high_beta_state"] = keep.get("high_beta_state") or "n/a"
+        keep["label"] = keep.get("label") or "no reset"
+        br = BetaResetRow(**keep)
         out["read"] = plain_read(br)
+        out["simple"] = simple_read(br)
     return out
 
 

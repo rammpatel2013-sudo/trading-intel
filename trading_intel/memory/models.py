@@ -1931,6 +1931,12 @@ class BetaResetDaily(Base):
     sphb_resid: Mapped[float | None] = mapped_column(Float)
     high_beta_state: Mapped[str | None] = mapped_column(String(12))
     label: Mapped[str | None] = mapped_column(String(48))
+    hyg_iei: Mapped[float | None] = mapped_column(Float)
+    credit_vs_ma: Mapped[float | None] = mapped_column(Float)
+    credit_chg20: Mapped[float | None] = mapped_column(Float)
+    credit_state: Mapped[str | None] = mapped_column(String(12))
+    credit_turning: Mapped[bool | None] = mapped_column(Boolean)
+    verdict: Mapped[str | None] = mapped_column(String(64))
 
 
 class TasCrowdMinute(Base):

@@ -109,7 +109,7 @@ aware UTC instant. `themes.scope` is VARCHAR in the DB, Enum in the ORM.
 | --- | --- | --- | --- | --- | --- | --- |
 | `map_daily` | symbol per session: MAP card + grade (+ card sigma, grade v2 JSON since 0084) | symbol+date | `date` | map_store, map_grade | own | derived |
 | `gex_transition_daily` | symbol per day: gamma transition | symbol+ts | `ts` date | gex_transition | own | derived |
-| `beta_reset_daily` | one day: low-beta break × high-beta hold | date | `date` | beta_reset | FMP bars | derived |
+| `beta_reset_daily` | one day: low-beta break × high-beta hold × credit (HYG/IEI, 2026-12-01) | date | `date` | beta_reset | FMP bars (SPX, SPLV, SPHB, HYG, IEI) + Cboe COR | derived |
 | `signals` | one triggered signal | none (2 per day is legit for some types) | `ts` timestamptz | strategies/* only | own | derived |
 | `signal_outcomes` | signal: target/stop hit, R | signal_id | — | em_break_validation | own | derived |
 | `pipeline_runs` | one scheduled job run: status, rows, error | id | `run_date`, `started_at` naive ET | scheduler/track.py | own | raw (ops) |
