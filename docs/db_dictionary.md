@@ -107,7 +107,7 @@ aware UTC instant. `themes.scope` is VARCHAR in the DB, Enum in the ORM.
 
 | Table | One row = | Key | Time key | Writer | Source | Kind |
 | --- | --- | --- | --- | --- | --- | --- |
-| `map_daily` | symbol per session: MAP card + grade | symbol+date | `date` | map_store, map_grade | own | derived |
+| `map_daily` | symbol per session: MAP card + grade (+ card sigma, grade v2 JSON since 0084) | symbol+date | `date` | map_store, map_grade | own | derived |
 | `gex_transition_daily` | symbol per day: gamma transition | symbol+ts | `ts` date | gex_transition | own | derived |
 | `beta_reset_daily` | one day: low-beta break × high-beta hold | date | `date` | beta_reset | FMP bars | derived |
 | `signals` | one triggered signal | none (2 per day is legit for some types) | `ts` timestamptz | strategies/* only | own | derived |

@@ -3457,7 +3457,7 @@ const TF={norm:null,normAt:0,rp:null,rpAt:0,rpDay:"",mode:load("skTfMode","z"),h
 st.skTf=load("skTf","0")==="1";
 const TF_STEP={SPX:5,SPY:1,QQQ:1}, TF_STRONG=6;   // 11/24 tape: 4x+ fired ~50 times a day, so the setup step needs a 6x+ re-price
 const TF_KIND={calls_rich_high:"Calls rich near the day's high",calls_rich_low:"Calls rich near the day's low",calls_rich_mid:"Calls rich, price mid-range",
-  puts_rich_low:"Puts rich near the day's low",puts_rich_high:"Puts rich near the day's high",puts_rich_mid:"Puts rich, price mid-range",spike:"Dealers re-priced (spike)"};
+  puts_rich_low:"Puts rich near the day's low",puts_rich_high:"Puts rich near the day's high",puts_rich_mid:"Puts rich, price mid-range",quad_calls_cheap_puts_rich:"Calls cheap + puts rich (SkewBot long)",spike:"Dealers re-priced (spike)"};
 function tfFetch(){ const now=Date.now();
   if(now-TF.normAt>30*60e3){ TF.normAt=now; fetch("skew_norm.json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).then(j=>{ if(j){ TF.norm=j; TF.key=""; if(st.tab==="skew") render(); } }).catch(()=>{}); }
   const day=(liveClock().date||"").replace(/-/g,"");
@@ -3505,6 +3505,7 @@ function tfBadge(pts,i,ev){ const p=pts[i]; let zc=-9,pr=-9; for(let j=i;j>=0&&p
   if(p.zc==null) return {b:"Waiting for the normal-for-this-minute file",c:"#C9D5E3",w:"skew_norm.json is written each evening by the skew_tilt job; it needs 5 stored sessions."};
   if(zc>=1.5&&p.pos>=0.6) return {b:"Calls rich near the day's high - leans down",c:"#FF6B6B",w:`Calls ${f(zc)} sigma above normal for this minute with price in the top of today's range: price tends to drift to where calls are not rich. Record: ${tfScoreTxt("calls_rich_high")}.`};
   if(zc>=1.5&&p.pos<=0.4) return {b:"Calls rich near the day's low - no bottom call",c:"#FFB020",w:`Calls ${f(zc)} sigma above normal near today's low. Record: ${tfScoreTxt("calls_rich_low")}.`};
+  if(p.zc<=-1&&p.pr>=1) return {b:"Calls cheap + puts rich - SkewBot's long setup",c:"#7FB0FF",w:`Calls ${f(p.zc)}, puts ${f(p.pr)} sigma vs normal for this minute (quadrant D). SkewBot reads this as leaning up - judge it by our own record: ${tfScoreTxt("quad_calls_cheap_puts_rich")}.`};
   if(pr>=1.5&&p.pos<=0.4) return {b:"Puts rich near the day's low - fear is priced",c:"#3DF07A",w:`Puts ${f(pr)} sigma above normal near today's low: protection is expensive. Record: ${tfScoreTxt("puts_rich_low")}.`};
   if(pr>=1.5) return {b:"Puts rich",c:"#C58CFF",w:`Puts ${f(pr)} sigma above normal for this minute. Record: ${tfScoreTxt(p.pos>=0.6?"puts_rich_high":"puts_rich_mid")}.`};
   if(zc>=1.5) return {b:"Calls rich, price mid-range",c:"#3DF07A",w:`Calls ${f(zc)} sigma above normal for this minute. Record: ${tfScoreTxt("calls_rich_mid")}.`};

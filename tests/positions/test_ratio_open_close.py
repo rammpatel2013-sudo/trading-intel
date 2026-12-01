@@ -80,3 +80,16 @@ def test_single_lines_pair_as_ratio_and_labels():
     lab = E.label_actions([_line(6500, 3000, "unwind", side=1), _line(6400, 3000, "build", side=-1),
                            dict(ev[0])])
     assert [x["action"] for x in lab] == ["BTC", "STO", "open"]
+
+
+def test_size_ratio_symmetric_no_crash_20261130():
+    # 11/30 pos_book --backfill crash: lots 100 vs 180 paired as 2:1 one way, missed 1:2 the other way
+    from trading_intel.positions.book_events import _ratio_name, _size_ratio
+
+    for a, b in [(100, 180), (100, 220), (100, 270), (100, 330), (100, 140), (100, 165)]:
+        r1, r2 = _size_ratio(a, b), _size_ratio(b, a)
+        assert (r1 is None) == (r2 is None), (a, b)
+        if r1 is not None:
+            assert abs(r1 * r2 - 1.0) < 1e-9
+            assert _ratio_name(r1).startswith("ratio")
+    assert _ratio_name(None) == "ratio"

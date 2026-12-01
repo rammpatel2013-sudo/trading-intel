@@ -41,8 +41,25 @@ def data_dir() -> Path:
     return Path(env) if env else Path(__file__).resolve().parents[3] / "scripts" / "cvxmap" / "data"
 
 
+def _session_day(ymd: str) -> bool:
+    try:
+        return is_trading_session(date(int(ymd[:4]), int(ymd[4:6]), int(ymd[6:])))
+    except ValueError:
+        return False
+
+
 def flow_days(dd: Path) -> list[str]:
-    return sorted(p.name[5:13] for p in dd.glob("flow_2*.ndjson") if len(p.name) == len("flow_20261124.ndjson"))
+    """Minute-log days that were trading sessions (2026-12-01: Thanksgiving 11/26 had a frozen collector file that
+    went into the normal)."""
+    return sorted(d for p in dd.glob("flow_2*.ndjson") if len(p.name) == len("flow_20261124.ndjson")
+                  and _session_day(d := p.name[5:13]))
+
+
+def _close_hhmm(ymd: str) -> str:
+    from trading_intel.etf_flows.close_flow import session_close
+
+    c = session_close(date(int(ymd[:4]), int(ymd[4:6]), int(ymd[6:])))
+    return f"{c.hour:02d}:{c.minute:02d}"
 
 
 def read_day(dd: Path, ymd: str) -> dict[str, list[dict]]:
@@ -50,6 +67,7 @@ def read_day(dd: Path, ymd: str) -> dict[str, list[dict]]:
     p = dd / f"flow_{ymd}.ndjson"
     if not p.exists():
         return out
+    close = _close_hhmm(ymd)   # minutes after the close (11/27 13:00 half day) are stale quotes - dropped
     with p.open(encoding="utf-8") as fh:
         for ln in fh:
             try:
@@ -57,7 +75,7 @@ def read_day(dd: Path, ymd: str) -> dict[str, list[dict]]:
             except ValueError:
                 continue
             s = j.get("s")
-            if s in SYMS and not j.get("_bf"):
+            if s in SYMS and not j.get("_bf") and str(j.get("t", ""))[:5] <= close:
                 out.setdefault(s, []).append(j)
     for v in out.values():
         v.sort(key=lambda j: j.get("t", ""))

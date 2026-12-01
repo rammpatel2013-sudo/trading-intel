@@ -262,6 +262,9 @@ def snapshot_record(g: pd.DataFrame, symbol: str, day: date, ts: datetime, stamp
     live = ch[(ch["iv"] > 0) & (ch["iv"] < 5)]
     rec: dict = {"symbol": symbol, "ts": ts, "spot": spot, "source": source, "ingested_at": stamp,
                  "n_contracts": int(len(g))}
+    # same columns for every name, live IV or not (a name with no live IV used to miss these keys)
+    rec.update(dict.fromkeys(("gex_total", "dex_total", "vex_total", "chex_total", "atm_iv", "gex_flip", "dex_flip",
+                              "call_volume", "put_volume", "call_notional", "put_notional")))
     if len(live):
         ex = compute_exposures(live, spot) or {}
         rec.update({k: ex.get(k) for k in ("gex_total", "dex_total", "vex_total", "chex_total", "atm_iv")})

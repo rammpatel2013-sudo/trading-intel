@@ -44,7 +44,11 @@ def path_of(spx_flow):
         if "09:31" <= t <= "16:00" and j.get("x"):
             p.append((mm(t), float(j["x"])))
     p.sort()
-    return p
+    try:   # 2026-12-01 (0u #3): drop stale one-minute ticks - one shared helper with map_grade
+        from trading_intel.market.minute_filter import clean_path
+    except Exception:   # scripts run without the package on the path: score the raw path as before
+        return p
+    return clean_path(p)
 
 
 def _after(path, t):

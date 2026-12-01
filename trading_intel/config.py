@@ -231,9 +231,9 @@ class Settings(BaseSettings):
     # Systematic vol-control flow proxy (index-level tailwind). AUM/target are
     # ESTIMATES (flows/registry.py) — calibrate; consume flow $ as a percentile.
     VOL_CONTROL_INDEX: str = "SPX,QQQ"  # index roots the vol-control bid keys off
-    VOL_CONTROL_AUM: float = 350e9  # overrides flows.registry vol_control default
+    VOL_CONTROL_AUM: float = 200e9  # 2026-11-30 calibrated to Nomura 11/20 (was 350e9); overrides registry default
     VOL_TARGET: float = 0.10  # target annualized vol (decimal)
-    CTA_AUM: float = 300e9
+    CTA_AUM: float = 37e9  # 2026-11-30 calibrated to Nomura 11/20 S&P CTA $ (was 300e9)
     RISK_PARITY_AUM: float = 150e9
     RV_ROLLOFF_HORIZON: int = 10  # sessions to project the RV roll-off forward
 

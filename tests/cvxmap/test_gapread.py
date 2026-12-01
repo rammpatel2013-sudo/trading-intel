@@ -44,3 +44,39 @@ def test_summary_and_bucket():
     assert math.isclose(s["used_pct"], 55.6, abs_tol=0.05)
     assert gapread.gap_bucket(s["gap_pct_on"]).startswith("medium")
     assert gapread.gap_bucket(None) == "no data"
+
+
+def _book(F, T, ks, stale=None):
+    book = {}
+    for k in ks:
+        c = gapread._straddle_px(F, k, T, 0.14) - abs(k - F)
+        cm, pm = max(F - k, 0) + c / 2, max(k - F, 0) + c / 2
+        book[float(k)] = ({"bid_price": cm - 0.1, "ask_price": cm + 0.1}, {"bid_price": pm - 0.1, "ask_price": pm + 0.1})
+    if stale is not None:   # one far strike with stale mids that happen to be equal (looks "closest" by mids)
+        book[float(stale)] = ({"bid_price": 99.0, "ask_price": 101.0}, {"bid_price": 99.0, "ask_price": 101.0})
+    return book
+
+
+def test_am_by_forward_ignores_one_stale_strike_20261201():
+    # 0u #2: the mids-closest rule picked a stale far strike (11/23 200.75 vs ~79); the forward rule does not
+    T = gapread.years_to_settle("2026-11-23T09:31:03", "2026-11-23")
+    book = _book(7602.0, T, range(7550, 7655, 5), stale=7680)
+    old = gapread.atm_straddle(book, "2026-11-23T09:31:03", "2026-11-23", near=7600.0)
+    new = gapread.atm_straddle(book, "2026-11-23T09:31:03", "2026-11-23", near=7600.0, by_forward=True)
+    assert old["k"] == 7680.0 and old["straddle"] == 200.0
+    assert new["k"] == 7600.0 and new["straddle"] < 100
+
+
+def test_am_read_starts_0931():
+    assert gapread.AM_FROM == "09:31"
+    assert gapread.am_read({}, "2026-11-23", "2026-11-23T09:30:40", lambda h: h) is None
+
+
+def test_backfill_patches_only_am_columns(tmp_path):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+    import am_straddle_backfill as bf
+
+    row = {"date": "2026-11-23", "open": "7600", "close": "7620", "high": "7640", "low": "7590", "prev_close": "7580",
+           "on_straddle": "80", "on_iv": "0.15", "am_straddle": "200.75", "am_iv": "0.5", "cone0_med": "7610"}
+    new = bf.patch_row(row, {"straddle": 79.0, "iv": 0.16, "k": 7600.0, "t": "09:31"})
+    assert new["am_straddle"] == 79.0 and new["cone0_med"] == "7610" and new["am_on_ratio"] == round(79 / 80, 3)

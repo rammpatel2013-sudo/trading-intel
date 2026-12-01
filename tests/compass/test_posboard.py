@@ -68,3 +68,24 @@ def test_adv_and_z():
     bars = pd.DataFrame({"date": [DAY - timedelta(days=i) for i in range(30)], "volume": [2e6] * 30})
     assert PB.adv20(bars, DAY) == 2e6 and PB.adv20(None, DAY) is None
     assert PB.zscore([1.0] * 5, 2.0) is None and PB.zscore([0.0, 2.0] * 6, 3.0) == 2.0
+
+
+def test_market_block_carries_exchange_breadth():
+    from trading_intel.scheduler.jobs.compass import _market_block
+
+    rows = [{"symbol": "SPX", "close": 6800.0, "gex": 1.5, "gex_flip": 6700.0, "grp": "index"},
+            {"symbol": "AAA", "grp": "stock", "ret1": 0.01}, {"symbol": "BBB", "grp": "stock", "ret1": -0.02}]
+    m = _market_block(rows, {"date": "2026-11-30", "up": 1800, "down": 1200})
+    assert m["up"] == 1 and m["down"] == 1 and m["exch"]["up"] == 1800
+    assert _market_block(rows)["exch"] is None
+
+
+def test_names_dict_survives_numpy_scalars_20261130():
+    # 11/30 compass failed twice: a numpy float in a row hit `x in (None, [], "")` -> "truth value of an empty array"
+    import numpy as np
+
+    from trading_intel.scheduler.jobs.compass import _blank, _plain
+
+    assert _plain(np.float64(1.5)) == 1.5 and type(_plain(np.float64(1.5))) is float
+    assert type(_plain(np.int64(3))) is int and _plain("x") == "x"
+    assert _blank(None) and _blank([]) and _blank("") and not _blank(0.0) and not _blank(_plain(np.float64(0)))

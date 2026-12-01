@@ -1751,6 +1751,12 @@ class MapDaily(Base):
     wall_broke: Mapped[bool | None] = mapped_column(Boolean)  # closed beyond either wall
     graded_at: Mapped[datetime | None] = mapped_column(DateTime)
 
+    # --- 0084 (2026-12-01, 0u): card sigma + grade v2 (market/grading_v2.py) --------------------
+    sigma_pts: Mapped[float | None] = mapped_column(Float)  # 09:31 0DTE AM straddle / 0.7979
+    sigma_src: Mapped[str | None] = mapped_column(String(24))  # straddle_snapshots source it came from
+    grade_v2: Mapped[dict | None] = mapped_column(JSON)  # 6 levels + range70, band max(8, 0.2 sigma)
+    graded_v2_at: Mapped[datetime | None] = mapped_column(DateTime)
+
 
 # ── Signed-position ledger (0–11 DTE) ────────────────────────────────
 

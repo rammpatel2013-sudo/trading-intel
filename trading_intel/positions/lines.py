@@ -92,6 +92,9 @@ def big_lines(session: Session, day: date | None = None, *, symbol: str = "SPX",
         out.append({
             "root": root, "expiry": str(exp)[:10], "strike": float(k), "cp": cp,
             "share_of_short_gamma_pct": round(g / total_short * 100.0, 1),
+            # VolSignals quotes the share of NET dealer gamma; both bases side by side ([stated] 11/30)
+            "share_of_net_gamma_pct": (round(g / (total_short + total_long) * 100.0, 1)
+                                       if total_short + total_long < 0 else None),
             "dealer_gamma_usd_1pct": g,
             "es_per_1pct": round(g / (spot * ES_MULT)) if spot else None,
             "oi": oi, "oi_change": d_oi, "oi_change_pct": round(chg * 100.0, 1) if chg is not None else None,
@@ -102,8 +105,10 @@ def big_lines(session: Session, day: date | None = None, *, symbol: str = "SPX",
         "found": True, "date": day.isoformat(),
         "dealer_short_gamma_usd_1pct": total_short, "dealer_long_gamma_usd_1pct": total_long,
         "net_usd_1pct": total_short + total_long,
-        "top_share_pct": out[0]["share_of_short_gamma_pct"], "lines": out,
+        "top_share_pct": out[0]["share_of_short_gamma_pct"],
+        "top_share_net_pct": out[0]["share_of_net_gamma_pct"], "lines": out,
         "alerts": [f"{x['expiry']} {x['strike']:.0f}{x['cp']} OI {x['oi_change_pct']:+.0f}%" for x in out if x["alert"]],
-        "note": "dealers = minus customers in the position book; es_per_1pct = futures dealers trade per 1% move "
+        "note": "dealers = minus customers in the position book; share_of_short = of all dealer short gamma, "
+                "share_of_net = of the net book (None when dealers are net long gamma); es_per_1pct = futures dealers trade per 1% move "
                 "(negative = they sell into a fall / buy into a rise is the SHORT-gamma side)",
     }

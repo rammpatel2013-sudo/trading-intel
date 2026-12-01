@@ -442,13 +442,39 @@ def _posboard(session: Session, PB, s: str, r: dict, day: date, now, prev, bars,
     return pb
 
 
-def _market_block(rows: list[dict]) -> dict:
+def _exchange_breadth(session: Session, day: date) -> dict | None:
+    """NYSE + Nasdaq advancers / decliners for ``day`` (breadth_snapshots source nyse_nasdaq, written by
+    exchange_breadth on the 18:xx breadth chain). None until that row exists (the 16:35 run reads the prior day's)."""
+    from trading_intel.memory.models import BreadthSnapshot as B
+
+    try:
+        row = session.execute(select(B.ts, B.advancers, B.decliners).where(
+            B.source == "nyse_nasdaq", B.ts <= day).order_by(B.ts.desc()).limit(1)).first()
+    except Exception:  # noqa: BLE001 - an old schema without the row never stops the build
+        session.rollback()
+        return None
+    if row is None or row[1] is None:
+        return None
+    return {"date": str(row[0]), "up": int(row[1]), "down": int(row[2] or 0)}
+
+
+def _market_block(rows: list[dict], exch: dict | None = None) -> dict:
     """Market line under every board: S&P (SPX, else SPY) gamma + flip and today's up - down count of the stocks."""
     by = {r["symbol"]: r for r in rows}
     ref = by.get("SPX") or by.get("SPY") or {}
     st = [r.get("ret1") for r in rows if r.get("grp") == "stock" and r.get("ret1") is not None]
     return {"ref": ref.get("symbol"), "close": _r(ref.get("close"), 2), "gex": _r(ref.get("gex"), 2),
-            "flip": _r(ref.get("gex_flip"), 2), "up": sum(1 for x in st if x > 0), "down": sum(1 for x in st if x < 0)}
+            "flip": _r(ref.get("gex_flip"), 2), "up": sum(1 for x in st if x > 0), "down": sum(1 for x in st if x < 0),
+            "exch": exch}
+
+
+def _plain(v):  # noqa: ANN001, ANN202
+    """numpy scalar -> Python scalar (anything else unchanged)."""
+    return v.item() if isinstance(v, np.generic) else v
+
+
+def _blank(v) -> bool:  # noqa: ANN001
+    return v is None or (isinstance(v, (str, list, tuple)) and len(v) == 0)
 
 
 # ── build ──────────────────────────────────────────────────────────────
@@ -545,8 +571,11 @@ def build(session: Session, day: date, out_dir: Path | None = None) -> dict:
             "open_vs_value", "close_vs_value", "flags", "vp_poc_3m", "vp_val_3m", "vp_vah_3m", "vp_poc_1y",
             "vp_where", "dv_usd", "dv_rank", "dv_x20", "tas_prem_usd", "tas_buy_pct", "tas_net_delta_usd",
             "tas_net_cp_usd", "stage_code", "wstage", "mrs", "cx_score")
-    names = {r["symbol"]: {k: (_r(r.get(k), 4) if isinstance(r.get(k), float) else r.get(k)) for k in keep
-                           if r.get(k) not in (None, [], "")} for r in rows}
+    # numpy scalars -> plain Python first: `np.float64(x) in (None, [], "")` compares with [] and raises "truth value
+    # of an empty array is ambiguous" (11/30 16:35 + 18:50 failures - the first night with bank IV, so the
+    # convexity score (a numpy float) reached this dict)
+    names = {r["symbol"]: {k: (_r(v, 4) if isinstance(v, float) else v) for k in keep
+                           if not _blank(v := _plain(r.get(k)))} for r in rows}
     cov = {"names": len(rows), "bank_iv": sum(1 for r in rows if r.get("iv_src") == BANK_SOURCE),
            "convex_iv": sum(1 for r in rows if r.get("iv_src") == "convex_eod"),
            "iv_rank": sum(1 for r in rows if r.get("iv_rank") is not None),
@@ -558,7 +587,7 @@ def build(session: Session, day: date, out_dir: Path | None = None) -> dict:
            "bank_days": int(bank["date"].nunique()) if len(bank) else 0}
     out = {"v": 2, "date": day.isoformat(), "generated": stamp.isoformat(), "groups": C.GROUPS,
            "scanners": scanners, "names": names, "coverage": cov, "levels": E.levels_block(rows, full_levels),
-           "market": _market_block(rows),
+           "market": _market_block(rows, _exchange_breadth(session, day)),
            "note": "Descriptive, not signals. sigma-move = today's move / (yesterday's IV30 / sqrt 252); HV20 "
                    "when no IV. IV rank = share of the past year's IV30 at or below today's (needs 20 sessions). "
                    "Dark ratio = FINRA off-exchange short volume / total (mostly market makers filling buys)."}
@@ -588,7 +617,13 @@ def run(session: Session, settings: Settings | None = None, day: date | None = N
             out[step] = fn()
         except Exception as exc:  # noqa: BLE001 - a failed collect never stops the build
             session.rollback()
-            errors.append(f"{step}: {type(exc).__name__}: {str(exc)[:200]}")
+            # where it broke (file:line of the innermost frame) - 11/30 failed with only the message
+            tb = exc.__traceback__
+            while tb is not None and tb.tb_next is not None:
+                tb = tb.tb_next
+            at = f" @ {tb.tb_frame.f_code.co_filename.rsplit('/', 1)[-1]}:{tb.tb_lineno}" if tb is not None else ""
+            log.error("compass.step_failed", step=step, exc_info=True)
+            errors.append(f"{step}: {type(exc).__name__}: {str(exc)[:200]}{at}")
     out["errors"] = errors
     (bound.info if not errors else bound.error)("compass.done", **{k: v for k, v in out.items() if k != "collect"})
     try:

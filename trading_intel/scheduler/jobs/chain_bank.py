@@ -109,6 +109,11 @@ def _copy_insert(session: Session, table: str, rows: list[dict], keys: list[str]
 def _insert(session: Session, model, rows: list[dict], keys: list[str]) -> int:  # noqa: ANN001
     if not rows:
         return 0
+    # rows may carry different keys (11/30 close pass: an extra name with no live IV had no gex_total ->
+    # KeyError in the COPY path) - give every row the same columns, missing = NULL
+    cols = list(dict.fromkeys(k for r in rows for k in r))
+    if any(len(r) != len(cols) for r in rows):
+        rows = [{c: r.get(c) for c in cols} for r in rows]
     dialect = session.get_bind().dialect.name
     if dialect == "postgresql" and len(rows) > 500:
         return _copy_insert(session, model.__tablename__, rows, keys)

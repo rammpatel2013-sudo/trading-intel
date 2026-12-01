@@ -4,7 +4,8 @@ gapread.py - created 2026-11-04 (Phase 1, Mithil's opening-gap question).
 Opening gap vs the 0DTE straddle, SPX only:
   overnight straddle = TODAY's expiry, at-the-money straddle, at YESTERDAY's last pull <= 16:00
                        (today's expiry is the second listed expiry in yesterday's raw file)
-  AM straddle        = the same straddle at the first pull >= 09:30 with two-sided ATM quotes
+  AM straddle        = the same straddle at the first pull >= 09:31 with two-sided ATM quotes, at the strike
+                       nearest that pull's own parity forward (median K + C - P; 2026-11-30, 0u #2)
   prior close        = SPX spot in yesterday's last pull <= 16:00
 At the money = the strike where call mid and put mid are closest (put-call parity), so the
 09:30 pull - whose index spot still carries the prior close - can't pick the wrong strike.
@@ -25,6 +26,7 @@ import re
 
 SYM = "SPX"
 EXP_MIN = 16 * 60 + 15          # SPX 0DTE prices to the 16:15 settlement print
+AM_FROM = "09:31"               # 0u #2 (11/30): the 09:30 pull still carries stale / one-sided opening quotes
 _TS = re.compile(r'"ts"\s*:\s*"([^"]+)"')
 
 
@@ -76,22 +78,43 @@ def years_to_settle(ts_iso, exp_iso):
     return max((e - t).total_seconds() / 60.0, 1.0) / 525600.0
 
 
-def atm_straddle(book, ts_iso, exp_iso, near=None, band=150.0):
-    """book {k: (call, put)} -> {k, c, p, straddle, F, iv} or None."""
+def parity_forward(book, near=None, band=150.0):
+    """Median of K + C_mid - P_mid over two-sided strikes within ``band`` of ``near`` (None if < 3 strikes)."""
+    fs = []
+    for k, (c, p) in book.items():
+        if near and abs(k - near) > band:
+            continue
+        mc, mp = _mid(c), _mid(p)
+        if mc is not None and mp is not None:
+            fs.append(k + mc - mp)
+    if len(fs) < 3:
+        return None
+    fs.sort()
+    n = len(fs)
+    return fs[n // 2] if n % 2 else 0.5 * (fs[n // 2 - 1] + fs[n // 2])
+
+
+def atm_straddle(book, ts_iso, exp_iso, near=None, band=150.0, by_forward=False):
+    """book {k: (call, put)} -> {k, c, p, straddle, F, iv} or None.
+
+    by_forward (2026-11-30, 0u #2, Mithil 11/30): the strike is the one nearest the pull's own parity forward
+    (median K + C - P), not the strike where call and put mids are closest - one stale mid at the open could make
+    a far strike look "closest" (11/23 AM straddle 200.75 vs ~79)."""
     best = None
+    fwd = parity_forward(book, near, band) if by_forward else None
     for k, (c, p) in book.items():
         if near and abs(k - near) > band:
             continue
         mc, mp = _mid(c), _mid(p)
         if mc is None or mp is None:
             continue
-        gap = abs(mc - mp)
+        gap = abs(k - fwd) if fwd is not None else abs(mc - mp)
         if best is None or gap < best[0]:
             best = (gap, k, mc, mp)
     if not best:
         return None
     _, k, mc, mp = best
-    F = k + mc - mp
+    F = fwd if fwd is not None else k + mc - mp
     T = years_to_settle(ts_iso, exp_iso)
     iv = straddle_iv(mc + mp, F, k, T)
     return {"t": str(ts_iso)[11:16], "k": k, "c": round(mc, 2), "p": round(mp, 2),
@@ -110,12 +133,12 @@ def _book_for(dec, exp_iso, exp_date):
 
 def am_read(dec, day_iso, ts_iso, exp_date):
     """AM straddle from one decoded pull (call it on pulls at/after 09:30 until it returns)."""
-    if str(ts_iso)[11:16] < "09:30":
+    if str(ts_iso)[11:16] < AM_FROM:
         return None
     spot, book = _book_for(dec, day_iso, exp_date)
     if not book:
         return None
-    return atm_straddle(book, ts_iso, day_iso, near=spot)
+    return atm_straddle(book, ts_iso, day_iso, near=spot, by_forward=True)
 
 
 def prev_raw(data_dir, day_ymd):

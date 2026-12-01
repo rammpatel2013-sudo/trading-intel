@@ -213,6 +213,7 @@ function posBoard(s,n,P){
   let t=`<tr><th></th><th>RATIO</th><th>NET</th></tr>`+T.map(([a,b,c,k])=>`<tr class="${k||""}"><td>${a}</td><td class="n">${b}</td><td class="n">${c}</td></tr>`).join("");
   const M=J.market||{};
   t+=`<tr class="sep"><td>Breadth</td><td class="n" style="color:#9DB0CA">stocks</td><td class="n"><span class="p">${M.up??"–"} up</span> / <span class="m">${M.down??"–"} down</span></td></tr>`;
+  if(M.exch) t+=`<tr><td>NYSE+Nasdaq</td><td class="n" style="color:#9DB0CA">${esc(String(M.exch.date).slice(5))}</td><td class="n"><span class="p">${M.exch.up} up</span> / <span class="m">${M.exch.down} down</span></td></tr>`;
   if(M.ref) t+=`<tr><td>${esc(M.ref)} gamma</td><td class="n"></td><td class="n"><span class="${cl(M.gex)}">${M.gex!=null?num(M.gex,2):"–"}</span> · ${num(M.close,0)} / flip ${num(M.flip,0)}</td></tr>`;
   let hm=""; if(B.hm){ const H=B.hm, si=H.lv.reduce((a,v,i)=>Math.abs(v-spot)<Math.abs(H.lv[a]-spot)?i:a,0);
     hm=`<div class="pb-hm"><h4>Net gamma by price × day</h4>${pbHeat(H.lv,H.days,H.g,v=>num(v,v>=100?0:1),true,si)}`

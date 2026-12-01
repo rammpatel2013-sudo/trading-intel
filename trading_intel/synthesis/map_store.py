@@ -160,7 +160,11 @@ def ungraded_rows(
 
 
 def _as_dict(row: MapDaily) -> dict[str, Any]:
-    return {c.name: getattr(row, c.name) for c in row.__table__.columns}
+    """Row as a dict; when the v2 grade exists it is read into the old touched / held / range fields (0u #4:
+    the brief's "Yesterday:" line and the Monday scorecard use the v2 grade, the old columns stay stored)."""
+    from trading_intel.market.grading_v2 import overlay
+
+    return overlay({c.name: getattr(row, c.name) for c in row.__table__.columns})
 
 
 def previous_graded(

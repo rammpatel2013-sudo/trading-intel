@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 from datetime import date
 
 LINE_MIN_DOI = 3000  # a single contract whose OI moved this much in one session = a "line" event
@@ -146,17 +148,22 @@ def _size_ratio(dear_lots: float, cheap_lots: float) -> float | None:
         return None
     if abs(dear_lots - cheap_lots) <= PAIR_SIZE_TOL * max(dear_lots, cheap_lots):
         return 1.0
-    x = cheap_lots / dear_lots
+    # symmetric in log space, so the pairing test (a, b) and the naming test (dear, cheap) always agree
+    # (11/30 backfill crash: x = 1.8 matched 2:1 one way, but 0.556 missed 1:2 the other way -> None)
+    x = math.log(cheap_lots / dear_lots)
+    tol = math.log1p(PAIR_SIZE_TOL)
     for r in RATIO_STEPS:
-        if abs(x - r) <= PAIR_SIZE_TOL * r:
+        if abs(x - math.log(r)) <= tol:
             return r
     return None
 
 
-def _ratio_name(r: float) -> str:
+def _ratio_name(r: float | None) -> str:
     from fractions import Fraction
 
-    f = Fraction(r).limit_denominator(3)
+    if r is None:
+        return "ratio"
+    f = Fraction(float(r)).limit_denominator(3)
     return f"ratio{f.denominator}x{f.numerator}"
 
 
