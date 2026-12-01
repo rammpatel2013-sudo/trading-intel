@@ -29,7 +29,7 @@ import sys, hashlib, os
 src, out = sys.argv[1], sys.argv[2]
 P = open(src, encoding="utf-8").read()
 PROD_SHA = hashlib.sha256(P.encode("utf-8")).hexdigest()
-assert PROD_SHA.startswith("128e585dfee6dd8a"), "production page is not the locked version: " + PROD_SHA[:16]
+assert PROD_SHA.startswith("e82d8f4047d6fc2d"), "production page is not the locked version: " + PROD_SHA[:16]
 HERE = os.path.dirname(os.path.abspath(__file__))
 MOD = open(os.path.join(HERE, "tg_module.js"), encoding="utf-8").read()
 UI = open(os.path.join(HERE, "tg_ui.js"), encoding="utf-8").read()
@@ -42,7 +42,8 @@ VS = open(os.path.join(HERE, "tg_vixmap.js"), encoding="utf-8").read()   # 2026-
 FP = open(os.path.join(HERE, "tg_flowpanel.js"), encoding="utf-8").read()   # 2026-11-19 Flow panel F1-F3
 OP = open(os.path.join(HERE, "tg_orbsplus.js"), encoding="utf-8").read()   # 2026-11-21 Orbs+ (replay features live)
 BK = open(os.path.join(HERE, "tg_books.js"), encoding="utf-8").read()   # 2026-11-25 Books 30d (MAP +-300, Week 1-7, All to 31 days)
-MOD = MOD.replace("__TG_PAGE_V__", "test-" + hashlib.sha256((MOD + UI + DL + LN + PF + CO + SM + VS + FP + OP + BK).encode("utf-8")).hexdigest()[:12])
+FS = open(os.path.join(HERE, "tg_spot.js"), encoding="utf-8").read()   # 2026-12-01 Fast spot v2 (display only)
+MOD = MOD.replace("__TG_PAGE_V__", "test-" + hashlib.sha256((MOD + UI + DL + LN + PF + CO + SM + VS + FP + OP + BK + FS).encode("utf-8")).hexdigest()[:12])
 H = P
 def rep(old, new, count=1):
     global H
@@ -89,7 +90,7 @@ rep("let MAP_T1 = 16*60; const MAP_T0 = 8*60, MAP_STEP = 2, MAP_SUB = 2, MAP_OPE
     "let MAP_T1 = 16*60; const MAP_T0 = 8*60, MAP_STEP = 2, MAP_SUB = 2, MAP_OPEN = 9*60+30;   // TEST: MAP_T1 is let (A5)")
 # 3. module after PHI
 anchor = "const PHI = x => Math.exp(-x*x/2)*0.398942280401433;\n"
-rep(anchor, anchor + MOD + "\n" + DL + "\n" + LN + "\n" + PF + "\n" + CO + "\n" + SM + "\n" + VS + "\n" + FP + "\n" + OP + "\n" + BK + "\n")
+rep(anchor, anchor + MOD + "\n" + DL + "\n" + LN + "\n" + PF + "\n" + CO + "\n" + SM + "\n" + VS + "\n" + FP + "\n" + OP + "\n" + BK + "\n" + FS + "\n")
 # 4. E2 inside smileBeta
 rep("function smileBeta(k,S,dte){ if(!SB) return null; ",
     "function smileBeta(k,S,dte){ if(!SB) return null; if(TG.e2){ const bs=tgBetaSmooth(k,S,dte); if(bs!=null) return bs; } ")
@@ -247,6 +248,16 @@ rep('const near=book==="0dte"?null:nearRows(); const use0=book!=="week";',
     'const near=book==="0dte"?null:((TG.b30&&tgB30Rows(book))||nearRows()); /* TEST b30 */ const use0=book!=="week";')
 rep('const S=d.spot, step=d.step||5, ks=d.rows.map(r=>r.k).sort((a,b)=>a-b); if(ks.length<5) return null;',
     'const S=d.spot, step=d.step||5, ks=tgB30Ks(d); if(ks.length<5) return null;   // TEST b30: +-300 axis')
+# 24. (2026-12-01) FAST SPOT v2 (tg_spot.js): fast price line + header chip on the Flow map from data/test/spot.json
+#     (spot_feed.py: SPX CVForge index quote, SPY / QQQ optionsdata.ai). Flow tab button, OFF by default, display only;
+#     the map maths keep the chain spot.
+rep('<button class="btn" id="tgFpBtn" ', '<button class="btn" id="tgFsBtn" aria-pressed="false" title="TEST Fast spot (off by default): the price every 2 s (SPX = CVForge index quote, SPY / QQQ = optionsdata.ai) as a mint line on the Flow map + header chip; amber when the map price is behind. Display only - the map is still calculated at the chain price.">Fast spot</button><button class="btn" id="tgFpBtn" ')
+rep('<div class="body" id="mapBody"><canvas id="mapC"></canvas><canvas id="mapO"></canvas>',
+    '<div class="body" id="mapBody"><canvas id="mapC"></canvas><canvas id="tgFsO" style="pointer-events:none"></canvas><canvas id="mapO"></canvas>')
+rep('<div class="spot"><b id="spot">–</b><span class="chg" id="chg"></span></div>',
+    '<div class="spot"><b id="spot">–</b><span id="tgFsHdr"></span><span class="chg" id="chg"></span></div>')
+rep('tgSmDraw(ctx,{Y:Yk,x0:padL,x1:w-padR,yMin:padT,yMax:h-padB},"labels");   // TEST SM\n',
+    'tgSmDraw(ctx,{Y:Yk,x0:padL,x1:w-padR,yMin:padT,yMax:h-padB},"labels");   // TEST SM\n  try{ tgFsPaint(); }catch(e){ console.error(e); }   // TEST FS\n')
 # 12. UI script before </body>
 rep("\n})();\n</script>\n</body>", "\n" + UI + "\n})();\n</script>\n</body>")
 open(out, "w", encoding="utf-8", newline="\n").write(H)
