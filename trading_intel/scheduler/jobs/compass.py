@@ -185,12 +185,45 @@ def _bank(session: Session, day: date) -> pd.DataFrame:
     if not last:
         return pd.DataFrame()
     cols = ["symbol", "ts", "spot", "iv30", "iv90", "ts_30_90", "skew25_30", "gex_total", "gex_flip",
-            "call_premium_usd", "put_premium_usd"]
+            "call_premium_usd", "put_premium_usd", "iv60", "skew25_60", "call_volume", "put_volume", "call_oi",
+            "put_oi"]
     rows = session.execute(select(*[getattr(GreeksSnapshot, c) for c in cols])
                            .where(GreeksSnapshot.source == BANK_SOURCE, GreeksSnapshot.ts.in_(list(last.values())))).all()
     df = pd.DataFrame(rows, columns=cols)
     df["date"] = pd.to_datetime(df["ts"]).dt.tz_localize(None).dt.date if len(df) else []
     return df
+
+
+def _skew_hist(session: Session, day: date) -> pd.DataFrame:
+    """The one-time history pull's rows (compass_daily skew_src 'hist', jobs/skew_history.py) before ``day``,
+    shaped like ``_bank`` so the ranks / charts read one series (0088, skew board)."""
+    from trading_intel.memory.models_compass import CompassDaily as CD
+
+    try:
+        rows = session.execute(select(CD.symbol, CD.date, CD.iv30, CD.skew25, CD.iv60, CD.skew25_60)
+                               .where(CD.skew_src == "hist", CD.date < day, CD.date >= day - timedelta(days=400))).all()
+    except Exception:  # noqa: BLE001 - schema before 0088
+        session.rollback()
+        return pd.DataFrame()
+    return pd.DataFrame(rows, columns=["symbol", "date", "iv30", "skew25_30", "iv60", "skew25_60"])
+
+
+def merge_hist(bank_by: dict[str, pd.DataFrame], hist: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    """Add the history rows for sessions the bank does not have (the bank wins on a shared date). Pure (tested)."""
+    if hist is None or hist.empty:
+        return bank_by
+    out = dict(bank_by)
+    for s, h in hist.groupby("symbol"):
+        b = out.get(s)
+        if b is not None and len(b):
+            h = h[~h["date"].isin(set(b["date"]))]
+            if h.empty:
+                continue
+            m = pd.concat([b, h], ignore_index=True)
+        else:
+            m = h.copy()
+        out[s] = m.sort_values("date").reset_index(drop=True)
+    return out
 
 
 def _convex_eod(session: Session, day: date) -> pd.DataFrame:
@@ -297,11 +330,13 @@ def name_row(sym: str, day: date, bars: pd.DataFrame | None, bank: pd.DataFrame 
             cp, pp = _f(t["call_premium_usd"]) or 0.0, _f(t["put_premium_usd"]) or 0.0
             r["prem_usd"] = cp + pp
             r["call_share"] = cp / (cp + pp) if cp + pp > 0 else None
-            past = (b["call_premium_usd"].fillna(0) + b["put_premium_usd"].fillna(0)).iloc[:-1].tail(20)
+            bb = b[b["call_premium_usd"].notna() | b["put_premium_usd"].notna()]   # bank rows only (not 'hist')
+            past = (bb["call_premium_usd"].fillna(0) + bb["put_premium_usd"].fillna(0)).iloc[:-1].tail(20)
             r["prem_x20"] = (r["prem_usd"] / past.mean()) if len(past) >= 5 and past.mean() > 0 else None
             sk = b["skew25_30"].dropna()
             r["skew_rank"] = C.rank(sk.iloc[:-1].tail(250).tolist(), r["skew25"]) if len(sk) > 1 else None
             r["skew_chg5"] = (float(sk.iloc[-1] - sk.iloc[-6])) if len(sk) >= 6 else None
+            r.update(skew_read(b, t, r.get("iv30")))
     if not r.get("call_wall") and cvx is not None and len(cvx):
         last = cvx.sort_values("date").iloc[-1]
         if last["date"] >= day - timedelta(days=4):          # never a stale wall
@@ -319,6 +354,24 @@ def name_row(sym: str, day: date, bars: pd.DataFrame | None, bank: pd.DataFrame 
         r["balance3"] = C.balance(auc)
     r["flags"] = C.flags(r)
     return r
+
+
+def skew_read(b: pd.DataFrame, t: pd.Series, iv30: float | None) -> dict:
+    """0088 skew board columns from the bank (+ history) frame ``b`` whose last row ``t`` is today: 60-day skew and
+    its 1-year rank, IV60, 30-day skew as a share of IV30, 20-session average option contracts a day and today's
+    open interest. Pure (tested)."""
+    out: dict = {"skew25_60": _f(t.get("skew25_60")), "iv60": _f(t.get("iv60"))}
+    s60 = b["skew25_60"].dropna() if "skew25_60" in b else pd.Series(dtype=float)
+    out["skew_rank60"] = (C.rank(s60.iloc[:-1].tail(250).tolist(), out["skew25_60"])
+                          if out["skew25_60"] is not None and len(s60) > 1 else None)
+    sk = _f(t.get("skew25_30"))
+    out["skew_pct"] = sk / iv30 if sk is not None and iv30 else None
+    if "call_volume" in b and "put_volume" in b:
+        v = (b["call_volume"].astype(float) + b["put_volume"].astype(float)).dropna().tail(20)
+        out["opt_vol20"] = float(v.mean()) if len(v) else None
+    ci, pi = _f(t.get("call_oi")), _f(t.get("put_oi"))
+    out["opt_oi"] = (ci or 0.0) + (pi or 0.0) if ci is not None or pi is not None else None
+    return out
 
 
 # ── build: panel data (grid names + scanner hits) ──────────────────────
@@ -486,6 +539,7 @@ def build(session: Session, day: date, out_dir: Path | None = None) -> dict:
     bars = _bars(session, syms, day)
     bank = _bank(session, day)
     bank_by = {s: g.sort_values("date").reset_index(drop=True) for s, g in bank.groupby("symbol")} if len(bank) else {}
+    bank_by = merge_hist(bank_by, _skew_hist(session, day))   # 0088: 1-year skew / IV history for the ranks
     cvx = _convex_eod(session, day)
     cvx_by = {s: g.sort_values("date").reset_index(drop=True) for s, g in cvx.groupby("symbol")} if len(cvx) else {}
     fin = _finra(session, syms, day)
@@ -504,8 +558,15 @@ def build(session: Session, day: date, out_dir: Path | None = None) -> dict:
     db_rows = [{"symbol": r["symbol"], "date": day, "grp": r["grp"], "iv_src": r.get("iv_src"),
                 "flags": ",".join(r["flags"])[:400], "computed_at": stamp, "dv_rank": r.get("dv_rank"),
                 "dv_days": r.get("dv_days"), "dv_last_comp": r.get("dv_last_comp"),
+                "skew_src": "bank" if r.get("skew25") is not None else None,
                 **{k: _f(r.get(k)) for k in COMPASS_FLOATS}} for r in rows]
-    upsert(session, CompassDaily, db_rows, ["symbol", "date"])
+    # 0088: a name with no bank skew that day must not blank the one-time history's skew / IV60 on a re-run of a
+    # past day - those rows go in their own batch without the skew columns
+    keep_hist = ("skew25", "skew25_60", "iv60", "skew_src")
+    with_sk = [x for x in db_rows if x.get("skew25") is not None]
+    no_sk = [{k: v for k, v in x.items() if k not in keep_hist} for x in db_rows if x.get("skew25") is None]
+    upsert(session, CompassDaily, with_sk, ["symbol", "date"])
+    upsert(session, CompassDaily, no_sk, ["symbol", "date"])
 
     by = {r["symbol"]: r for r in rows}
     scanners = []

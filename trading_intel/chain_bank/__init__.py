@@ -49,9 +49,12 @@ PAGE = 10_000            # CVForge /query hard cap per call (probed 2026-11-20: 
 GROUP_MAX = 9_500        # contracts per batch of underlyings, a little under the cap
 _TICKER = re.compile(r"^O:([A-Z0-9.]+?)(\d{6})([CP])(\d{8})$")
 
-# extra greeks_snapshots columns this job fills (migration 0066_chain_bank)
+# extra greeks_snapshots columns this job fills (migration 0066_chain_bank; the 60-day four since 0088)
 SNAP_EXTRA = ("iv30", "iv90", "ts_30_90", "skew25_30", "put25_30", "call25_30", "call_oi", "put_oi",
-              "call_premium_usd", "put_premium_usd")
+              "call_premium_usd", "put_premium_usd", "iv60", "skew25_60", "put25_60", "call25_60")
+# 0088 (2026-12-02, skew board): only contracts that are really there feed the IV / skew read - open interest of
+# at least this many contracts, or traded today. One stale print on a thin weekly used to swing the 25-delta read.
+LIVE_MIN_OI = 10
 
 
 def universe(sp1500: Iterable[str], qqq: Iterable[str], etfs: Iterable[str]) -> list[str]:
@@ -216,16 +219,18 @@ def _lin(dtes: Sequence[float], vals: Sequence[float | None], target: float) -> 
 
 
 def vol_summary(g: pd.DataFrame, spot: float, day: date) -> dict:
-    """IV30 / IV90 (ATM, total-variance interpolation), IV30 / IV90 ratio, 30-day 25-delta put / call IV
-    and skew (put minus call, decimals), call / put OI, call / put $ premium (day volume x day VWAP x 100,
-    day close when VWAP is missing)."""
+    """IV30 / IV60 / IV90 (ATM, total-variance interpolation), IV30 / IV90 ratio, 30- and 60-day 25-delta put /
+    call IV and skew (put minus call, decimals), call / put OI, call / put $ premium (day volume x day VWAP x 100,
+    day close when VWAP is missing). IV and skew use only contracts with open interest >= LIVE_MIN_OI or traded
+    today (0088)."""
     call = g["cp"] == "C"
     oi = g["oi"].fillna(0)
     px = g["px_vwap"].fillna(g["px_close"]).fillna(0)
     prem = g["volume"].fillna(0) * px * 100
     r: dict = {"call_oi": float(oi[call].sum()), "put_oi": float(oi[~call].sum()),
                "call_premium_usd": float(prem[call].sum()), "put_premium_usd": float(prem[~call].sum())}
-    v = g[(g["iv"] > 0) & (g["iv"] < 5)]
+    real = (g["oi"].fillna(0) >= LIVE_MIN_OI) | (g["volume"].fillna(0) > 0)
+    v = g[(g["iv"] > 0) & (g["iv"] < 5) & real]
     dtes, atm, p25, c25 = [], [], [], []
     for exp, ge in v.groupby(v["expiry"].dt.date):
         t = (exp - day).days
@@ -242,6 +247,10 @@ def vol_summary(g: pd.DataFrame, spot: float, day: date) -> dict:
     r["put25_30"] = _lin(dtes, p25, 30)
     r["call25_30"] = _lin(dtes, c25, 30)
     r["skew25_30"] = (r["put25_30"] - r["call25_30"]) if r["put25_30"] is not None and r["call25_30"] is not None else None
+    r["iv60"] = const_maturity(dtes, atm, 60)
+    r["put25_60"] = _lin(dtes, p25, 60)
+    r["call25_60"] = _lin(dtes, c25, 60)
+    r["skew25_60"] = (r["put25_60"] - r["call25_60"]) if r["put25_60"] is not None and r["call25_60"] is not None else None
     return r
 
 

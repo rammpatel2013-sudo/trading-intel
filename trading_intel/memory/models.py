@@ -113,6 +113,11 @@ class GreeksSnapshot(Base):
     call_premium_usd: Mapped[float | None] = mapped_column(Float)
     put_premium_usd: Mapped[float | None] = mapped_column(Float)
     n_contracts: Mapped[int | None] = mapped_column(Integer)
+    # 0088 (2026-12-02, skew board): the same reads at a constant 60 days
+    iv60: Mapped[float | None] = mapped_column(Float)
+    skew25_60: Mapped[float | None] = mapped_column(Float)
+    put25_60: Mapped[float | None] = mapped_column(Float)
+    call25_60: Mapped[float | None] = mapped_column(Float)
     ingested_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 

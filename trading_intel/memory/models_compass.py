@@ -30,7 +30,10 @@ COMPASS_FLOATS = (
     "dark_ratio dark_z prem_usd prem_x20 call_share gex gex_flip call_wall put_wall "
     # 2026-11-22 (0075): volume shelves from daily bars, dollar volume, signed option tape (tas_daily_flow)
     "vp_poc_3m vp_val_3m vp_vah_3m vp_poc_1y vp_val_1y vp_vah_1y dv_usd dv_x20 "
-    "tas_prem_usd tas_buy_pct tas_net_delta_usd tas_net_cp_usd"
+    "tas_prem_usd tas_buy_pct tas_net_delta_usd tas_net_cp_usd "
+    # 2026-12-02 (0088, skew board): 60-day skew + its 1-year rank, IV60, 30-day skew as a share of IV30, option
+    # liquidity (20-session average contracts a day, today's open interest)
+    "skew25_60 skew_rank60 iv60 skew_pct opt_vol20 opt_oi"
 ).split()
 
 
@@ -59,6 +62,9 @@ class CompassDaily(Base):
     rot_score: Mapped[int | None] = mapped_column(Integer)           # legs + RS, -5..+5
     impl_corr_30d: Mapped[float | None] = mapped_column(Float)       # sector implied correlation (0083; etf_board)
     impl_corr_cover: Mapped[float | None] = mapped_column(Float)     # fund weight behind it (0..1)
+    # where skew25 / skew25_60 / iv30 / iv60 came from (0088): 'bank' = the nightly chain bank,
+    # 'hist' = the one-time history pull (CVForge daily option closes, jobs/skew_history.py)
+    skew_src: Mapped[str | None] = mapped_column(String(8))
     computed_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 

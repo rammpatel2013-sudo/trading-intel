@@ -113,6 +113,9 @@ def test_job_build(db, tmp_path):
     for m in range(390):
         t = datetime.combine(DAY, time(9, 30)) + timedelta(minutes=m)
         db.add(Bars1m(symbol="SPY", ts=t, source="fmp", open=600, high=600.2, low=599.8, close=600 - m * 0.01, volume=1000))
+    for d in days[-30:-5]:          # 0088: one-time history rows feed the skew rank; TLT's must survive the build
+        db.add(CompassDaily(symbol="SPY", date=d, skew25=0.03, iv30=0.2, skew_src="hist"))
+    db.add(CompassDaily(symbol="TLT", date=DAY, skew25=0.02, skew25_60=0.01, iv60=0.15, skew_src="hist"))
     db.commit()
     out = J.run(db, day=DAY, steps=("auction", "build"), out_dir=tmp_path)
     assert not out["errors"] and out["auction"]["names"] == 1 and out["build"]["rows"] == 3
@@ -121,7 +124,7 @@ def test_job_build(db, tmp_path):
     assert nv["iv_src"] == "convex_eod" and nv["iv_rank"] == 1.0 and "iv_high" in nv["flags"]
     assert nv["sigma_move"] == pytest.approx(nv["ret1"] / (0.518 / math.sqrt(252)), rel=0.01)
     assert nv["dark_ratio"] == pytest.approx(0.71, abs=0.02) and "dark_spike" in nv["flags"]
-    assert spy["iv_src"] == "hv20" and "term_inverted" in spy["flags"] and "neg_gamma_flip" in spy["flags"]
+    assert spy["iv_src"] == BANK_SOURCE and "term_inverted" in spy["flags"] and "neg_gamma_flip" in spy["flags"]
     assert "put_tilt" in spy["flags"] and spy["poc"] is not None and spy["call_wall"] == 600
     p_spy = json.loads((tmp_path / "compass_p" / "SPY.json").read_text())
     assert j["groups"]["Indices"][0] == "SPY" and len(p_spy["d"]) == 120 and p_spy["date"] == "2026-11-19"
@@ -133,16 +136,20 @@ def test_job_build(db, tmp_path):
     assert sorted(f.stem for f in (tmp_path / "compass_p").glob("*.json")) == ["NVDA", "SPY", "TLT"]   # every name
     sc = {s["id"]: s for s in j["scanners"]}
     assert "NVDA" in sc["iv_high"]["hits"] and sc["iv_high"]["meaning"]
-    assert db.scalar(select(func.count()).select_from(CompassDaily)) == 3
+    assert db.scalar(select(func.count()).select_from(CompassDaily).where(CompassDaily.date == DAY)) == 3
     assert db.scalar(select(func.count()).select_from(CompassDaily).where(CompassDaily.poc.is_not(None))) == 1
-    spy_row = db.scalars(select(CompassDaily).where(CompassDaily.symbol == "SPY")).one()   # one row: auction + read
-    assert spy_row.day_type and spy_row.auc_minutes == 390 and spy_row.iv_src == "hv20"
-    row = db.scalars(select(CompassDaily).where(CompassDaily.symbol == "NVDA")).one()     # 0075 columns, one table
+    assert spy["skew_rank"] == 1.0                                  # 25 history days below today's 0.05
+    tlt = db.scalars(select(CompassDaily).where(CompassDaily.symbol == "TLT", CompassDaily.date == DAY)).one()
+    assert tlt.skew25 == 0.02 and tlt.iv60 == 0.15 and tlt.skew_src == "hist"   # no bank skew -> history kept
+    spy_row = db.scalars(select(CompassDaily).where(CompassDaily.symbol == "SPY", CompassDaily.date == DAY)).one()   # one row: auction + read
+    assert spy_row.day_type and spy_row.auc_minutes == 390 and spy_row.iv_src == BANK_SOURCE  # history IV30 (0088)
+    row = db.scalars(select(CompassDaily).where(CompassDaily.symbol == "NVDA", CompassDaily.date == DAY)).one()     # 0075 columns, one table
     assert row.tas_buy_pct == 0.62 and row.tas_net_cp_usd == 2e7 and row.vp_poc_3m is not None
     assert row.dv_rank is not None and row.dv_days >= 100 and nv["wstage"] == 4 and nv["tas_buy_pct"] == 0.62
     assert [x["symbol"] for x in j["levels"]["index"]] == ["SPY"] and "unusual" in j["levels"]
     J.run(db, day=DAY, steps=("build",), out_dir=tmp_path)                         # re-run: upsert, no duplicates
-    assert db.scalar(select(func.count()).select_from(CompassDaily)) == 3
+    assert db.scalar(select(func.count()).select_from(CompassDaily).where(CompassDaily.date == DAY)) == 3
+    assert spy_row.skew_src == "bank"
     assert J.run(db, day=date(2026, 11, 21), out_dir=tmp_path) == {"skipped": "not_a_trading_session"}
 
 

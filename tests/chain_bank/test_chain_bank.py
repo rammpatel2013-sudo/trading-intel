@@ -326,3 +326,18 @@ def test_focus_card_uses_newest_run_with_a_chain_20261201():
         out = C.build(s, "XYZ", datetime(2026, 11, 20, 13, 30))
     assert out["bank_ts"].endswith("13:05") and out["chain_ts"].endswith("10:05")
     assert out.get("walls_45d") is not None
+
+
+def test_vol_summary_60_day_and_dead_contracts_ignored():
+    """0088: 60-day skew next to the 30-day one; a contract with no open interest and no trade today never moves
+    the read (one stale print used to swing a thin weekly's 25-delta IV)."""
+    raw = _raw("XYZ")
+    d = cb.add_greeks(cb.tidy(raw, {"XYZ": "XYZ"}), DAY, DAY)
+    s = cb.vol_summary(d, 100.0, DAY)
+    assert s["iv60"] is not None and s["skew25_60"] is not None and s["skew25_60"] > 0
+    assert s["put25_60"] > s["call25_60"]
+    bad = d.copy()
+    puts = bad["cp"] == "P"
+    bad.loc[puts, "oi"], bad.loc[puts, "volume"], bad.loc[puts, "iv"] = 0, 0, 3.0   # dead puts with junk IV
+    b = cb.vol_summary(pd.concat([d, bad.assign(strike=bad["strike"] + 0.5)], ignore_index=True), 100.0, DAY)
+    assert b["skew25_30"] == pytest.approx(s["skew25_30"], rel=0.05)

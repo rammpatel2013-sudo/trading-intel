@@ -867,6 +867,8 @@ def build_server(
     close_flow_tools.register(mcp, settings, session_factory)
     from trading_intel.mcp import etf_board_tools  # ETF board (2026-11-19)
     etf_board_tools.register(mcp, settings, session_factory)
+    from trading_intel.mcp import skew_board_tools  # skew board (2026-12-02, 0088)
+    skew_board_tools.register(mcp, settings, session_factory)
     from trading_intel.mcp import grader_tools  # trade grader + finder (2026-12-02)
     grader_tools.register(mcp, settings, session_factory)
 
