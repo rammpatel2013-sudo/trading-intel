@@ -623,7 +623,8 @@ select.strike{background:var(--pane);border:1px solid var(--rule);border-radius:
 .tfb{font-size:24px;font-weight:800;line-height:1.2} .tfw{font-size:17px;color:#E6EDF5;margin-top:4px;line-height:1.4}
 .tfchips{display:flex;flex-wrap:wrap;gap:8px;align-content:flex-start} .tfchip{font-size:16px;font-weight:600;padding:7px 11px;border-radius:8px;border:1px solid var(--rule);color:#9fb0c6}
 .tfchip.on{color:#06120a;background:#3DF07A;border-color:#3DF07A}
-.tfgrid h3.tfsub{margin-top:14px} #tfFuel{background:#000;border-radius:6px;padding:10px 12px;color:#fff} #tfFuel .fz{font-size:17px;font-weight:700} #tfFuel .fg{position:relative;display:flex;height:22px;margin:22px 0 6px;border-radius:4px;overflow:visible} #tfFuel .fg span{flex:1} #tfFuel .fg i{position:absolute;top:-12px;width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-top:14px solid #FFE14D;transform:translateX(-9px)} #tfFuel .fl{display:flex;justify-content:space-between;font-size:14px} #tfFuel .fb{font-size:19px;font-weight:700;margin-top:10px} #tfFuel .fn{font-size:15px;color:#C9D5E3} #tfFuel .fx{font-size:13px;color:#8FA3B8;margin-top:6px} #tfLeftC{width:100%;height:150px;display:block} #tfIvC{width:100%;height:200px;display:block} #tfAlerts{background:#000;border-radius:6px;padding:6px 10px;font-size:15px;color:#fff} #tfAlerts div{display:flex;gap:10px;padding:4px 0;border-bottom:1px solid #1b2430} #tfAlerts div:last-child{border:0} #tfAlerts .t{color:#AAAAAA;width:46px} #tfAlerts .n{flex:1} #tfAlerts .v{font-weight:700;font-variant-numeric:tabular-nums}
+.tfgrid h3.tfsub{margin-top:14px} #tfFuel{background:#000;border-radius:6px;padding:10px 12px;color:#fff} #tfFuel .fz{font-size:17px;font-weight:700} #tfFuel .fg{position:relative;display:flex;height:22px;margin:22px 0 6px;border-radius:4px;overflow:visible} #tfFuel .fg span{flex:1} #tfFuel .fg i{position:absolute;top:-12px;width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-top:14px solid #FFE14D;transform:translateX(-9px)} #tfFuel .fl{display:flex;justify-content:space-between;font-size:14px} #tfFuel .fb{font-size:19px;font-weight:700;margin-top:10px} #tfFuel .fn{font-size:15px;color:#C9D5E3} #tfFuel .fx{font-size:13px;color:#8FA3B8;margin-top:6px} #tfLeftC{width:100%;height:150px;display:block} #tfIvC{width:100%;height:200px;display:block} #tfAlerts{background:#000;border-radius:6px;padding:6px 10px;font-size:15px;color:#fff} #tfAlerts div{display:flex;gap:10px;padding:4px 0;border-bottom:1px solid #1b2430} #tfAlerts div:last-child{border:0} #tfAlerts .t{color:#AAAAAA;width:76px;white-space:nowrap} #tfAlerts .n{flex:1} #tfAlerts .v{font-weight:700;font-variant-numeric:tabular-nums}
+#tabStrikes:not(.stkold) .grid4,#tabStrikes:not(.stkold) #gridSide,#tabStrikes:not(.stkold) #gridWin,#tabStrikes:not(.stkold) #gridLive{display:none!important} #tabStrikes.stkold #stkBig{display:none} #tabStrikes:not(.stkold) .tabbar .hint{display:none} #stkBig{padding:8px 10px;overflow:auto} .stkbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px} .stkbar select{font-size:17px;padding:4px 6px;background:#0b1626;color:#fff;border:1px solid #2a3b52;border-radius:6px} .stkbar button{font-size:17px;font-weight:700;padding:6px 14px;border-radius:6px;border:1px solid #2a3b52;background:#1b2a3d;color:#fff;cursor:pointer} .stkbar button[aria-pressed=true]{background:#FFE14D;color:#000} #stkHead{font-size:16px;color:#C9D5E3;margin:4px 2px 8px;line-height:1.5} #stkHead b{color:#fff;font-size:19px} #stkHead .y{color:#FFE14D} #stkC{width:100%;height:820px;display:block;background:#000;border-radius:6px} #stkCard{position:absolute;background:#0b1626;border:1px solid #2a3b52;border-radius:8px;padding:8px 10px;font-size:14px;color:#fff;pointer-events:none;z-index:5}
 .tftiles{display:flex;gap:10px;margin:10px 0 4px} .tftile{flex:1;background:var(--pane);border:1px solid var(--rule);border-radius:10px;padding:8px 12px;font-size:15px;color:#C9D5E3}
 .tftile b{display:block;font-size:28px;color:#fff;font-variant-numeric:tabular-nums} .tfnote{font-size:15px;color:#C9D5E3;margin:4px 2px 8px}
 .tfgrid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1fr);gap:10px} .tfgrid h3{font-size:18px;margin:6px 0 4px;color:#fff}
@@ -1331,7 +1332,14 @@ body.phone #navPhone{display:inline-flex;align-items:center;justify-content:cent
         <span class="lbl">Time</span><button data-v="fit" aria-pressed="true">Fit</button><button data-v="120" aria-pressed="false">2h</button><button data-v="60" aria-pressed="false">1h</button><button data-v="30" aria-pressed="false">30m</button><button data-z="in" class="zb" aria-label="Zoom in on time">＋</button><button data-z="out" class="zb" aria-label="Zoom out on time">−</button>
       </div>
       <button class="btn live" id="gridLive" hidden>Back to live</button>
+      <button class="btn" id="stkOldBtn" aria-pressed="false" title="2026-12-02: the four small price / IV / volume panels (old view), off by default.">Old price panels</button>
       <span class="sp"></span><span class="hint">Pick each strike from its menu · scroll on a chart = zoom time · same time window as the Flow map</span>
+    </div>
+    <div id="stkBig" style="position:relative">
+      <div class="stkbar" id="stkBar"></div>
+      <div id="stkHead"></div>
+      <canvas id="stkC" aria-label="Money, IV and positions at the picked strike through the day"></canvas>
+      <div id="stkCard" hidden></div>
     </div>
     <div class="grid4">
       <section class="pane spane" data-slot="0">
@@ -1368,9 +1376,9 @@ body.phone #navPhone{display:inline-flex;align-items:center;justify-content:cent
     <div id="skTf" hidden>
       <div id="tfRead"></div>
       <div class="tfgrid">
-        <div><h3>SPX price <span class="tfleg"><i style="background:#fff;height:3px"></i>price · <i style="background:#FFE14D"></i>alert</span></h3>
+        <div><h3><span class="tfSym">SPX</span> price <span class="tfleg"><i style="background:#fff;height:3px"></i>price · <i style="background:#FFE14D"></i>alert</span></h3>
           <canvas id="tfPxC"></canvas>
-          <h3>How rich are calls and puts vs normal for this minute <span class="tfleg"><i style="background:#7CFC00"></i>calls<i style="background:#B266FF"></i>puts · dotted = ±2 sigma (unusual) · shaded = above +2</span></h3>
+          <h3>How rich are calls and puts vs normal for this minute <span class="tfleg"><i style="background:#7CFC00"></i>calls<i style="background:#B266FF"></i>puts · dotted = ±2 sigma (unusual) · shaded = above +2 · <b style="color:#FFE14D">①</b> = alert, see Today's alerts</span></h3>
           <div class="seg" role="group" aria-label="Tilt view" id="tfMode"><button data-v="z" aria-pressed="true">vs normal</button><button data-v="raw" aria-pressed="false">raw tilt</button></div>
           <canvas id="tfTiltC"></canvas>
           <h3>Who is buying, and when dealers re-price <span class="tfleg"><i style="background:#7CFC00"></i>calls<i style="background:#B266FF"></i>puts · top: buying vs normal · bottom: re-price spikes (bars), dotted = 6× signal · map levels: <b style="color:#7CFC00">■</b> biggest long gamma <b style="color:#FFD23F">■</b> biggest short gamma <b>■</b> flip</span></h3>
@@ -1378,8 +1386,8 @@ body.phone #navPhone{display:inline-flex;align-items:center;justify-content:cent
         <div><h3>Where we are now</h3><canvas id="tfQuadC"></canvas>
           <h3 class="tfsub">Fuel: how big can moves get?</h3><div id="tfFuel"></div>
           <h3 class="tfsub" id="tfLeftH">Left to the close</h3><canvas id="tfLeftC"></canvas>
-          <h3 class="tfsub">0DTE ATM IV vs normal, through the day</h3><canvas id="tfIvC"></canvas>
-          <h3 class="tfsub">Today's alerts · SPX since</h3><div id="tfAlerts"></div></div>
+          <h3 class="tfsub">0DTE ATM IV vs its normal, through the day</h3><canvas id="tfIvC"></canvas>
+          <h3 class="tfsub">Today's alerts · <span class="tfSym">SPX</span> since</h3><div id="tfAlerts"></div></div>
       </div>
       <div id="tfCard" hidden></div>
     </div>
@@ -1711,39 +1719,53 @@ body.phone #navPhone{display:inline-flex;align-items:center;justify-content:cent
         </dl>
 
         <h3 class="pg" id="h-strikes">Strikes</h3>
-        <p class="what">Four strikes side by side, each with its own price chart.</p>
-        <figure class="hshot"><a href="help/strikes.webp" target="_blank" rel="noopener"><img src="help/strikes.webp" loading="lazy" alt="Strikes page"></a><figcaption>Real screen, Thu Nov 12, 12:06 ET: four strikes near price side by side, each with its own chart and card.</figcaption></figure>
+        <p class="what">One big chart that answers: <b>is money coming into this strike, and which way?</b> Pick one of your four strikes, or <b>All four</b> to compare them. (Rebuilt 2026-12-02.)</p>
         <dl>
-          <dt>Around spot</dt><dd>Fill the four charts with strikes near the current price.</dd>
-          <dt>From watch list</dt><dd>Fill them from your watch list.</dd>
-          <dt>Call + put / Call / Put</dt><dd>Which side to chart.</dd>
-          <dt>Time buttons</dt><dd>Same as the Flow map.</dd>
-          <dt>Strike menu (each chart)</dt><dd>Change that chart&rsquo;s strike. The % = distance from price.</dd>
-          <dt>Open in Flow</dt><dd>Open that strike in the Flow page&rsquo;s strike panel.</dd>
-          <dt>Card under each chart</dt><dd>Option price, delta, contracts traded today, IV, and <b>IV offered/bid vs ATM</b>: negative = that strike&rsquo;s volatility is cheaper than at the money (being sold), positive = richer (being bought).</dd>
+          <dt>Strike buttons / All four</dt><dd>Show one strike in detail, or the four strikes&rsquo; bullish money on one chart. Each strike has its own colour.</dd>
+          <dt>Change a strike (menus, right)</dt><dd>Pick a different strike for that slot. The % = distance from price. <b>Around spot</b> / <b>From watch list</b> refill all four.</dd>
+          <dt>Header</dt><dd>$ of calls and puts <b>bought</b> and <b>sold</b> today at this strike, the net of each, <b>bullish money</b> (call net minus put net), the dealers&rsquo; $ gamma at this strike right now (0DTE book, same as Flow) and the 8:35 open interest.</dd>
+          <dt>Money in this strike today</dt><dd>Running total from 9:30 of $ bought minus $ sold: <b style="color:#7CFC00">calls</b>, <b style="color:#B266FF">puts</b>, and the white dashed <b>bullish money</b> line. $ = contracts &times; mid price &times; 100; bought / sold = the data vendor&rsquo;s tag on each trade. The thin grey line is SPX and the yellow dotted line is the strike, so you can see price walking toward or away from it.</dd>
+          <dt>This strike&rsquo;s IV vs ATM</dt><dd>How much richer (+) or cheaper (&minus;) this strike&rsquo;s volatility is than at the money, in vol points. Rising = buyers are paying up for it; falling = sellers are hitting it. Stops at 3:48 (prices at expiry get messy).</dd>
+          <dt>Position building today</dt><dd>Contracts bought minus sold today, calls and puts, on top of the 8:35 open interest in the header. A wall that is growing shows here first.</dd>
+          <dt>All four</dt><dd>Bullish money for each strike on one chart. The strike whose line climbs is where the money is going; a strike above price whose line keeps falling = calls being sold there (acts like a ceiling).</dd>
+          <dt>Old price panels</dt><dd>The four small price / IV / volume charts from before, off by default.</dd>
         </dl>
 
         <h4>On different days</h4>
         <dl class="hcond">
-          <dt>At a wall</dt><dd>The strike&rsquo;s IV <b>offered</b> (cheaper than ATM, falling) while price stalls there = the wall is more likely to hold; IV <b>bid</b> = it is more likely to break.</dd>
+          <dt>Calls bought, then sold into the close</dt><dd>12/01, 7410: call buyers built about +2,000 contracts by 1:45, then sold out to about &minus;4,800 by 3:55, right before the 3:50 drop. Money leaving a strike near the high is the &ldquo;calls dumped&rdquo; pattern.</dd>
+          <dt>At a wall</dt><dd>Strike IV falling vs ATM while price stalls there = the wall is more likely to hold; IV rising = more likely to break.</dd>
         </dl>
 
         <h3 class="pg" id="h-skew">Skew</h3>
-        <p class="what">How implied volatility is shaped across strikes, and how that shape has changed today. Rising put skew = traders paying up for downside protection.</p>
-        <figure class="hshot"><a href="help/skew.webp" target="_blank" rel="noopener"><img src="help/skew.webp" loading="lazy" alt="Skew page"></a><figcaption>Real screen, Thu Nov 12, 12:06 ET: the smile now vs the first log (left), skew through the day (right), term structure (bottom).</figcaption></figure>
+        <p class="what">Are options priced unusually for this minute of the day, who is buying them, and how big can moves get. Everything runs 9:30&ndash;4:00 on one clock. (Tilt + flex is the whole tab since 2026-12-02; the old smile / skew / term charts are behind <b>Smile, skew, term</b>.)</p>
         <dl>
-          <dt>Compare with</dt><dd>First log / 60m / 30m / 15m ago: what &ldquo;then&rdquo; means in the charts.</dd>
-          <dt>Replay</dt><dd>Button in the header, <b>off</b> by default. <b>&#9654; Play</b> or the slider steps through today&rsquo;s minutes: the smile, the read and the skew chart as they stood then (the same minute as on the Volume tab). <b>Now</b> = back to live. The term structure stays live.</dd>
-          <dt>Smile by: Strike / Moneyness</dt><dd>Plot by strike price, or by distance from price in %.</dd>
-          <dt>Smile now vs then</dt><dd>IV at each strike now (solid) and then (dotted). Puts on the left, calls on the right.</dd>
-          <dt>Skew through the day</dt><dd>A one-line read (for example &ldquo;Fear: put skew bid into the drop&rdquo;), then ATM IV, <b>put skew</b> (25-delta put IV minus ATM), <b>call skew</b> (25-delta call IV minus ATM) and <b>normalized skew</b> (put minus call, divided by ATM). Numbers in brackets = change.</dd>
-          <dt>Term structure now</dt><dd>ATM IV for each expiry. The label = that expiry&rsquo;s straddle as a % of price.</dd>
+          <dt>Badge + 4 steps (top)</dt><dd>A plain read of the setup and its own past record. The four steps light up when: <b>1</b> calls were +1.5 sigma or more in the last 45 min; <b>2</b> a dealer re-price spike of 6&times; or more in the last 30 min (SPX only); <b>3</b> put buying is above call buying and above normal right now; <b>4</b> price is more than 3 pts below where it was ~10 min ago.</dd>
+          <dt>25&Delta; put / at the money / 25&Delta; call</dt><dd>Today&rsquo;s 0DTE implied volatility at those three points.</dd>
+          <dt>Price chart</dt><dd>The symbol&rsquo;s price, the day&rsquo;s high marked, yellow dotted lines at each alert.</dd>
+          <dt>How rich are calls and puts (PRICE)</dt><dd>How expensive calls a bit above price and puts a bit below price are <b>compared with the at-the-money option</b>, measured against the same minute on the last ~25&ndash;30 days. Up = richer for both lines. Dotted lines = &plusmn;2 sigma (unusual); shaded = above +2. Numbered yellow circles = alerts, explained in <b>Today&rsquo;s alerts</b>. It shows the <b>shape</b> of pricing: if every option gets dearer together, both lines stay flat &mdash; the overall level is in the Fuel tile.</dd>
+          <dt>Who is buying (VOLUME)</dt><dd>Top: contracts bought near the money in the last 10 minutes, compared with normal for this minute (1&times; = normal). Bottom bars: dealer <b>re-price spikes</b> &mdash; trades suddenly priced away from where the same option traded 2 minutes earlier (calls green, puts purple; dotted 6&times; = counts as a signal). Spikes say prices were reset, not which way.</dd>
+          <dt>Where we are now</dt><dd>Calls rich/cheap &times; puts rich/cheap, with the last 30 minutes as a trail.</dd>
+          <dt>Fuel</dt><dd>Is 0DTE at-the-money IV cheap, normal or rich for this minute, and how many points options price for the next hour. Rich (+1 sigma) meant a ~53 pt hourly range vs ~29 normal in our test: it tells <b>size, not direction</b>.</dd>
+          <dt>Left to the close</dt><dd>What the 0DTE straddle still prices from now to 4:00 (green band), with the day&rsquo;s high and low. A move past the band is unusual.</dd>
+          <dt>0DTE ATM IV vs its normal</dt><dd>Today&rsquo;s at-the-money IV in % (yellow) against its normal for each minute (grey dashed, band = &plusmn;1 sigma).</dd>
+          <dt>Today&rsquo;s alerts</dt><dd>Each alert (numbered as on the chart) with how far price has moved since.</dd>
         </dl>
 
-        <h4>On different days</h4>
+        <h4>How to read price and volume together</h4>
         <dl class="hcond">
-          <dt>Falling day</dt><dd>Put skew rising with the drop = real demand for protection. Skew turning toward calls while price makes new lows = sellers running out: in our 2019&ndash;2026 test that tell was followed by bounces (ETFs +4.1% over 10 days on average vs +1.3% normally), but it failed in true bear legs such as September 2022.</dd>
-          <dt>Rising day</dt><dd>Call skew rising with price = upside being chased with calls.</dd>
+          <dt>Why they can disagree</dt><dd>Sellers (mostly dealers) set the price; buyers make the volume. Calls richer with no extra buying = dealers marked calls up. Heavy buying with calls not richer = sellers absorbed it.</dd>
+          <dt>Calls rich + call buying</dt><dd><b>Chasing.</b> People are paying up for upside and dealers charge more. Crowded calls: watch for the buying to fade near the high.</dd>
+          <dt>Calls rich + NO call buying</dt><dd><b>Dealers marked calls up</b> on their own (pulled supply). Price, not demand &mdash; weaker than chasing.</dd>
+          <dt>Call buying + calls NOT rich</dt><dd><b>Absorbed.</b> Sellers happily meet the buyers. No upside pressure yet.</dd>
+          <dt>Calls cheap + no call buying</dt><dd><b>Nobody wants upside.</b> Calls being sold / ignored.</dd>
+          <dt>Puts rich + put buying</dt><dd><b>Real fear.</b> Hedging demand is being paid for.</dd>
+          <dt>Puts rich + NO put buying</dt><dd><b>Dealers marked protection up</b> without fresh buyers &mdash; caution, not panic.</dd>
+          <dt>Put buying + puts NOT rich</dt><dd><b>Hedges absorbed.</b> Plenty of sellers; fear is not spreading.</dd>
+          <dt>Puts cheap + no put buying</dt><dd><b>Complacent.</b> Nobody is paying for protection.</dd>
+          <dt>Calls rich AND puts rich</dt><dd>Both wings dearer than at the money = people paying for a <b>big move either way</b>, not a call on direction. Look at Fuel and the 4 steps for which way.</dd>
+          <dt>Calls rich, then put buying &gt; call buying, then price turning down</dt><dd>The full chain (steps 1&ndash;4). Our record: 7 of 8 down, about &minus;10 pts 30 minutes later (only 9 trades).</dd>
+          <dt>Our honest record</dt><dd>Calls rich near the high <b>on its own</b>: 16 of 30 lower 30 min later, average +0.2 pts &mdash; no edge alone. Calls rich late near the high: 4 of 6 lower at the close &mdash; no edge vs the normal 57%. Wait for the chain, not one line.</dd>
         </dl>
 
         <h3 class="pg" id="h-map">Map</h3>
@@ -3388,6 +3410,90 @@ function drawStrike(canvas, head, se, d, k, side, emptyMsg){
   return {X,t0,t1,w,padL,padR,se,i,js,side};
 }
 
+/* ============================================================ Strikes tab: one big tile (2026-12-02, Mithil 14:14)
+   Question it answers: is money coming into this strike, and which way? From the minute log (vendor buy / sell volume
+   per strike, mid prices, IVs). $ = contracts x mid x 100, running total from 9:30. "Bullish money" = call net $ - put
+   net $. Position = contracts bought - sold today on top of the 8:35 open interest. Dealer $ gamma = the 0DTE book's
+   value at the strike now (same book as the Flow tab). Display only. 12/01 check: 7410 calls net bought to ~1:45, then
+   sold (-4,800 contracts by 3:55) into Fredy's 3:50 drop. */
+st.stkView=load("stkView","0"); st.stkOld=load("stkOld","0")==="1"; const STK={key:"",ser:null,geo:null,hov:null};
+const STK_COL=["#9cc3ff","#FFFFFF","#FFE14D","#ff8c69"];
+function stkSeries(sym,ks){ const snaps=(st.flow[sym]||[]), key=sym+"|"+snaps.length+"|"+(snaps.length?snaps[snaps.length-1].t:"")+"|"+ks.join(",");
+  if(STK.key===key&&STK.ser) return STK.ser;
+  const out={S:[],k:{}}; const acc={}; for(const k of ks){ out.k[k]=[]; acc[k]={cb:0,cs:0,pb:0,ps:0,prev:null}; }
+  for(const s of snaps){ const m=tmin(s.t), S=+s.x; if(!(m>=570&&m<=960&&S>0)) continue; out.S.push([m,S]);
+    const kk=(s.k||[]).map(Number), a=tfInterp(kk,s.ci||[],S), b=tfInterp(kk,s.pi||[],S), atm=a!=null&&b!=null?(a+b)/2:null;
+    for(const k of ks){ const i=kk.indexOf(k); if(i<0) continue; const g=f=>+((s[f]||[])[i]||0), A=acc[k];
+      const cur=[g("cvb"),g("cvs"),g("pvb"),g("pvs")];
+      if(A.prev){ const d=cur.map((v,q)=>Math.max(v-A.prev[q],0)); A.cb+=d[0]*g("cm")*100; A.cs+=d[1]*g("cm")*100; A.pb+=d[2]*g("pm")*100; A.ps+=d[3]*g("pm")*100; }
+      A.prev=cur; const iv=k>=S?g("ci"):g("pi");
+      out.k[k].push({m,cn:(A.cb-A.cs)/1e6,pn:(A.pb-A.ps)/1e6,cb:A.cb/1e6,cs:A.cs/1e6,pb:A.pb/1e6,ps:A.ps/1e6,
+        iv:atm!=null&&iv>0.01&&iv<3&&m<=948?(iv-atm)*100:null,nc:cur[0]-cur[1],np:cur[2]-cur[3]}); } }
+  STK.key=key; STK.ser=out; return out; }
+function renderStkBar(sl,d,se){ const bar=document.getElementById("stkBar"); if(!bar) return; const S=d&&d.spot?d.spot:(se?se.spot[se.m-1]:null);
+  const ks=d&&d.rows&&d.rows.length?d.rows.map(r=>r.k):(se?se.ks.slice():[]);
+  const sig=sl.join(",")+"|"+st.stkView+"|"+ks.length+"|"+(S?Math.round(S/5):"");
+  if(bar.dataset.sig===sig) return; bar.dataset.sig=sig;
+  const opts=k=>[...new Set([...ks,k])].sort((a,b)=>b-a).map(x=>`<option value="${x}"${x===k?" selected":""}>${fmtN(x)}${S?"  "+pct((x-S)/S,1):""}</option>`).join("");
+  bar.innerHTML=`<span style="font-size:17px;color:#C9D5E3">Show</span>`+sl.map((k,n)=>`<button data-v="${n}" aria-pressed="${st.stkView===String(n)}" style="border-left:5px solid ${STK_COL[n]}">${fmtN(k)}</button>`).join("")+
+    `<button data-v="all" aria-pressed="${st.stkView==="all"}">All four</button><span style="flex:1"></span><span style="font-size:15px;color:#C9D5E3">Change a strike:</span>`+
+    sl.map((k,n)=>`<select data-slot="${n}" aria-label="Strike ${n+1}" style="border-left:5px solid ${STK_COL[n]}">${opts(k)}</select>`).join("");
+  bar.querySelectorAll("button[data-v]").forEach(b=>b.addEventListener("click",()=>{ st.stkView=b.dataset.v; save("stkView",st.stkView); render(); }));
+  bar.querySelectorAll("select").forEach(s=>s.addEventListener("change",()=>{ const n=+s.dataset.slot; const a=(st.slots[st.sym]||[]).slice(); a[n]=+s.value; st.slots[st.sym]=a; saveSlots(); render(); })); }
+function renderStrikeBig(se,d){ const tab=document.getElementById("tabStrikes"); if(tab) tab.classList.toggle("stkold",!!st.stkOld);
+  const ob=document.getElementById("stkOldBtn"); if(ob) ob.setAttribute("aria-pressed",!!st.stkOld); if(st.stkOld) return;
+  const sl=slotsOf(d,se); renderStkBar(sl,d,se); const hd=document.getElementById("stkHead"), cv=document.getElementById("stkC"); if(!cv) return;
+  const {ctx,w,h}=fitCanvas(cv); ctx.clearRect(0,0,w,h); ctx.fillStyle="#000"; ctx.fillRect(0,0,w,h);
+  if(sl.length!==4){ hd.innerHTML="Waiting for the minute log"; return; }
+  const Z=stkSeries(st.sym,sl), all=st.stkView==="all", n=all?-1:Math.max(0,Math.min(3,+st.stkView||0)), k=all?null:sl[n], R=all?null:Z.k[k];
+  const pl=64,pr=74,X=tfAxisX(w,pl,pr); STK.geo={X,pl,pr,w,all,k};
+  const f2=v=>(v>=0?"+":"−")+"$"+Math.abs(v).toFixed(2)+"m";
+  // ---- header
+  let book=null; try{ book=currentBook(se,st.sym).book; }catch(e){}
+  if(all){ hd.innerHTML=`<b>All four strikes · bullish money</b> (call net $ − put net $, running from 9:30) · `+sl.map((kk,q)=>{ const L=Z.k[kk][Z.k[kk].length-1];
+      return `<span style="color:${STK_COL[q]}">${fmtN(kk)} ${L?f2(L.cn-L.pn):"–"}</span>`; }).join(" · "); }
+  else { const L=R&&R.length?R[R.length-1]:null, row=d&&d.rows?d.rows.find(r=>r.k===k):null, br=book&&book.rows?book.rows.find(r=>r.k===k):null;
+    hd.innerHTML=L?`<b>SPX ${fmtN(k)} · 0DTE</b> &nbsp; Calls: $${L.cb.toFixed(1)}m bought, $${L.cs.toFixed(1)}m sold → <b style="color:#7CFC00">${f2(L.cn)}</b> &nbsp;·&nbsp; Puts: $${L.pb.toFixed(1)}m bought, $${L.ps.toFixed(1)}m sold → <b style="color:#B266FF">${f2(L.pn)}</b><br>`+
+      `<span class="y">Bullish money (call net − put net): ${f2(L.cn-L.pn)}</span> &nbsp;·&nbsp; Dealer $ gamma at this strike now: <b>${br&&br.gex!=null?(br.gex>=0?"+":"−")+money(Math.abs(br.gex)):"–"}</b>`+
+      ` &nbsp;·&nbsp; 8:35 open interest: calls ${row&&row.cOI!=null?fmtN(row.cOI):"–"}, puts ${row&&row.pOI!=null?fmtN(row.pOI):"–"}`:`<b>${fmtN(k)}</b> is not in today's minute log yet`; }
+  if(!Z.S.length) return;
+  // ---- time grid
+  const sec=(top,bot,title)=>{ ctx.strokeStyle="#222"; ctx.lineWidth=1; for(let m=600;m<=960;m+=30){ const x=X(m); ctx.beginPath(); ctx.moveTo(x,top); ctx.lineTo(x,bot); ctx.stroke(); }
+    ctx.font="bold 19px "+C("--font"); ctx.fillStyle="#fff"; ctx.fillText(title,pl,top-8); };
+  const axisT=y=>{ ctx.font="14px "+C("--font"); ctx.fillStyle="#C9D5E3"; for(let m=600;m<=960;m+=30) if(w>700||m%60===0) ctx.fillText(tlabel(m),X(m)-15,y); };
+  const yAx=(top,bot,lo,hi,fmt)=>{ const Y=v=>top+(hi-v)/(hi-lo)*(bot-top); ctx.font="14px "+C("--font"); ctx.fillStyle="#E6EDF5"; ctx.textAlign="right";
+    for(let q=0;q<=4;q++){ const v=lo+(hi-lo)*q/4; ctx.fillText(fmt(v),pl-6,Y(v)+5); } ctx.textAlign="left"; if(lo<0&&hi>0) tfLine(ctx,[[pl,Y(0)],[w-pr,Y(0)]],"#555",1); return Y; };
+  const rng=(vals,pad)=>{ let lo=Math.min(0,...vals), hi=Math.max(0,...vals); if(!(hi>lo)) hi=lo+1; const p=(hi-lo)*(pad||0.08); return [lo-p,hi+p]; };
+  const spx=(top,bot,strike)=>{ let lo=1e18,hi=-1e18; for(const [,S] of Z.S){ lo=Math.min(lo,S); hi=Math.max(hi,S); } if(strike!=null){ lo=Math.min(lo,strike); hi=Math.max(hi,strike); }
+    const p=Math.max((hi-lo)*0.06,2); lo-=p; hi+=p; const Y=v=>top+(hi-v)/(hi-lo)*(bot-top);
+    tfLine(ctx,Z.S.map(([m,S])=>[X(m),Y(S)]),"rgba(170,170,170,.75)",1.3); ctx.font="13px "+C("--font"); ctx.fillStyle="#9aa6b2";
+    for(let q=0;q<=3;q++){ const v=lo+(hi-lo)*q/3; ctx.fillText(fmtN(v,0),w-pr+6,Y(v)+5); } ctx.fillText("SPX",w-pr+6,top+12);
+    if(strike!=null){ tfLine(ctx,[[pl,Y(strike)],[w-pr,Y(strike)]],"#FFE14D",1.5,[2,4]); ctx.fillStyle="#FFE14D"; ctx.fillText("strike "+fmtN(strike),pl+6,Y(strike)-5); } };
+  if(all){ const top=40,bot=h-34; sec(top,bot,"Bullish money at each strike ($m, call net − put net, running)");
+    const vals=[]; sl.forEach(kk=>Z.k[kk].forEach(p=>vals.push(p.cn-p.pn))); const [lo,hi]=rng(vals); const Y=yAx(top,bot,lo,hi,v=>v.toFixed(1)+"m");
+    spx(top,bot,null); sl.forEach((kk,q)=>tfLine(ctx,Z.k[kk].map(p=>[X(p.m),Y(p.cn-p.pn)]),STK_COL[q],3)); axisT(h-10); STK.geo.bands=[[top,bot]]; }
+  else if(R&&R.length){ const H=h-40, t1=36, b1=t1+H*0.42, t2=b1+46, b2=t2+H*0.2, t3=b2+46, b3=h-34;
+    sec(t1,b1,"Money in this strike today ($m, bought − sold, running)"); const v1=[]; R.forEach(p=>v1.push(p.cn,p.pn,p.cn-p.pn)); const [l1,h1]=rng(v1); const Y1=yAx(t1,b1,l1,h1,v=>v.toFixed(1)+"m");
+    spx(t1,b1,k); tfLine(ctx,R.map(p=>[X(p.m),Y1(p.cn)]),"#7CFC00",3); tfLine(ctx,R.map(p=>[X(p.m),Y1(p.pn)]),"#B266FF",3); tfLine(ctx,R.map(p=>[X(p.m),Y1(p.cn-p.pn)]),"#FFFFFF",2,[6,4]);
+    ctx.font="14px "+C("--font"); ctx.fillStyle="#7CFC00"; ctx.fillText("━ calls net $",pl+6,b1-28); ctx.fillStyle="#B266FF"; ctx.fillText("━ puts net $",pl+110,b1-28); ctx.fillStyle="#fff"; ctx.fillText("╍ bullish money (calls − puts)",pl+210,b1-28);
+    sec(t2,b2,"This strike's IV vs ATM (vol pts) — rising = buyers paying up"); const Q=R.filter(p=>p.iv!=null); const [l2,h2]=rng(Q.map(p=>p.iv),0.15); const Y2=yAx(t2,b2,l2,h2,v=>v.toFixed(1));
+    tfLine(ctx,Q.map(p=>[X(p.m),Y2(p.iv)]),"#FFE14D",2.6);
+    sec(t3,b3,"Position building today (contracts bought − sold, on top of the 8:35 open interest)"); const v3=[]; R.forEach(p=>v3.push(p.nc,p.np)); const [l3,h3]=rng(v3); const Y3=yAx(t3,b3,l3,h3,v=>fmtN(Math.round(v)));
+    tfLine(ctx,R.map(p=>[X(p.m),Y3(p.nc)]),"#7CFC00",3); tfLine(ctx,R.map(p=>[X(p.m),Y3(p.np)]),"#B266FF",3);
+    axisT(h-10); STK.geo.bands=[[t1,b1],[t2,b2],[t3,b3]]; }
+  if(STK.hov!=null){ const x=X(STK.hov); tfLine(ctx,[[x,30],[x,h-30]],"rgba(255,255,255,.7)",1); }
+  stkCardDraw(Z,sl,all,k); }
+function stkCardDraw(Z,sl,all,k){ const el=document.getElementById("stkCard"); if(!el) return; if(STK.hov==null||!STK.geo){ el.hidden=true; return; }
+  const at=arr=>{ let p=null; for(const q of arr) if(q.m<=STK.hov) p=q; return p; }; const sp=at(Z.S.map(([m,S])=>({m,S}))); if(!sp){ el.hidden=true; return; }
+  const f2=v=>(v>=0?"+":"−")+"$"+Math.abs(v).toFixed(2)+"m";
+  let html=`<b>${tlabel(sp.m)}</b> · SPX ${fmtN(sp.S,1)}<br>`;
+  if(all) html+=sl.map((kk,q)=>{ const p=at(Z.k[kk]); return `<span style="color:${STK_COL[q]}">${fmtN(kk)}: ${p?f2(p.cn-p.pn):"–"}</span>`; }).join("<br>");
+  else { const p=at(Z.k[k]||[]); if(p) html+=`Calls net ${f2(p.cn)} · puts net ${f2(p.pn)}<br>Bullish money ${f2(p.cn-p.pn)}<br>IV vs ATM ${p.iv!=null?(p.iv>=0?"+":"")+p.iv.toFixed(2)+" pts":"–"}<br>Contracts today: calls ${fmtN(p.nc)}, puts ${fmtN(p.np)}`; }
+  el.innerHTML=html; el.hidden=false; const x=STK.geo.X(STK.hov); el.style.left=(x>STK.geo.w/2?Math.max(8,x-280):x+16)+"px"; el.style.top="140px"; }
+function stkBind(){ const ob=document.getElementById("stkOldBtn"); if(ob) ob.addEventListener("click",()=>{ st.stkOld=!st.stkOld; save("stkOld",st.stkOld?"1":"0"); render(); });
+  const cv=document.getElementById("stkC"); if(!cv) return;
+  const mv=e=>{ const g=STK.geo; if(!g) return; const r=cv.getBoundingClientRect(), x=e.clientX-r.left; if(x<g.pl||x>g.w-g.pr){ STK.hov=null; } else STK.hov=Math.round(TF_X0+(x-g.pl)/(g.w-g.pl-g.pr)*(TF_X1-TF_X0)); render(); };
+  cv.addEventListener("pointermove",mv); cv.addEventListener("pointerdown",mv); cv.addEventListener("pointerleave",()=>{ STK.hov=null; render(); }); }
 /* ============================================================ Strikes tab: four strike panels */
 function defaultSlots(d,se){ const S=d&&d.spot?d.spot:(se?se.spot[se.m-1]:null); if(!S) return [];
   const step=(d&&d.step)||(st.sym==="SPX"?5:1), atm=Math.round(S/step)*step; return [-5,0,2,5].map(q=>atm+q*step); }
@@ -3506,7 +3612,7 @@ function tfSeries(sym,n){ // minute log -> smoothed tilts + 10-minute near-money
   for(const p of pts){ hi=Math.max(hi,p.S); lo=Math.min(lo,p.S); p.pos=hi-lo>3*step/5?(p.S-lo)/(hi-lo):0.5;
     const q=N&&N.m0!=null?p.m-N.m0:-1, at=a=>a&&q>=0&&q<a.length?a[q]:null;
     const mc=at(N&&N.tc_mu), sc=at(N&&N.tc_sd), mp=at(N&&N.tp_mu), sp=at(N&&N.tp_sd), c10=at(N&&N.c10_mu), p10=at(N&&N.p10_mu);
-    p.mc=mc; p.sc=sc; p.mp=mp; p.sp=sp; const ma=at(N&&N.atm_mu), sa=at(N&&N.atm_sd); p.ma=ma; p.za=ma!=null&&sa>0?(p.atm-ma)/sa:null;
+    p.mc=mc; p.sc=sc; p.mp=mp; p.sp=sp; const ma=at(N&&N.atm_mu), sa=at(N&&N.atm_sd); p.ma=ma; p.sa=sa; p.za=ma!=null&&sa>0?(p.atm-ma)/sa:null;
     p.zc=mc!=null&&sc>0?(p.tc-mc)/sc:null; p.zp=mp!=null&&sp>0?(p.tp-mp)/sp:null; p.pr=p.zp!=null?-p.zp:null;
     p.txc=c10>0?p.c10/c10:null; p.txp=p10>0?p.p10/p10:null; }
   TF.key=key; TF.pts=pts; return pts; }
@@ -3564,11 +3670,10 @@ function tfDrawTilt(P,ev){ const cv=document.getElementById("tfTiltC"); if(!cv) 
         tfLine(ctx,Q.map(p=>[X(p.m),Y(p[mu])]),col,1.4,[6,4]); }
       tfLine(ctx,P.map(p=>[X(p.m),Y(p[t])]),col,2.2); }
     tfSpot(ctx,P,X,w,pr,top,bot); }
-  const rowEnd=[-1e9,-1e9,-1e9];   // 2026-12-02 labels stack in up to 3 rows instead of overlapping
-  for(const e of ev){ if(!/_(high|low|mid|late)$/.test(e.kind)) continue; const x=X(e.m);
-    tfLine(ctx,[[x,top],[x,bot]],"rgba(255,225,77,.9)",1.5,[3,3]); const txt=TF_KIND[e.kind]||e.kind; ctx.font="bold 14px "+C("--font"); const tw=ctx.measureText(txt).width+14, bx=Math.min(x+4,w-pr-tw);
-    let r=rowEnd.findIndex(v=>bx>v+4); if(r<0) r=rowEnd.indexOf(Math.min(...rowEnd)); rowEnd[r]=bx+tw; const by=top+2+r*27;
-    ctx.fillStyle="#FFE14D"; ctx.fillRect(bx,by,tw,24); ctx.fillStyle="#120a00"; ctx.fillText(txt,bx+7,by+17); }
+  // 2026-12-02 14:22 (Mithil: labels overcrowded): numbered yellow markers only; the words are in "Today's alerts" (same numbers)
+  let lastX=-1e9, row=0; tfEvList(ev).forEach((e,n)=>{ const x=X(e.m); tfLine(ctx,[[x,top+30],[x,bot]],"rgba(255,225,77,.75)",1.5,[3,3]);
+    row=x-lastX<26?1-row:0; lastX=x; const cy=top+14+row*24; ctx.fillStyle="#FFE14D"; ctx.beginPath(); ctx.arc(x,cy,11,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle="#120a00"; ctx.font="bold 13px "+C("--font"); ctx.textAlign="center"; ctx.fillText(String(n+1),x,cy+5); ctx.textAlign="left"; });
   if(TF.hov!=null){ const x=X(TF.hov); tfLine(ctx,[[x,top],[x,bot]],"rgba(255,255,255,.7)",1); } }
 function tfDrawPx(P,ev){ const cv=document.getElementById("tfPxC"); if(!cv) return; const {ctx,w,h}=fitCanvas(cv); ctx.clearRect(0,0,w,h);   // 2026-12-02 price on the same clock
   ctx.fillStyle="#000"; ctx.fillRect(0,0,w,h); const pl=50,pr=70,top=10,bot=h-24,X=tfAxisX(w,pl,pr); TF.geo.px={X,pl,pr,w}; tfTimeAxis(ctx,X,w,h,top,bot);
@@ -3594,31 +3699,40 @@ function tfDrawFuel(P,i){ const el=document.getElementById("tfFuel"); if(!el) re
   el.innerHTML=`<div class="fz">0DTE ATM IV ${(p.atm*100).toFixed(1)}% · ${z==null?"–":f(z)+"σ"} vs normal for ${tlabel(p.m)} <span style="color:#FFE14D">(${word})</span></div>`+
     `<div class="fg"><span style="background:#1e3a5c"></span><span style="background:#2a2a2a"></span><span style="background:#5c3a1e"></span>${z==null?"":`<i style="left:${pos}%"></i>`}</div>`+
     `<div class="fl"><span style="color:#9cc3ff">cheap = small moves</span><span style="color:#AAAAAA">normal</span><span style="color:#ffb27a">rich = big moves</span></div>`+
-    `<div class="fb">Next hour, options price about ±${hr.toFixed(0)} pts</div>`+
-    `<div class="fn">${nr!=null?`A normal day at this minute: ±${nr.toFixed(0)} pts`:"Normal for this minute: waiting for skew_norm.json"}</div>`+
-    `<div class="fx">Tested 12/01: rich IV (+1σ) → ~53 pt hourly range vs ~29 normal. Size, not direction.</div>`; }
+    `<div class="fb">Next hour, options price about ${st.sym==="SPX"?"±"+hr.toFixed(0)+" pts":"±$"+hr.toFixed(2)}</div>`+
+    `<div class="fn">${nr!=null?`A normal day at this minute: ${st.sym==="SPX"?"±"+nr.toFixed(0)+" pts":"±$"+nr.toFixed(2)}`:"Normal for this minute: waiting for skew_norm.json"}</div>`+
+    `<div class="fx">Tested on SPX 12/01: rich IV (+1σ) → ~53 pt hourly range vs ~29 normal. Size, not direction.</div>`; }
 function tfDrawLeft(P,i){ const cv=document.getElementById("tfLeftC"), hd=document.getElementById("tfLeftH"); if(!cv) return; const {ctx,w,h}=fitCanvas(cv); ctx.clearRect(0,0,w,h);
-  ctx.fillStyle="#000"; ctx.fillRect(0,0,w,h); const p=P[i]; if(!p) return; const left=Math.max(0,960-p.m); if(hd) hd.textContent=`Left to the close (${left} min)`;
-  let hi=-1e18,lo=1e18; for(let q=0;q<=i;q++){ hi=Math.max(hi,P[q].S); lo=Math.min(lo,P[q].S); } const up=hi-p.S, dn=p.S-lo, st=p.str;
-  ctx.font="14px "+C("--font"); if(!(st>0)){ ctx.fillStyle="#C9D5E3"; ctx.fillText("No 0DTE straddle price in the log for this minute",10,h/2); return; }
-  const R=Math.max(st*2.6,10), cx=w/2, X=v=>cx+Math.max(-R,Math.min(R,v))/R*(w/2-14), y0=52, y1=86;
-  ctx.fillStyle="#2a4d2a"; ctx.fillRect(X(-st),y0,X(st)-X(-st),y1-y0); ctx.fillStyle="#7CFC00"; ctx.font="bold 15px "+C("--font"); ctx.textAlign="center";
-  ctx.fillText("−"+st.toFixed(0),X(-st),y1+18); ctx.fillText("+"+st.toFixed(0),X(st),y1+18);
-  tfLine(ctx,[[cx,y0-8],[cx,y1+4]],"#FFFFFF",3); ctx.fillStyle="#fff"; ctx.fillText(`${st.toFixed(1)} pts straddle · SPX ${fmtN(p.S,0)}`,cx,20);
+  ctx.fillStyle="#000"; ctx.fillRect(0,0,w,h); const p=P[i]; if(!p) return; const live=TF.hov==null; const left=Math.max(0,Math.round(live?minsToClose(liveClock()):960-p.m)); if(hd) hd.textContent=`Left to the close (${left} min)`;   // 12/02 14:19 fix: live clock, not the last log minute
+  let hi=-1e18,lo=1e18; for(let q=0;q<=i;q++){ hi=Math.max(hi,P[q].S); lo=Math.min(lo,P[q].S); } const up=hi-p.S, dn=p.S-lo, sv=p.str;
+  ctx.font="14px "+C("--font"); if(!(sv>0)){ ctx.fillStyle="#C9D5E3"; ctx.fillText("No 0DTE straddle price in the log for this minute",10,h/2); return; }
+  const R=Math.max(sv*2.6,st.sym==="SPX"?10:1), cx=w/2, X=v=>cx+Math.max(-R,Math.min(R,v))/R*(w/2-14), y0=52, y1=86;
+  ctx.fillStyle="#2a4d2a"; ctx.fillRect(X(-sv),y0,X(sv)-X(-sv),y1-y0); ctx.fillStyle="#7CFC00"; ctx.font="bold 15px "+C("--font"); ctx.textAlign="center";
+  const sd=st.sym==="SPX"?0:2; ctx.fillText("−"+sv.toFixed(sd),X(-sv),y1+18); ctx.fillText("+"+sv.toFixed(sd),X(sv),y1+18);
+  tfLine(ctx,[[cx,y0-8],[cx,y1+4]],"#FFFFFF",3); ctx.fillStyle="#fff"; ctx.fillText(`${st.sym==="SPX"?sv.toFixed(1)+" pts":"$"+sv.toFixed(2)} straddle · ${st.sym} ${fmtN(p.S,st.sym==="SPX"?0:2)}`,cx,20);   // 12/02 fix: was always "SPX"
   const mark=(v,col,lab)=>{ const x=X(v), out=Math.abs(v)>R; tfLine(ctx,[[x,y0-4],[x,y1]],col,3,[3,3]); ctx.fillStyle=col; ctx.font="13px "+C("--font");
     ctx.textAlign=x>cx?"right":"left"; ctx.fillText(lab+(out?" (off chart)":""),x>cx?Math.min(x+2,w-4):Math.max(x-2,4),y0-12); };
-  mark(up,"#FFE14D",`high +${up.toFixed(0)}`); mark(-dn,"#9cc3ff",`low −${dn.toFixed(0)}`);
+  mark(up,"#FFE14D",`high +${up.toFixed(sd)}`); mark(-dn,"#9cc3ff",`low −${dn.toFixed(sd)}`);
   ctx.textAlign="left"; ctx.fillStyle="#C9D5E3"; ctx.font="13px "+C("--font"); ctx.fillText(`Green = what options price to 4:00. A move past it is unusual.`,8,h-8); }
 function tfDrawIv(P){ const cv=document.getElementById("tfIvC"); if(!cv) return; const {ctx,w,h}=fitCanvas(cv); ctx.clearRect(0,0,w,h); ctx.fillStyle="#000"; ctx.fillRect(0,0,w,h);
-  const pl=34,pr=8,top=8,bot=h-22,X=tfAxisX(w,pl,pr),R=2.5,Y=v=>top+(R-Math.max(-R,Math.min(R,v)))/(2*R)*(bot-top);
-  ctx.font="13px "+C("--font"); ctx.fillStyle="#C9D5E3"; for(let m=600;m<=960;m+=60){ ctx.fillText(tlabel(m).replace(":00",""),X(m)-6,h-6); }
-  tfLine(ctx,[[pl,Y(0)],[w-pr,Y(0)]],"#444",1); for(const v of [1,-1]) tfLine(ctx,[[pl,Y(v)],[w-pr,Y(v)]],"#AAAAAA",2,[2,4]);
-  ctx.fillStyle="#E6EDF5"; for(const v of [-2,-1,0,1,2]) ctx.fillText((v>0?"+":"")+v,4,Y(v)+4); ctx.fillStyle="#ffb27a"; ctx.fillText("rich",pl+4,Y(1.6)); ctx.fillStyle="#9cc3ff"; ctx.fillText("cheap",pl+4,Y(-1.9));
-  const Q=P.filter(p=>p.za!=null); if(!Q.length){ ctx.fillStyle="#C9D5E3"; ctx.fillText("waits for skew_norm.json (atm normal)",pl+40,h/2); return; }
-  tfLine(ctx,Q.map(p=>[X(p.m),Y(p.za)]),"#FFE14D",2.6); if(TF.hov!=null) tfLine(ctx,[[X(TF.hov),top],[X(TF.hov),bot]],"rgba(255,255,255,.7)",1); }
+  // 12/02 14:18 (Mithil: "too flat"): today's 0DTE ATM IV in % against its normal for each minute (grey dashed) and the +-1 sigma band,
+  // auto-scaled, so the intraday shape shows; the sigma read is in the Fuel tile.
+  const pl=40,pr=8,top=10,bot=h-22,X=tfAxisX(w,pl,pr); const Q=P.filter(p=>p.atm>0); if(!Q.length) return;
+  const vals=[]; for(const p of Q){ vals.push(p.atm*100); if(p.ma!=null){ p._sd=p.sa>0?p.sa:null; vals.push(p.ma*100); if(p._sd) vals.push((p.ma+p._sd)*100,(p.ma-p._sd)*100); } }
+  let lo=Math.min(...vals), hi=Math.max(...vals); const pad=Math.max((hi-lo)*0.08,0.5); lo-=pad; hi+=pad; const Y=v=>top+(hi-v)/(hi-lo)*(bot-top);
+  ctx.font="13px "+C("--font"); ctx.fillStyle="#C9D5E3"; for(let m=600;m<=960;m+=60) ctx.fillText(tlabel(m).replace(":00",""),X(m)-6,h-6);
+  ctx.fillStyle="#E6EDF5"; for(let q=0;q<=3;q++){ const v=lo+(hi-lo)*q/3; ctx.fillText(v.toFixed(0)+"%",2,Y(v)+4); }
+  const B=Q.filter(p=>p.ma!=null&&p._sd);
+  if(B.length){ ctx.fillStyle="rgba(170,170,170,.16)"; ctx.beginPath(); B.forEach((p,n)=>n?ctx.lineTo(X(p.m),Y((p.ma+p._sd)*100)):ctx.moveTo(X(p.m),Y((p.ma+p._sd)*100)));
+    for(let n=B.length-1;n>=0;n--) ctx.lineTo(X(B[n].m),Y((B[n].ma-B[n]._sd)*100)); ctx.closePath(); ctx.fill();
+    tfLine(ctx,B.map(p=>[X(p.m),Y(p.ma*100)]),"#AAAAAA",1.6,[5,4]); }
+  tfLine(ctx,Q.map(p=>[X(p.m),Y(p.atm*100)]),"#FFE14D",2.6);
+  ctx.font="13px "+C("--font"); ctx.fillStyle="#FFE14D"; ctx.fillText("━ today",pl+4,top+12); ctx.fillStyle="#AAAAAA"; ctx.fillText("╍ normal · band = ±1σ",pl+70,top+12);
+  if(TF.hov!=null) tfLine(ctx,[[X(TF.hov),top],[X(TF.hov),bot]],"rgba(255,255,255,.7)",1); }
+function tfEvList(ev){ return ev.filter(e=>/_(high|low|mid|late)$/.test(e.kind)); }   // numbered on the How-rich chart + in Today's alerts
 function tfAlerts(P,ev){ const el=document.getElementById("tfAlerts"); if(!el) return; const L=P[P.length-1];
-  const rows=ev.filter(e=>e.kind!=="spike").slice(-8); if(!rows.length){ el.innerHTML=`<div><span class="n" style="color:#C9D5E3">No alerts yet today</span></div>`; return; }
-  el.innerHTML=rows.map(e=>{ const d=L.S-e.S; return `<div><span class="t">${tlabel(e.m)}</span><span class="n">${TF_KIND[e.kind]||e.kind}</span><span class="v" style="color:${d>=0?"#7CFC00":"#FF6B6B"}">${(d>=0?"+":"")+d.toFixed(1)}</span></div>`; }).join(""); }
+  const all=tfEvList(ev), rows=all.map((e,n)=>Object.assign({n:n+1},e)).slice(-10); if(!rows.length){ el.innerHTML=`<div><span class="n" style="color:#C9D5E3">No alerts yet today</span></div>`; return; }
+  el.innerHTML=rows.map(e=>{ const d=L.S-e.S; return `<div><span class="t"><b style="display:inline-block;width:20px;height:20px;border-radius:10px;background:#FFE14D;color:#120a00;text-align:center;font-size:13px;line-height:20px;margin-right:4px">${e.n}</b>${tlabel(e.m)}</span><span class="n">${TF_KIND[e.kind]||e.kind}</span><span class="v" style="color:${d>=0?"#7CFC00":"#FF6B6B"}">${(d>=0?"+":"")+d.toFixed(1)}</span></div>`; }).join(""); }
 function tfMapLevels(se,d){ try{ const m=buildMap("gamma",se,d,"0dte"); if(!m||!m.grid) return null; const out=[];
     m.grid.forEach((col,j)=>{ let iP=-1,iN=-1; col.forEach((v,i)=>{ if(v>0&&(iP<0||v>col[iP])) iP=i; if(v<0&&(iN<0||v<col[iN])) iN=i; });
       const f=m.feats&&m.feats[j]; out.push({t:m.times[j],pk:iP>=0?m.prices[iP]:null,tr:iN>=0?m.prices[iN]:null,z:f&&f.z&&f.z.length?m.prices[0]+f.z[0]*m.dp:null}); });
@@ -3670,7 +3784,7 @@ function tfCard(P,m,which){ const el=document.getElementById("tfCard"); if(!el) 
   el.style.left=(x>(g?g.w/2:0)?Math.max(8,x-260):x+14)+"px"; el.style.top=((cv?cv.offsetTop:0)+12)+"px"; }
 function tfRender(se,d){ const box=document.getElementById("skTf"), btn=document.getElementById("skTfBtn"), tab=document.getElementById("tabSkew");
   if(btn) btn.setAttribute("aria-pressed",!!st.skTf); if(tab){ tab.classList.toggle("tfon",!!st.skTf); tab.classList.toggle("skoldon",!!st.skOld); } { const ob=document.getElementById("skOldBtn"); if(ob) ob.setAttribute("aria-pressed",!!st.skOld); } if(!box) return; box.hidden=!st.skTf; if(!st.skTf) return;
-  tfFetch(); syncSeg("tfMode",TF.mode);
+  tfFetch(); syncSeg("tfMode",TF.mode); document.querySelectorAll(".tfSym").forEach(e=>{ if(e.textContent!==st.sym) e.textContent=st.sym; });   // 12/02: titles follow the picked symbol
   const P=tfSeries(st.sym,se?se.m:0); const rd=document.getElementById("tfRead");
   if(!P.length){ rd.innerHTML=`<div class="tfb">Waiting for the minute log</div>`; return; }
   const sp=tfSpikes(st.sym), ev=tfEvents(P,sp), iz=P.map(p=>p.zc!=null).lastIndexOf(true), i=iz>=0?iz:P.length-1, B=tfBadge(P,i,ev), ch=tfChain(P,i,sp);
@@ -3995,7 +4109,7 @@ function render(){
   renderHeader(d,book,se); renderRead(se,book); try{ rangeRender(); }catch(e){ console.error(e); } try{ whRender(); }catch(e){ console.error(e); }   // 2026-11-13 Range card
   if(st.tab==="flow"){ renderMap(se,book); renderLadder(se,book);
     if(!st.max){ renderFlow2(se,d,book); if(st.focus!=="map"){ renderPicker(se,d); renderWatch(se); renderContract(se,d); } renderReads(se,book); } }
-  else if(st.tab==="strikes") renderStrikes(se,d);
+  else if(st.tab==="strikes"){ renderStrikeBig(se,d); if(st.stkOld) renderStrikes(se,d); }
   else if(st.tab==="plan"){ renderPlan(); renderYday(); drawHump("humpPlanC",se,book,true); }
   else if(st.tab==="map") renderMapTab(se,d);
   else if(st.tab==="focus"){ try{ renderFocusTab(se,d); }catch(e){ console.error(e); } }
@@ -4145,6 +4259,7 @@ document.querySelectorAll("#tabStrikes .spane").forEach((pane,n)=>{
   pane.querySelector("select").addEventListener("change",e=>{ const sl=slotsOf(st.live&&st.live[st.sym],series(st.sym)).slice(); sl[n]=+e.target.value; st.slots[st.sym]=sl; saveSlots(); render(); });
   pane.querySelector(".openbtn").addEventListener("click",()=>{ const sl=st.slots[st.sym]||[]; if(sl[n]!=null){ st.sel=sl[n]; st.conSide=st.gridSide; syncSeg("conSide",st.conSide); st.tab="flow"; save("tab","flow"); render(); } });
   bindStrikeChart(pane.querySelector("canvas"), pane.querySelector(".tip"), pane, ()=>gridGeo[n]); });
+stkBind();
 document.getElementById("slotsAround").addEventListener("click",()=>{ const se=series(st.sym); st.slots[st.sym]=defaultSlots(st.live&&st.live[st.sym],se); saveSlots(); render(); });
 document.getElementById("slotsWatch").addEventListener("click",()=>{ const se=series(st.sym), d=st.live&&st.live[st.sym];
   const ks=[...new Set(watchOf(st.sym).map(x=>x.k))].slice(0,4), def=defaultSlots(d,se); while(ks.length<4&&def.length) { const k=def.shift(); if(!ks.includes(k)) ks.push(k); }

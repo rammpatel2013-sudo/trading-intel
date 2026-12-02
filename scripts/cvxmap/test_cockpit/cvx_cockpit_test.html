@@ -623,7 +623,7 @@ select.strike{background:var(--pane);border:1px solid var(--rule);border-radius:
 .tfb{font-size:24px;font-weight:800;line-height:1.2} .tfw{font-size:17px;color:#E6EDF5;margin-top:4px;line-height:1.4}
 .tfchips{display:flex;flex-wrap:wrap;gap:8px;align-content:flex-start} .tfchip{font-size:16px;font-weight:600;padding:7px 11px;border-radius:8px;border:1px solid var(--rule);color:#9fb0c6}
 .tfchip.on{color:#06120a;background:#3DF07A;border-color:#3DF07A}
-.tfgrid h3.tfsub{margin-top:14px} #tfFuel{background:#000;border-radius:6px;padding:10px 12px;color:#fff} #tfFuel .fz{font-size:17px;font-weight:700} #tfFuel .fg{position:relative;display:flex;height:22px;margin:22px 0 6px;border-radius:4px;overflow:visible} #tfFuel .fg span{flex:1} #tfFuel .fg i{position:absolute;top:-12px;width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-top:14px solid #FFE14D;transform:translateX(-9px)} #tfFuel .fl{display:flex;justify-content:space-between;font-size:14px} #tfFuel .fb{font-size:19px;font-weight:700;margin-top:10px} #tfFuel .fn{font-size:15px;color:#C9D5E3} #tfFuel .fx{font-size:13px;color:#8FA3B8;margin-top:6px} #tfLeftC{width:100%;height:150px;display:block} #tfIvC{width:100%;height:200px;display:block} #tfAlerts{background:#000;border-radius:6px;padding:6px 10px;font-size:15px;color:#fff} #tfAlerts div{display:flex;gap:10px;padding:4px 0;border-bottom:1px solid #1b2430} #tfAlerts div:last-child{border:0} #tfAlerts .t{color:#AAAAAA;width:46px} #tfAlerts .n{flex:1} #tfAlerts .v{font-weight:700;font-variant-numeric:tabular-nums}
+.tfgrid h3.tfsub{margin-top:14px} #tfFuel{background:#000;border-radius:6px;padding:10px 12px;color:#fff} #tfFuel .fz{font-size:17px;font-weight:700} #tfFuel .fg{position:relative;display:flex;height:22px;margin:22px 0 6px;border-radius:4px;overflow:visible} #tfFuel .fg span{flex:1} #tfFuel .fg i{position:absolute;top:-12px;width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-top:14px solid #FFE14D;transform:translateX(-9px)} #tfFuel .fl{display:flex;justify-content:space-between;font-size:14px} #tfFuel .fb{font-size:19px;font-weight:700;margin-top:10px} #tfFuel .fn{font-size:15px;color:#C9D5E3} #tfFuel .fx{font-size:13px;color:#8FA3B8;margin-top:6px} #tfLeftC{width:100%;height:150px;display:block} #tfIvC{width:100%;height:200px;display:block} #tfAlerts{background:#000;border-radius:6px;padding:6px 10px;font-size:15px;color:#fff} #tfAlerts div{display:flex;gap:10px;padding:4px 0;border-bottom:1px solid #1b2430} #tfAlerts div:last-child{border:0} #tfAlerts .t{color:#AAAAAA;width:76px;white-space:nowrap} #tfAlerts .n{flex:1} #tfAlerts .v{font-weight:700;font-variant-numeric:tabular-nums}
 .tftiles{display:flex;gap:10px;margin:10px 0 4px} .tftile{flex:1;background:var(--pane);border:1px solid var(--rule);border-radius:10px;padding:8px 12px;font-size:15px;color:#C9D5E3}
 .tftile b{display:block;font-size:28px;color:#fff;font-variant-numeric:tabular-nums} .tfnote{font-size:15px;color:#C9D5E3;margin:4px 2px 8px}
 .tfgrid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1fr);gap:10px} .tfgrid h3{font-size:18px;margin:6px 0 4px;color:#fff}
@@ -1406,9 +1406,9 @@ body.topmin-on .app{grid-template-rows:auto 1fr}
     <div id="skTf" hidden>
       <div id="tfRead"></div>
       <div class="tfgrid">
-        <div><h3>SPX price <span class="tfleg"><i style="background:#fff;height:3px"></i>price · <i style="background:#FFE14D"></i>alert</span></h3>
+        <div><h3><span class="tfSym">SPX</span> price <span class="tfleg"><i style="background:#fff;height:3px"></i>price · <i style="background:#FFE14D"></i>alert</span></h3>
           <canvas id="tfPxC"></canvas>
-          <h3>How rich are calls and puts vs normal for this minute <span class="tfleg"><i style="background:#7CFC00"></i>calls<i style="background:#B266FF"></i>puts · dotted = ±2 sigma (unusual) · shaded = above +2</span></h3>
+          <h3>How rich are calls and puts vs normal for this minute <span class="tfleg"><i style="background:#7CFC00"></i>calls<i style="background:#B266FF"></i>puts · dotted = ±2 sigma (unusual) · shaded = above +2 · <b style="color:#FFE14D">①</b> = alert, see Today's alerts</span></h3>
           <div class="seg" role="group" aria-label="Tilt view" id="tfMode"><button data-v="z" aria-pressed="true">vs normal</button><button data-v="raw" aria-pressed="false">raw tilt</button></div>
           <canvas id="tfTiltC"></canvas>
           <h3>Who is buying, and when dealers re-price <span class="tfleg"><i style="background:#7CFC00"></i>calls<i style="background:#B266FF"></i>puts · top: buying vs normal · bottom: re-price spikes (bars), dotted = 6× signal · map levels: <b style="color:#7CFC00">■</b> biggest long gamma <b style="color:#FFD23F">■</b> biggest short gamma <b>■</b> flip</span></h3>
@@ -1416,8 +1416,8 @@ body.topmin-on .app{grid-template-rows:auto 1fr}
         <div><h3>Where we are now</h3><canvas id="tfQuadC"></canvas>
           <h3 class="tfsub">Fuel: how big can moves get?</h3><div id="tfFuel"></div>
           <h3 class="tfsub" id="tfLeftH">Left to the close</h3><canvas id="tfLeftC"></canvas>
-          <h3 class="tfsub">0DTE ATM IV vs normal, through the day</h3><canvas id="tfIvC"></canvas>
-          <h3 class="tfsub">Today's alerts · SPX since</h3><div id="tfAlerts"></div></div>
+          <h3 class="tfsub">0DTE ATM IV vs its normal, through the day</h3><canvas id="tfIvC"></canvas>
+          <h3 class="tfsub">Today's alerts · <span class="tfSym">SPX</span> since</h3><div id="tfAlerts"></div></div>
       </div>
       <div id="tfCard" hidden></div>
     </div>
@@ -3550,7 +3550,7 @@ function tfSeries(sym,n){ // minute log -> smoothed tilts + 10-minute near-money
   for(const p of pts){ hi=Math.max(hi,p.S); lo=Math.min(lo,p.S); p.pos=hi-lo>3*step/5?(p.S-lo)/(hi-lo):0.5;
     const q=N&&N.m0!=null?p.m-N.m0:-1, at=a=>a&&q>=0&&q<a.length?a[q]:null;
     const mc=at(N&&N.tc_mu), sc=at(N&&N.tc_sd), mp=at(N&&N.tp_mu), sp=at(N&&N.tp_sd), c10=at(N&&N.c10_mu), p10=at(N&&N.p10_mu);
-    p.mc=mc; p.sc=sc; p.mp=mp; p.sp=sp; const ma=at(N&&N.atm_mu), sa=at(N&&N.atm_sd); p.ma=ma; p.za=ma!=null&&sa>0?(p.atm-ma)/sa:null;
+    p.mc=mc; p.sc=sc; p.mp=mp; p.sp=sp; const ma=at(N&&N.atm_mu), sa=at(N&&N.atm_sd); p.ma=ma; p.sa=sa; p.za=ma!=null&&sa>0?(p.atm-ma)/sa:null;
     p.zc=mc!=null&&sc>0?(p.tc-mc)/sc:null; p.zp=mp!=null&&sp>0?(p.tp-mp)/sp:null; p.pr=p.zp!=null?-p.zp:null;
     p.txc=c10>0?p.c10/c10:null; p.txp=p10>0?p.p10/p10:null; }
   TF.key=key; TF.pts=pts; return pts; }
@@ -3608,11 +3608,10 @@ function tfDrawTilt(P,ev){ const cv=document.getElementById("tfTiltC"); if(!cv) 
         tfLine(ctx,Q.map(p=>[X(p.m),Y(p[mu])]),col,1.4,[6,4]); }
       tfLine(ctx,P.map(p=>[X(p.m),Y(p[t])]),col,2.2); }
     tfSpot(ctx,P,X,w,pr,top,bot); }
-  const rowEnd=[-1e9,-1e9,-1e9];   // 2026-12-02 labels stack in up to 3 rows instead of overlapping
-  for(const e of ev){ if(!/_(high|low|mid|late)$/.test(e.kind)) continue; const x=X(e.m);
-    tfLine(ctx,[[x,top],[x,bot]],"rgba(255,225,77,.9)",1.5,[3,3]); const txt=TF_KIND[e.kind]||e.kind; ctx.font="bold 14px "+C("--font"); const tw=ctx.measureText(txt).width+14, bx=Math.min(x+4,w-pr-tw);
-    let r=rowEnd.findIndex(v=>bx>v+4); if(r<0) r=rowEnd.indexOf(Math.min(...rowEnd)); rowEnd[r]=bx+tw; const by=top+2+r*27;
-    ctx.fillStyle="#FFE14D"; ctx.fillRect(bx,by,tw,24); ctx.fillStyle="#120a00"; ctx.fillText(txt,bx+7,by+17); }
+  // 2026-12-02 14:22 (Mithil: labels overcrowded): numbered yellow markers only; the words are in "Today's alerts" (same numbers)
+  let lastX=-1e9, row=0; tfEvList(ev).forEach((e,n)=>{ const x=X(e.m); tfLine(ctx,[[x,top+30],[x,bot]],"rgba(255,225,77,.75)",1.5,[3,3]);
+    row=x-lastX<26?1-row:0; lastX=x; const cy=top+14+row*24; ctx.fillStyle="#FFE14D"; ctx.beginPath(); ctx.arc(x,cy,11,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle="#120a00"; ctx.font="bold 13px "+C("--font"); ctx.textAlign="center"; ctx.fillText(String(n+1),x,cy+5); ctx.textAlign="left"; });
   if(TF.hov!=null){ const x=X(TF.hov); tfLine(ctx,[[x,top],[x,bot]],"rgba(255,255,255,.7)",1); } }
 function tfDrawPx(P,ev){ const cv=document.getElementById("tfPxC"); if(!cv) return; const {ctx,w,h}=fitCanvas(cv); ctx.clearRect(0,0,w,h);   // 2026-12-02 price on the same clock
   ctx.fillStyle="#000"; ctx.fillRect(0,0,w,h); const pl=50,pr=70,top=10,bot=h-24,X=tfAxisX(w,pl,pr); TF.geo.px={X,pl,pr,w}; tfTimeAxis(ctx,X,w,h,top,bot);
@@ -3638,31 +3637,40 @@ function tfDrawFuel(P,i){ const el=document.getElementById("tfFuel"); if(!el) re
   el.innerHTML=`<div class="fz">0DTE ATM IV ${(p.atm*100).toFixed(1)}% · ${z==null?"–":f(z)+"σ"} vs normal for ${tlabel(p.m)} <span style="color:#FFE14D">(${word})</span></div>`+
     `<div class="fg"><span style="background:#1e3a5c"></span><span style="background:#2a2a2a"></span><span style="background:#5c3a1e"></span>${z==null?"":`<i style="left:${pos}%"></i>`}</div>`+
     `<div class="fl"><span style="color:#9cc3ff">cheap = small moves</span><span style="color:#AAAAAA">normal</span><span style="color:#ffb27a">rich = big moves</span></div>`+
-    `<div class="fb">Next hour, options price about ±${hr.toFixed(0)} pts</div>`+
-    `<div class="fn">${nr!=null?`A normal day at this minute: ±${nr.toFixed(0)} pts`:"Normal for this minute: waiting for skew_norm.json"}</div>`+
-    `<div class="fx">Tested 12/01: rich IV (+1σ) → ~53 pt hourly range vs ~29 normal. Size, not direction.</div>`; }
+    `<div class="fb">Next hour, options price about ${st.sym==="SPX"?"±"+hr.toFixed(0)+" pts":"±$"+hr.toFixed(2)}</div>`+
+    `<div class="fn">${nr!=null?`A normal day at this minute: ${st.sym==="SPX"?"±"+nr.toFixed(0)+" pts":"±$"+nr.toFixed(2)}`:"Normal for this minute: waiting for skew_norm.json"}</div>`+
+    `<div class="fx">Tested on SPX 12/01: rich IV (+1σ) → ~53 pt hourly range vs ~29 normal. Size, not direction.</div>`; }
 function tfDrawLeft(P,i){ const cv=document.getElementById("tfLeftC"), hd=document.getElementById("tfLeftH"); if(!cv) return; const {ctx,w,h}=fitCanvas(cv); ctx.clearRect(0,0,w,h);
-  ctx.fillStyle="#000"; ctx.fillRect(0,0,w,h); const p=P[i]; if(!p) return; const left=Math.max(0,960-p.m); if(hd) hd.textContent=`Left to the close (${left} min)`;
-  let hi=-1e18,lo=1e18; for(let q=0;q<=i;q++){ hi=Math.max(hi,P[q].S); lo=Math.min(lo,P[q].S); } const up=hi-p.S, dn=p.S-lo, st=p.str;
-  ctx.font="14px "+C("--font"); if(!(st>0)){ ctx.fillStyle="#C9D5E3"; ctx.fillText("No 0DTE straddle price in the log for this minute",10,h/2); return; }
-  const R=Math.max(st*2.6,10), cx=w/2, X=v=>cx+Math.max(-R,Math.min(R,v))/R*(w/2-14), y0=52, y1=86;
-  ctx.fillStyle="#2a4d2a"; ctx.fillRect(X(-st),y0,X(st)-X(-st),y1-y0); ctx.fillStyle="#7CFC00"; ctx.font="bold 15px "+C("--font"); ctx.textAlign="center";
-  ctx.fillText("−"+st.toFixed(0),X(-st),y1+18); ctx.fillText("+"+st.toFixed(0),X(st),y1+18);
-  tfLine(ctx,[[cx,y0-8],[cx,y1+4]],"#FFFFFF",3); ctx.fillStyle="#fff"; ctx.fillText(`${st.toFixed(1)} pts straddle · SPX ${fmtN(p.S,0)}`,cx,20);
+  ctx.fillStyle="#000"; ctx.fillRect(0,0,w,h); const p=P[i]; if(!p) return; const live=TF.hov==null; const left=Math.max(0,Math.round(live?minsToClose(liveClock()):960-p.m)); if(hd) hd.textContent=`Left to the close (${left} min)`;   // 12/02 14:19 fix: live clock, not the last log minute
+  let hi=-1e18,lo=1e18; for(let q=0;q<=i;q++){ hi=Math.max(hi,P[q].S); lo=Math.min(lo,P[q].S); } const up=hi-p.S, dn=p.S-lo, sv=p.str;
+  ctx.font="14px "+C("--font"); if(!(sv>0)){ ctx.fillStyle="#C9D5E3"; ctx.fillText("No 0DTE straddle price in the log for this minute",10,h/2); return; }
+  const R=Math.max(sv*2.6,st.sym==="SPX"?10:1), cx=w/2, X=v=>cx+Math.max(-R,Math.min(R,v))/R*(w/2-14), y0=52, y1=86;
+  ctx.fillStyle="#2a4d2a"; ctx.fillRect(X(-sv),y0,X(sv)-X(-sv),y1-y0); ctx.fillStyle="#7CFC00"; ctx.font="bold 15px "+C("--font"); ctx.textAlign="center";
+  const sd=st.sym==="SPX"?0:2; ctx.fillText("−"+sv.toFixed(sd),X(-sv),y1+18); ctx.fillText("+"+sv.toFixed(sd),X(sv),y1+18);
+  tfLine(ctx,[[cx,y0-8],[cx,y1+4]],"#FFFFFF",3); ctx.fillStyle="#fff"; ctx.fillText(`${st.sym==="SPX"?sv.toFixed(1)+" pts":"$"+sv.toFixed(2)} straddle · ${st.sym} ${fmtN(p.S,st.sym==="SPX"?0:2)}`,cx,20);   // 12/02 fix: was always "SPX"
   const mark=(v,col,lab)=>{ const x=X(v), out=Math.abs(v)>R; tfLine(ctx,[[x,y0-4],[x,y1]],col,3,[3,3]); ctx.fillStyle=col; ctx.font="13px "+C("--font");
     ctx.textAlign=x>cx?"right":"left"; ctx.fillText(lab+(out?" (off chart)":""),x>cx?Math.min(x+2,w-4):Math.max(x-2,4),y0-12); };
-  mark(up,"#FFE14D",`high +${up.toFixed(0)}`); mark(-dn,"#9cc3ff",`low −${dn.toFixed(0)}`);
+  mark(up,"#FFE14D",`high +${up.toFixed(sd)}`); mark(-dn,"#9cc3ff",`low −${dn.toFixed(sd)}`);
   ctx.textAlign="left"; ctx.fillStyle="#C9D5E3"; ctx.font="13px "+C("--font"); ctx.fillText(`Green = what options price to 4:00. A move past it is unusual.`,8,h-8); }
 function tfDrawIv(P){ const cv=document.getElementById("tfIvC"); if(!cv) return; const {ctx,w,h}=fitCanvas(cv); ctx.clearRect(0,0,w,h); ctx.fillStyle="#000"; ctx.fillRect(0,0,w,h);
-  const pl=34,pr=8,top=8,bot=h-22,X=tfAxisX(w,pl,pr),R=2.5,Y=v=>top+(R-Math.max(-R,Math.min(R,v)))/(2*R)*(bot-top);
-  ctx.font="13px "+C("--font"); ctx.fillStyle="#C9D5E3"; for(let m=600;m<=960;m+=60){ ctx.fillText(tlabel(m).replace(":00",""),X(m)-6,h-6); }
-  tfLine(ctx,[[pl,Y(0)],[w-pr,Y(0)]],"#444",1); for(const v of [1,-1]) tfLine(ctx,[[pl,Y(v)],[w-pr,Y(v)]],"#AAAAAA",2,[2,4]);
-  ctx.fillStyle="#E6EDF5"; for(const v of [-2,-1,0,1,2]) ctx.fillText((v>0?"+":"")+v,4,Y(v)+4); ctx.fillStyle="#ffb27a"; ctx.fillText("rich",pl+4,Y(1.6)); ctx.fillStyle="#9cc3ff"; ctx.fillText("cheap",pl+4,Y(-1.9));
-  const Q=P.filter(p=>p.za!=null); if(!Q.length){ ctx.fillStyle="#C9D5E3"; ctx.fillText("waits for skew_norm.json (atm normal)",pl+40,h/2); return; }
-  tfLine(ctx,Q.map(p=>[X(p.m),Y(p.za)]),"#FFE14D",2.6); if(TF.hov!=null) tfLine(ctx,[[X(TF.hov),top],[X(TF.hov),bot]],"rgba(255,255,255,.7)",1); }
+  // 12/02 14:18 (Mithil: "too flat"): today's 0DTE ATM IV in % against its normal for each minute (grey dashed) and the +-1 sigma band,
+  // auto-scaled, so the intraday shape shows; the sigma read is in the Fuel tile.
+  const pl=40,pr=8,top=10,bot=h-22,X=tfAxisX(w,pl,pr); const Q=P.filter(p=>p.atm>0); if(!Q.length) return;
+  const vals=[]; for(const p of Q){ vals.push(p.atm*100); if(p.ma!=null){ p._sd=p.sa>0?p.sa:null; vals.push(p.ma*100); if(p._sd) vals.push((p.ma+p._sd)*100,(p.ma-p._sd)*100); } }
+  let lo=Math.min(...vals), hi=Math.max(...vals); const pad=Math.max((hi-lo)*0.08,0.5); lo-=pad; hi+=pad; const Y=v=>top+(hi-v)/(hi-lo)*(bot-top);
+  ctx.font="13px "+C("--font"); ctx.fillStyle="#C9D5E3"; for(let m=600;m<=960;m+=60) ctx.fillText(tlabel(m).replace(":00",""),X(m)-6,h-6);
+  ctx.fillStyle="#E6EDF5"; for(let q=0;q<=3;q++){ const v=lo+(hi-lo)*q/3; ctx.fillText(v.toFixed(0)+"%",2,Y(v)+4); }
+  const B=Q.filter(p=>p.ma!=null&&p._sd);
+  if(B.length){ ctx.fillStyle="rgba(170,170,170,.16)"; ctx.beginPath(); B.forEach((p,n)=>n?ctx.lineTo(X(p.m),Y((p.ma+p._sd)*100)):ctx.moveTo(X(p.m),Y((p.ma+p._sd)*100)));
+    for(let n=B.length-1;n>=0;n--) ctx.lineTo(X(B[n].m),Y((B[n].ma-B[n]._sd)*100)); ctx.closePath(); ctx.fill();
+    tfLine(ctx,B.map(p=>[X(p.m),Y(p.ma*100)]),"#AAAAAA",1.6,[5,4]); }
+  tfLine(ctx,Q.map(p=>[X(p.m),Y(p.atm*100)]),"#FFE14D",2.6);
+  ctx.font="13px "+C("--font"); ctx.fillStyle="#FFE14D"; ctx.fillText("━ today",pl+4,top+12); ctx.fillStyle="#AAAAAA"; ctx.fillText("╍ normal · band = ±1σ",pl+70,top+12);
+  if(TF.hov!=null) tfLine(ctx,[[X(TF.hov),top],[X(TF.hov),bot]],"rgba(255,255,255,.7)",1); }
+function tfEvList(ev){ return ev.filter(e=>/_(high|low|mid|late)$/.test(e.kind)); }   // numbered on the How-rich chart + in Today's alerts
 function tfAlerts(P,ev){ const el=document.getElementById("tfAlerts"); if(!el) return; const L=P[P.length-1];
-  const rows=ev.filter(e=>e.kind!=="spike").slice(-8); if(!rows.length){ el.innerHTML=`<div><span class="n" style="color:#C9D5E3">No alerts yet today</span></div>`; return; }
-  el.innerHTML=rows.map(e=>{ const d=L.S-e.S; return `<div><span class="t">${tlabel(e.m)}</span><span class="n">${TF_KIND[e.kind]||e.kind}</span><span class="v" style="color:${d>=0?"#7CFC00":"#FF6B6B"}">${(d>=0?"+":"")+d.toFixed(1)}</span></div>`; }).join(""); }
+  const all=tfEvList(ev), rows=all.map((e,n)=>Object.assign({n:n+1},e)).slice(-10); if(!rows.length){ el.innerHTML=`<div><span class="n" style="color:#C9D5E3">No alerts yet today</span></div>`; return; }
+  el.innerHTML=rows.map(e=>{ const d=L.S-e.S; return `<div><span class="t"><b style="display:inline-block;width:20px;height:20px;border-radius:10px;background:#FFE14D;color:#120a00;text-align:center;font-size:13px;line-height:20px;margin-right:4px">${e.n}</b>${tlabel(e.m)}</span><span class="n">${TF_KIND[e.kind]||e.kind}</span><span class="v" style="color:${d>=0?"#7CFC00":"#FF6B6B"}">${(d>=0?"+":"")+d.toFixed(1)}</span></div>`; }).join(""); }
 function tfMapLevels(se,d){ try{ const m=buildMap("gamma",se,d,"0dte"); if(!m||!m.grid) return null; const out=[];
     m.grid.forEach((col,j)=>{ let iP=-1,iN=-1; col.forEach((v,i)=>{ if(v>0&&(iP<0||v>col[iP])) iP=i; if(v<0&&(iN<0||v<col[iN])) iN=i; });
       const f=m.feats&&m.feats[j]; out.push({t:m.times[j],pk:iP>=0?m.prices[iP]:null,tr:iN>=0?m.prices[iN]:null,z:f&&f.z&&f.z.length?m.prices[0]+f.z[0]*m.dp:null}); });
@@ -3714,7 +3722,7 @@ function tfCard(P,m,which){ const el=document.getElementById("tfCard"); if(!el) 
   el.style.left=(x>(g?g.w/2:0)?Math.max(8,x-260):x+14)+"px"; el.style.top=((cv?cv.offsetTop:0)+12)+"px"; }
 function tfRender(se,d){ const box=document.getElementById("skTf"), btn=document.getElementById("skTfBtn"), tab=document.getElementById("tabSkew");
   if(btn) btn.setAttribute("aria-pressed",!!st.skTf); if(tab){ tab.classList.toggle("tfon",!!st.skTf); tab.classList.toggle("skoldon",!!st.skOld); } { const ob=document.getElementById("skOldBtn"); if(ob) ob.setAttribute("aria-pressed",!!st.skOld); } if(!box) return; box.hidden=!st.skTf; if(!st.skTf) return;
-  tfFetch(); syncSeg("tfMode",TF.mode);
+  tfFetch(); syncSeg("tfMode",TF.mode); document.querySelectorAll(".tfSym").forEach(e=>{ if(e.textContent!==st.sym) e.textContent=st.sym; });   // 12/02: titles follow the picked symbol
   const P=tfSeries(st.sym,se?se.m:0); const rd=document.getElementById("tfRead");
   if(!P.length){ rd.innerHTML=`<div class="tfb">Waiting for the minute log</div>`; return; }
   const sp=tfSpikes(st.sym), ev=tfEvents(P,sp), iz=P.map(p=>p.zc!=null).lastIndexOf(true), i=iz>=0?iz:P.length-1, B=tfBadge(P,i,ev), ch=tfChain(P,i,sp);
