@@ -17,6 +17,7 @@ Manual run:
 """
 from __future__ import annotations
 
+import sys
 import uuid
 from datetime import datetime
 
@@ -128,6 +129,9 @@ def run(
     _exclude = getattr(settings, "chain_exclude_roots", set())
     symbols = [s for s in symbols if s not in _exclude]
     bound.info("chain_snapshot.start", ts=ts.isoformat(), symbol_count=len(symbols))
+    from trading_intel.clients.shared_chain import prefetch as _prefetch_spots
+
+    _prefetch_spots(source, symbols)   # 2026-12-02: one price call per 50 names
 
     rows_written = 0
     failed = 0
@@ -165,7 +169,12 @@ def main() -> None:
     """Manual entrypoint: wire Settings -> session -> ConvexClient, run once."""
     from trading_intel.clients.convex import ConvexClient
     from trading_intel.memory.db import make_session_factory
+    from trading_intel.timeutils import eastern_now as _now
+    from trading_intel.timeutils import is_trading_session as _is_session
 
+    if "--force" not in sys.argv and not _is_session(_now().date()):
+        print("chain_snapshot: not a trading session - skipped (2026-12-02; it ran 3 h on Thanksgiving)")
+        return
     settings = get_settings()
     structlog.configure(
         processors=[

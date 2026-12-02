@@ -98,3 +98,33 @@ def test_old_days_pruned(tmp_path):
     (tmp_path / "2026-11-30").mkdir()
     SharedChainSource(FakeConvex(), now=AFTER, root=tmp_path)
     assert not (tmp_path / "2026-11-20").exists() and (tmp_path / "2026-11-30").exists()
+
+
+class FakeConvexUnd(FakeConvex):
+    def _get_und(self, symbols, params):
+        self.calls.append(("und", tuple(symbols)))
+        return pd.DataFrame({"symbol": list(symbols), "price": [100.0] * len(symbols)})
+
+
+def test_prefetch_batches_prices_so_a_pull_is_one_call(tmp_path, monkeypatch):
+    import trading_intel.clients.shared_chain as sc
+
+    monkeypatch.setattr(sc, "SPOT_CHUNK", 2)
+    inner = FakeConvexUnd()
+    src = SharedChainSource(inner, now=AFTER, root=tmp_path)
+    sc.prefetch(src, ["AAA", "BBB", "CCC", "aaa"])
+    assert [c for c in inner.calls if c[0] == "und"] == [("und", ("AAA", "BBB")), ("und", ("CCC",))]
+    src.exposures("AAA")
+    assert ("spot", "AAA") not in inner.calls                      # price came from the batch
+    assert [c[0] for c in inner.calls if c[0] != "und"] == ["chain_long"]
+    sc.prefetch(src, ["AAA"])                                       # parked already -> no new call
+    assert len([c for c in inner.calls if c[0] == "und"]) == 2
+
+
+def test_prefetch_is_a_noop_during_the_session_and_for_plain_clients(tmp_path):
+    import trading_intel.clients.shared_chain as sc
+
+    inner = FakeConvexUnd()
+    src = SharedChainSource(inner, now=DURING, root=tmp_path)
+    assert src.prefetch_spots(["AAA"]) == 0 and inner.calls == []
+    sc.prefetch(FakeConvex(), ["AAA"])                              # no attribute -> nothing happens

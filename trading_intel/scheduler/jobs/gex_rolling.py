@@ -54,6 +54,9 @@ def run(
         "gex_rolling.start", ts=ts.isoformat(), symbol_count=len(symbols),
         window_days=window_days,
     )
+    from trading_intel.clients.shared_chain import prefetch as _prefetch_spots
+
+    _prefetch_spots(source, symbols)   # 2026-12-02: one price call per 50 names
 
     written = 0
     failed = 0
@@ -119,7 +122,6 @@ def main() -> None:
     """Manual entrypoint: wire Settings -> session -> ConvexClient, run once."""
     from trading_intel.clients.convex import ConvexClient
     from trading_intel.memory.db import make_session_factory
-
     from trading_intel.timeutils import is_trading_session
 
     if "--force" not in sys.argv and not is_trading_session():

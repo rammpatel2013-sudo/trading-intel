@@ -11,6 +11,9 @@ evening - is cut out of that frame in memory:
   * ``chain(exps, r)``     -> the expiries at those 1-based positions (same order the vendor serves them)
   * ``_spot``              -> the spot taken with the wide pull
   * ``exposures(exps)``    -> the client's own maths run on the cut chain + cached spot
+  * ``prefetch_spots(syms)`` (2026-12-02) -> one price call per SPOT_CHUNK names up front, so a fresh pull costs
+    ONE Convex call (the chain) instead of two (chain + price). 12/01: greeks_snapshot made 662 pulls x 2 calls =
+    1,324 calls at the 7/min cap = 188 min.
 Anything wider than the parked frame, any other method, and every call during the session (before the close)
 goes straight to the real client - so live / intraday callers never see a parked frame.
 
@@ -34,6 +37,7 @@ log = structlog.get_logger(__name__)
 WIDE_EXPS = 40
 WIDE_RANGE = 0.30
 KEEP_DAYS = 3
+SPOT_CHUNK = 50          # names per batched price call
 _EPS = 1e-9
 
 
@@ -92,6 +96,7 @@ class SharedChainSource:
         self._wide_exps, self._wide_range = wide_exps, wide_range
         self._mem: tuple[str, pd.DataFrame, float | None] | None = None
         self.stats = {"hit": 0, "pull": 0, "pass": 0}
+        self._spots: dict[str, float] = {}
         if self._day is not None:
             self._prune()
 
@@ -137,7 +142,7 @@ class SharedChainSource:
                 pass
         frame = self._inner.chain_long(symbol, max_exps=self._wide_exps, strike_range=self._wide_range)
         try:
-            spot = float(self._inner._spot(symbol))  # noqa: SLF001
+            spot = self._spots.get(symbol.upper()) or float(self._inner._spot(symbol))  # noqa: SLF001
         except Exception:  # noqa: BLE001 - spot from the chain if the price call fails
             spot = None
             for c in ("spot", "underlying_price", "und_price"):
@@ -154,6 +159,30 @@ class SharedChainSource:
         except OSError as exc:
             log.warning("shared_chain.park_failed", symbol=symbol, error=str(exc)[:120])
         return frame, spot
+
+    def prefetch_spots(self, symbols: list[str]) -> int:
+        """Batch the evening price calls: ``SPOT_CHUNK`` names per Convex call (only after the close, only for names
+        not parked yet). Returns how many prices were stored. Any failure just leaves the per-name call in place."""
+        if not self.active or not hasattr(self._inner, "_get_und"):
+            return 0
+        todo = [s for s in dict.fromkeys(x.upper() for x in symbols)
+                if s not in self._spots and not (self._dir() / f"{s.replace('/', '_')}.pkl").exists()]
+        got = 0
+        for i in range(0, len(todo), SPOT_CHUNK):
+            part = todo[i:i + SPOT_CHUNK]
+            try:
+                und = self._inner._get_und(part, ["price"])  # noqa: SLF001
+            except Exception as exc:  # noqa: BLE001
+                log.warning("shared_chain.spot_batch_failed", n=len(part), error=str(exc)[:120])
+                continue
+            if und is None or und.empty or "symbol" not in und.columns or "price" not in und.columns:
+                continue
+            for sym, px in zip(und["symbol"], pd.to_numeric(und["price"], errors="coerce"), strict=False):
+                if pd.notna(px) and px > 0:
+                    self._spots[str(sym).upper()] = float(px)
+                    got += 1
+        self.stats["spot_batch"] = self.stats.get("spot_batch", 0) + -(-len(todo) // SPOT_CHUNK)
+        return got
 
     def chain_long(self, symbol: str, *, max_exps: int = 40, strike_range: float = 0.20) -> pd.DataFrame:
         if not self.active or max_exps > self._wide_exps or strike_range > self._wide_range + _EPS:
@@ -181,6 +210,13 @@ class SharedChainSource:
             return self._inner.exposures(symbol, exps)
         # the client's own maths, run on our cut chain + parked spot (self.chain / self._spot)
         return type(self._inner).exposures(self, symbol, exps)
+
+
+def prefetch(source, symbols: list[str]) -> None:  # noqa: ANN001
+    """Call ``prefetch_spots`` when the job's source is a SharedChainSource (no-op for plain clients / fakes)."""
+    fn = getattr(type(source), "prefetch_spots", None)
+    if fn is not None:
+        fn(source, symbols)
 
 
 def wrap(inner, **kw) -> SharedChainSource:  # noqa: ANN001

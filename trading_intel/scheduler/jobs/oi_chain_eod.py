@@ -260,6 +260,9 @@ def run(
         "oi_chain_eod.start", ts=ts.isoformat(), symbol_count=len(symbols),
         window_days=window_days,
     )
+    from trading_intel.clients.shared_chain import prefetch as _prefetch_spots
+
+    _prefetch_spots(source, symbols)   # 2026-12-02: one price call per 50 names
 
     rows_written = 0
     failed = 0
