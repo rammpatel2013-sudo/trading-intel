@@ -52,7 +52,7 @@ def test_events_calls_rich_at_high_with_forward():
     assert e["chg_30m"] < 0 and e["z_call"] >= T.RICH_Z
     assert T.quadrant(2, -2) == "calls_rich_puts_cheap" and T.quadrant(0.5, 3) == "normal"
     tl = T.tally([{"kind": "x", "chg_30m": -3}, {"kind": "x", "chg_30m": 1}, {"kind": "x", "chg_30m": None}])
-    assert tl["x"] == {"n": 2, "down": 1, "avg": -1.0}
+    assert tl["x"] == {"n": 2, "down": 1, "up": 1, "avg": -1.0}
 
 
 @pytest.fixture
@@ -104,4 +104,22 @@ def test_calls_rich_late_scored_to_close():
     assert all(e["minute"] <= T.EVENT_TO for e in ev)
     tl = T.tally([{"kind": "calls_rich_late", "chg_30m": None, "chg_close": -9.0},
                   {"kind": "calls_rich_late", "chg_30m": 5.0, "chg_close": 2.0}])
-    assert tl["calls_rich_late"] == {"n": 2, "down": 1, "avg": -3.5}
+    assert tl["calls_rich_late"] == {"n": 2, "down": 1, "up": 1, "avg": -3.5}
+
+
+def test_cheap_calls_rich_puts_from_935():
+    """2026-12-02 17:05: calls <= -1.5 sigma and puts >= +1 sigma fires from 9:35 (before the 9:45 window), once per
+    30 min, tagged by place in the range; tally reports how often SPX was higher."""
+    def pt(m, S, zc, pr, pos):
+        return {"m": m, "S": S, "zc": zc, "zp": -pr, "pr": pr, "pos": pos}
+    sc = [pt(m, 7400.0, 0.0, 0.0, 0.5) for m in range(571, 576)]
+    sc += [pt(m, 7389.0, -1.6, 1.3, 0.2) for m in range(576, 600)]          # 9:36-9:59 setup near the low
+    sc += [pt(m, 7389.0 + (m - 600), 0.0, 0.0, 0.9) for m in range(600, 640)]
+    ev = [e for e in T.events(sc) if e["kind"].startswith("cheap_calls_rich_puts")]
+    assert len(ev) == 1 and ev[0]["minute"] == 576 and ev[0]["kind"] == "cheap_calls_rich_puts_low"
+    assert ev[0]["minute"] < T.EVENT_FROM and ev[0]["chg_30m"] > 0
+    early = [pt(m, 7400.0, -2.0, 2.0, 0.5) for m in range(571, 575)]       # before 9:35 -> nothing
+    assert not [e for e in T.events(early) if e["kind"].startswith("cheap_calls")]
+    tl = T.tally([{"kind": "cheap_calls_rich_puts_low", "chg_30m": 18.3, "chg_close": None},
+                  {"kind": "cheap_calls_rich_puts_low", "chg_30m": -4.0, "chg_close": None}])
+    assert tl["cheap_calls_rich_puts_low"] == {"n": 2, "down": 1, "up": 1, "avg": 7.2}

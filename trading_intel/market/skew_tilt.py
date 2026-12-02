@@ -34,6 +34,8 @@ RICH_Z = 1.5
 COOLDOWN = 30
 EVENT_FROM, EVENT_TO = 9 * 60 + 45, 15 * 60 + 55     # 2026-12-02: to 15:55 (was 15:30)
 LATE_FROM = 15 * 60                                  # "calls rich late near the high": 15:00 on, scored to the close
+EARLY_FROM = 9 * 60 + 35                             # 2026-12-02 17:05 'calls cheap + puts rich' starts 9:35 (gexbot 12/02 9:37)
+CHEAP_Z, RICHP_Z = -1.5, 1.0                         # calls at least 1.5 sigma cheap AND puts at least 1 sigma rich
 
 
 def tmin(t: str) -> int:
@@ -198,6 +200,17 @@ def events(scored: list[dict], spikes: list[tuple[int, float]] | None = None) ->
                         "pos_in_range": round(p["pos"], 2), "spot": p["S"], "chg_15m": fwd(p["m"], 15, p["S"]),
                         "chg_30m": fwd(p["m"], 30, p["S"]), "chg_close": to_close(p["S"]), "strength": None})
             break
+    # 2026-12-02 17:05 calls cheap + puts rich (protection bid, upside unwanted) from 9:35, once per 30 min, tagged
+    # low / mid / high. 11/03-12/02 (27): higher 30 min later low 9/11, mid 5/6, high 4/10; before 9:45 3/3.
+    last_cc = -999
+    for p in scored:
+        if not (EARLY_FROM <= p["m"] <= EVENT_TO) or p["zc"] > CHEAP_Z or p["pr"] < RICHP_Z or p["m"] - last_cc < COOLDOWN:
+            continue
+        last_cc = p["m"]
+        out.append({"minute": p["m"], "kind": f"cheap_calls_rich_puts_{_where(p['pos'])}", "z_call": round(p["zc"], 2),
+                    "z_put": round(p["zp"], 2), "pos_in_range": round(p["pos"], 2), "spot": p["S"],
+                    "chg_15m": fwd(p["m"], 15, p["S"]), "chg_30m": fwd(p["m"], 30, p["S"]),
+                    "chg_close": to_close(p["S"]), "strength": None})
     # quadrant changes that hold 5 minutes
     run_q, run_start = None, None
     for p in scored:
@@ -229,9 +242,10 @@ def tally(rows: list[dict]) -> dict[str, dict]:
         c = r.get("chg_close") if str(r.get("kind", "")).endswith("_late") else r.get("chg_30m")
         if c is None:
             continue
-        t = out.setdefault(r["kind"], {"n": 0, "down": 0, "sum": 0.0})
+        t = out.setdefault(r["kind"], {"n": 0, "down": 0, "up": 0, "sum": 0.0})
         t["n"] += 1
         t["down"] += 1 if c < 0 else 0
+        t["up"] += 1 if c > 0 else 0      # 2026-12-02 lean-up alerts report "higher"
         t["sum"] += c
     for t in out.values():
         t["avg"] = round(t.pop("sum") / t["n"], 1) if t["n"] else None
