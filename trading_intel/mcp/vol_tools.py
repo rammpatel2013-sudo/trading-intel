@@ -128,7 +128,15 @@ def get_rv_iv_box(
         cm = None
     if cm is not None:
         iv_1m, iv_1m_src = _num(cm.iv_atm), f"1M constant-maturity ATM IV ({cm.ts.isoformat()})"
-    elif vix is not None:
+        # 2026-12-02 guard: a broken chain banked 51.7% on 12/01 with VIX ~20. 1M ATM IV
+        # sits near VIX/100 (ratio ~0.8-1.0); outside 0.6-1.5 the row is rejected.
+        if iv_1m is not None and vix:
+            ratio = iv_1m / (vix / 100.0)
+            if not 0.6 <= ratio <= 1.5:
+                iv_1m_src = (f"VIX / 100 (1M row {cm.ts.isoformat()} rejected: "
+                             f"{iv_1m:.1%} vs VIX {vix:.1f})")
+                iv_1m = vix / 100.0
+    if iv_1m is None and vix is not None:
         iv_1m, iv_1m_src = vix / 100.0, "VIX / 100 (no 1M constant-maturity row)"
 
     # Compute derived fields

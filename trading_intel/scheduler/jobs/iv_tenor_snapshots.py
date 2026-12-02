@@ -91,6 +91,34 @@ def cm_interp(dte: np.ndarray, vals: np.ndarray, target: float) -> float | None:
     return float(np.sqrt(iv2)) if iv2 > 0 else None
 
 
+#: Bad-expiry guard (2026-12-02): the 12/01 SPX row banked 1M ATM IV 51.7% (VIX ~20)
+#: with inverted wings — one broken expiry in the chain dragged the interp. An expiry
+#: whose ATM IV is more than 1.5x (or under 1/1.5x) the median of its neighbours is
+#: dropped before interpolating, as is any ATM IV outside 2%-150%.
+_OUTLIER_RATIO = 1.5
+_NEIGHBORS = 3
+_IV_MIN, _IV_MAX = 0.02, 1.5
+
+
+def clean_term_mask(dte: np.ndarray, atm: np.ndarray) -> np.ndarray:
+    """Boolean mask of expiries to KEEP: finite, in range, and not a term-structure spike."""
+    d = np.asarray(dte, dtype=float)
+    v = np.asarray(atm, dtype=float)
+    keep = np.isfinite(d) & np.isfinite(v) & (d > 0) & (v > _IV_MIN) & (v < _IV_MAX)
+    idx = np.where(keep)[0]
+    if idx.size < 4:
+        return keep
+    order = idx[np.argsort(d[idx], kind="stable")]
+    out = keep.copy()
+    for pos, i in enumerate(order):
+        lo, hi = max(0, pos - _NEIGHBORS), min(order.size, pos + _NEIGHBORS + 1)
+        nb = [order[j] for j in range(lo, hi) if j != pos]
+        med = float(np.median(v[nb]))
+        if med > 0 and not (1 / _OUTLIER_RATIO <= v[i] / med <= _OUTLIER_RATIO):
+            out[i] = False
+    return out
+
+
 def _delta_col(deltas: np.ndarray, target: float) -> int:
     """Column index of the delta grid point nearest ``target`` (in percent)."""
     return int(np.argmin(np.abs(deltas - float(target))))
@@ -145,15 +173,22 @@ def build_rows(
 
         c15 = _delta_col(surface.deltas, d15)
         c25 = _delta_col(surface.deltas, d25)
-        atm = surface.atm_iv  # (T,)
-        dte = surface.dte
+        keep = clean_term_mask(surface.dte, surface.atm_iv)
+        if not keep.all():
+            log.warning("iv_tenor.dropped_bad_expiries", symbol=symbol,
+                        dropped=int((~keep).sum()),
+                        dte=[float(x) for x in np.asarray(surface.dte)[~keep]])
+        atm = np.asarray(surface.atm_iv)[keep]  # (T,)
+        dte = np.asarray(surface.dte)[keep]
+        iv_call = np.asarray(surface.iv_call)[keep]
+        iv_put = np.asarray(surface.iv_put)[keep]
 
         for tenor in tenors:
             iv_atm = cm_interp(dte, atm, tenor)
-            iv_call_15d = cm_interp(dte, surface.iv_call[:, c15], tenor)
-            iv_put_15d = cm_interp(dte, surface.iv_put[:, c15], tenor)
-            iv_call_25d = cm_interp(dte, surface.iv_call[:, c25], tenor)
-            iv_put_25d = cm_interp(dte, surface.iv_put[:, c25], tenor)
+            iv_call_15d = cm_interp(dte, iv_call[:, c15], tenor)
+            iv_put_15d = cm_interp(dte, iv_put[:, c15], tenor)
+            iv_call_25d = cm_interp(dte, iv_call[:, c25], tenor)
+            iv_put_25d = cm_interp(dte, iv_put[:, c25], tenor)
             if all(
                 x is None
                 for x in (iv_atm, iv_call_15d, iv_put_15d, iv_call_25d, iv_put_25d)

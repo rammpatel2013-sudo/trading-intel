@@ -25,6 +25,7 @@ from trading_intel.synthesis.daily_brief_map_render import (  # noqa: F401
     _usd_signed,
 )
 from trading_intel.synthesis.brief_tape_render import tape_section
+from trading_intel.synthesis.rv_rolloff_brief import rv_rolloff_html
 from trading_intel.synthesis.render_utils import _esc, _fmt, _pct  # noqa: F401
 
 
@@ -947,6 +948,7 @@ def render_html(ctx: dict[str, Any]) -> str:
         + _map_grade_html(ctx)
         + _expired_html(ctx)
         + _rolloff_html(ctx)
+        + rv_rolloff_html(ctx)
         + _market_read_section(ctx)
         + _tape_or_hidden(ctx)
         + ("" if ctx.get("odte_card") else _zero_dte_section(ctx))

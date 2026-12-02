@@ -1043,6 +1043,17 @@ def _apply_pre_open_spot(indices: list[dict[str, Any]], pre: dict[str, Any] | No
         })
 
 
+def _rv_rolloff_block(session: Session, vix: dict[str, Any]) -> dict[str, Any] | None:
+    """2026-12-02: realized-vol roll-off calendar (which big days leave the RV window, and when)."""
+    try:
+        from trading_intel.synthesis.rv_rolloff_brief import build_rv_rolloff
+
+        return build_rv_rolloff(_spy_closes(session), vix=vix.get("vix"))
+    except Exception:  # noqa: BLE001 — additive panel
+        log.warning("daily_brief.rv_rolloff_failed", exc_info=True)
+        return None
+
+
 def _spot_vol(session: Session) -> dict[str, Any] | None:
     """2026-11-25 (monday1 #23, McElligott gap G5): yesterday's spot-vol regime label + streak."""
     try:
@@ -1350,6 +1361,7 @@ def build_brief_context(session: Session, settings: Settings | None = None) -> d
         "zero_dte": zero_dte,
         "odte_card": card,
         "spot_vol": _spot_vol(session),
+        "rv_rolloff": _rv_rolloff_block(session, vix),
         "data_dates": _data_dates(session, vix),
         "recap": recap,
         "indices": indices,
