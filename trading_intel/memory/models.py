@@ -179,6 +179,7 @@ class TiltEvent(Base):
     spot: Mapped[float | None] = mapped_column(Float)
     chg_15m: Mapped[float | None] = mapped_column(Float)        # index points
     chg_30m: Mapped[float | None] = mapped_column(Float)
+    chg_close: Mapped[float | None] = mapped_column(Float)      # 0087 (2026-12-02): SPX at the close minus spot
     strength: Mapped[float | None] = mapped_column(Float)       # spike: x normal
     rule: Mapped[str] = mapped_column(String(16), default="tilt-v0", server_default="tilt-v0")
     ingested_at: Mapped[datetime | None] = mapped_column(DateTime)

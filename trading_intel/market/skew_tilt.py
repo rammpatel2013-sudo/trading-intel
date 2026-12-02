@@ -25,12 +25,15 @@ import math
 from statistics import median
 
 RULE = "tilt-v0"
-OPEN_MIN, LAST_MIN = 9 * 60 + 31, 15 * 60 + 45     # 09:30 carries the pre-open price; the last 15 min swell
+OPEN_MIN, LAST_MIN = 9 * 60 + 31, 16 * 60          # 09:30 carries the pre-open price. 2026-12-02: runs to the close
+                                                   # (was 15:45) - the normal is per minute, so the end-of-day swell
+                                                   # is compared with other days' same minute (Fredy's 3:50 setup)
 WIN = 7                                            # normal pooled over the same minute +-7
 SMOOTH = 3
 RICH_Z = 1.5
 COOLDOWN = 30
-EVENT_FROM, EVENT_TO = 9 * 60 + 45, 15 * 60 + 30
+EVENT_FROM, EVENT_TO = 9 * 60 + 45, 15 * 60 + 55     # 2026-12-02: to 15:55 (was 15:30)
+LATE_FROM = 15 * 60                                  # "calls rich late near the high": 15:00 on, scored to the close
 
 
 def tmin(t: str) -> int:
@@ -126,7 +129,8 @@ def baseline(days: list[list[dict]]) -> dict[int, dict]:
             return mu, (sd or 1e-9)
 
         tc, tp = ms("tc"), ms("tp")
-        out[m] = {"tc": tc, "tp": tp, "c10": ms("c10")[0], "p10": ms("p10")[0], "n": len(pool)}
+        out[m] = {"tc": tc, "tp": tp, "c10": ms("c10")[0], "p10": ms("p10")[0], "n": len(pool),
+                  "atm": ms("atm")}   # 2026-12-02 Fuel tile: 0DTE ATM IV normal for this minute
     return out
 
 
@@ -169,6 +173,12 @@ def events(scored: list[dict], spikes: list[tuple[int, float]] | None = None) ->
         f = by_m.get(m + k)
         return round(f["S"] - S, 2) if f else None
 
+    last_S = scored[-1]["S"] if scored else None
+    last_m = scored[-1]["m"] if scored else 0
+
+    def to_close(S: float) -> float | None:   # SPX at the day's last scored minute (the close once the day is done)
+        return round(last_S - S, 2) if last_S is not None and last_m >= LAST_MIN - 5 else None
+
     out, last = [], {"calls": -999, "puts": -999}
     for p in scored:
         if not (EVENT_FROM <= p["m"] <= EVENT_TO):
@@ -178,7 +188,16 @@ def events(scored: list[dict], spikes: list[tuple[int, float]] | None = None) ->
                 last[side] = p["m"]
                 out.append({"minute": p["m"], "kind": f"{side}_rich_{_where(p['pos'])}", "z_call": round(p["zc"], 2),
                             "z_put": round(p["zp"], 2), "pos_in_range": round(p["pos"], 2), "spot": p["S"],
-                            "chg_15m": fwd(p["m"], 15, p["S"]), "chg_30m": fwd(p["m"], 30, p["S"]), "strength": None})
+                            "chg_15m": fwd(p["m"], 15, p["S"]), "chg_30m": fwd(p["m"], 30, p["S"]),
+                            "chg_close": to_close(p["S"]), "strength": None})
+    # 2026-12-02 (Fredy Sarmiento 12/01): calls rich after 15:00 with price near the day's high -> calls dumped into
+    # the close. Once a day, scored by SPX at the close (tally uses chg_close for *_late kinds).
+    for p in scored:
+        if LATE_FROM <= p["m"] <= EVENT_TO and p["zc"] >= RICH_Z and p["pos"] >= 0.6:
+            out.append({"minute": p["m"], "kind": "calls_rich_late", "z_call": round(p["zc"], 2), "z_put": round(p["zp"], 2),
+                        "pos_in_range": round(p["pos"], 2), "spot": p["S"], "chg_15m": fwd(p["m"], 15, p["S"]),
+                        "chg_30m": fwd(p["m"], 30, p["S"]), "chg_close": to_close(p["S"]), "strength": None})
+            break
     # quadrant changes that hold 5 minutes
     run_q, run_start = None, None
     for p in scored:
@@ -190,7 +209,7 @@ def events(scored: list[dict], spikes: list[tuple[int, float]] | None = None) ->
             s = run_start
             out.append({"minute": s["m"], "kind": "quad_" + q, "z_call": round(s["zc"], 2), "z_put": round(s["zp"], 2),
                         "pos_in_range": round(s["pos"], 2), "spot": s["S"], "chg_15m": fwd(s["m"], 15, s["S"]),
-                        "chg_30m": fwd(s["m"], 30, s["S"]), "strength": None})
+                        "chg_30m": fwd(s["m"], 30, s["S"]), "chg_close": to_close(s["S"]), "strength": None})
     last_sp = -999
     for m, x in sorted(spikes or []):
         p = by_m.get(m)
@@ -199,15 +218,15 @@ def events(scored: list[dict], spikes: list[tuple[int, float]] | None = None) ->
         last_sp = m
         out.append({"minute": m, "kind": "spike", "z_call": round(p["zc"], 2), "z_put": round(p["zp"], 2),
                     "pos_in_range": round(p["pos"], 2), "spot": p["S"], "chg_15m": fwd(m, 15, p["S"]),
-                    "chg_30m": fwd(m, 30, p["S"]), "strength": round(x, 2)})
+                    "chg_30m": fwd(m, 30, p["S"]), "chg_close": to_close(p["S"]), "strength": round(x, 2)})
     return out
 
 
 def tally(rows: list[dict]) -> dict[str, dict]:
-    """Past events by kind: how often SPX was lower 30 min later and the average change."""
+    """Past events by kind: how often SPX was lower 30 min later (for *_late kinds: at the close) and the average."""
     out: dict[str, dict] = {}
     for r in rows:
-        c = r.get("chg_30m")
+        c = r.get("chg_close") if str(r.get("kind", "")).endswith("_late") else r.get("chg_30m")
         if c is None:
             continue
         t = out.setdefault(r["kind"], {"n": 0, "down": 0, "sum": 0.0})

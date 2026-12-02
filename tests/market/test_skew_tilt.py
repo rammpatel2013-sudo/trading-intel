@@ -78,6 +78,8 @@ def test_job_files_events_and_norm(tmp_path, session):
     assert out["status"] == "done" and out["events"] >= 2
     kinds = {r.kind for r in session.execute(select(TiltEvent)).scalars()}
     assert {"calls_rich_high", "spike"} <= kinds
+    norm = json.loads((tmp_path / "skew_norm.json").read_text())["sym"]["SPX"]
+    assert len(norm["atm_mu"]) == len(norm["tc_mu"]) and all(v is None or v > 0 for v in norm["atm_mu"])
     again = job.run(session, day=date(2026, 11, 18), dd=tmp_path)          # re-run: upsert, nothing doubled
     assert again["events"] == out["events"]
     assert session.execute(select(TiltEvent)).scalars().all().__len__() == out["events"]
@@ -85,3 +87,21 @@ def test_job_files_events_and_norm(tmp_path, session):
     s = norm["sym"]["SPX"]
     assert s["m0"] == 571 and len(s["tc_mu"]) == s["m1"] - s["m0"] + 1 and not math.isnan(s["tc_sd"][100])
     assert norm["score"]["calls_rich_high"]["n"] >= 1 and norm["ndays"] == 7
+
+
+def test_calls_rich_late_scored_to_close():
+    """2026-12-02: calls rich after 15:00 near the high (Fredy Sarmiento 12/01) -> once a day, scored by the close."""
+    days = [T.day_series([_line(m, 7200.0 + (d % 3)) for m in range(571, 961)], 5.0) for d in range(10)]
+    base = T.baseline(days)
+    assert max(base) == T.LAST_MIN                           # the normal now runs to 16:00
+    path = []
+    for m in range(571, 961):
+        S = 7200.0 + (m - 571) * 0.05 if m <= 950 else 7218.95 - (m - 950) * 1.5    # grind up, drop from 15:50
+        path.append(_line(m, S, call_rich=0.03 if m >= 905 else 0.0))
+    ev = T.events(T.score_day(T.day_series(path, 5.0), base))
+    late = [e for e in ev if e["kind"] == "calls_rich_late"]
+    assert len(late) == 1 and late[0]["minute"] >= T.LATE_FROM and late[0]["chg_close"] < 0
+    assert all(e["minute"] <= T.EVENT_TO for e in ev)
+    tl = T.tally([{"kind": "calls_rich_late", "chg_30m": None, "chg_close": -9.0},
+                  {"kind": "calls_rich_late", "chg_30m": 5.0, "chg_close": 2.0}])
+    assert tl["calls_rich_late"] == {"n": 2, "down": 1, "avg": -3.5}

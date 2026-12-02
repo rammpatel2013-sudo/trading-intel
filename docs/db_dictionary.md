@@ -99,7 +99,7 @@ aware UTC instant. `themes.scope` is VARCHAR in the DB, Enum in the ORM.
 | `vix_data` | one day: VIX term, VVIX, credit, MOVE | date | `date` | vix_snapshot | Cboe, FRED, FMP via CVForge | raw |
 | `vix_expirations` | VIX monthly settlement date | expiration | `expiration` | vix_expirations | calendar math | derived |
 | `vix_signal_snapshots` | one day: VIX overshoot vs SPX move | date | `date` | vol_tab | own | derived |
-| `tilt_events` | one Skew-tab tilt event: calls / puts richer than normal for that minute near the day's high / low / middle, a quadrant change, or a dealer re-price spike, with SPX 15 and 30 min later | date+symbol+minute+kind | `date` | skew_tilt (nightly, rule tilt-v0) | own: minute log + tas_prints | derived |
+| `tilt_events` | one Skew-tab tilt event: calls / puts richer than normal for that minute near the day's high / low / middle, a quadrant change, or a dealer re-price spike, with SPX 15 and 30 min later and at the close (chg_close, 0087; `calls_rich_late` = calls rich after 15:00 near the high, scored to the close) | date+symbol+minute+kind | `date` | skew_tilt (nightly, rule tilt-v0) | own: minute log + tas_prints | derived |
 | `straddle_snapshots` | symbol per day: 0DTE straddle % of spot | symbol+date | `date` | vol_tab | replay / map_daily | derived |
 | `squeezemetrics_daily` | one day: DIX + GEX | date | `date` | squeezemetrics | SqueezeMetrics | raw |
 

@@ -109,7 +109,8 @@ def norm_payload(base: dict[int, dict]) -> dict:
     arr = lambda key, i: [round(base[m][key][i], 6) if m in base else None for m in range(m0, m1 + 1)]  # noqa: E731
     one = lambda key: [round(base[m][key], 3) if m in base else None for m in range(m0, m1 + 1)]  # noqa: E731
     return {"m0": m0, "m1": m1, "tc_mu": arr("tc", 0), "tc_sd": arr("tc", 1), "tp_mu": arr("tp", 0),
-            "tp_sd": arr("tp", 1), "c10_mu": one("c10"), "p10_mu": one("p10")}
+            "tp_sd": arr("tp", 1), "c10_mu": one("c10"), "p10_mu": one("p10"),
+            "atm_mu": arr("atm", 0), "atm_sd": arr("atm", 1)}   # 2026-12-02 Fuel tile (ATM IV vs normal)
 
 
 def save_events(session: Session, day: date, sym: str, evs: list[dict]) -> int:
@@ -117,7 +118,8 @@ def save_events(session: Session, day: date, sym: str, evs: list[dict]) -> int:
     for e in evs:
         session.merge(TiltEvent(date=day, symbol=sym, minute=e["minute"], kind=e["kind"], z_call=e["z_call"],
                                 z_put=e["z_put"], pos_in_range=e["pos_in_range"], spot=e["spot"],
-                                chg_15m=e["chg_15m"], chg_30m=e["chg_30m"], strength=e["strength"], rule=T.RULE,
+                                chg_15m=e["chg_15m"], chg_30m=e["chg_30m"], chg_close=e.get("chg_close"),
+                                strength=e["strength"], rule=T.RULE,
                                 ingested_at=now))
     return len(evs)
 
@@ -155,8 +157,9 @@ def run(session: Session, settings: Settings | None = None, *, day: date | None 
     # normal for the NEXT session = the last 30 stored sessions up to and including today
     last = [x for x in have if x <= ymd][-DAYS:]
     norm = {s: norm_payload(T.baseline([ser(x)[s] for x in last])) for s in SYMS}
-    rows = [{"kind": r.kind, "chg_30m": r.chg_30m}
-            for r in session.execute(select(TiltEvent.kind, TiltEvent.chg_30m).where(TiltEvent.symbol == "SPX"))]
+    rows = [{"kind": r.kind, "chg_30m": r.chg_30m, "chg_close": r.chg_close}
+            for r in session.execute(select(TiltEvent.kind, TiltEvent.chg_30m, TiltEvent.chg_close)
+                                     .where(TiltEvent.symbol == "SPX"))]
     payload = {"asof": today.isoformat(), "rule": T.RULE, "ndays": len(last), "days": last, "sym": norm,
                "score": T.tally(rows), "built": eastern_now().isoformat(timespec="seconds")}
     tmp = dd / "skew_norm.json.tmp"
