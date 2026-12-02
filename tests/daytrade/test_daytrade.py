@@ -153,3 +153,61 @@ def test_quote_falls_back_to_one_minute_bars_20261202():
         q = m.quotes(cv, ["AAA"], d)["AAA"]
     assert q["price"] == 10.2 and q["dayHigh"] == 10.5 and q["dayLow"] == 9.7 and q["volume"] == 150 and q["open"] == 9.9
     assert cv.calls.count("quote") == 3                     # after 3 failures it stops asking for the quote
+
+
+def _live():
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location("dtl3", Path(__file__).resolve().parents[2] / "scripts" / "daytrade_live.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def test_late_start_replays_bars_without_catch_up_events_20261202():
+    m = _live()
+    from datetime import date
+
+    bars = []
+    px = 100.0
+    for i in range(0, 120):                       # 09:30-11:29: range 99-101 to 10:00, then up through 103 (pdh)
+        tt = datetime(2026, 12, 2, 9, 30) + timedelta(minutes=i)
+        px = 100 + (0 if i < 30 else min(4.0, (i - 30) * 0.1))
+        bars.append({"date": tt.strftime("%Y-%m-%d %H:%M:%S"), "open": px, "high": px + (1 if i == 5 else 0.05),
+                     "low": px - (1 if i == 7 else 0.05), "close": px, "volume": 1000})
+
+    class CV:
+        def fmp(self, ep, p):
+            return bars
+
+    st = TR.NameState("AAA", prev_high=103, prev_low=95, avg_vol20=1e6)
+    assert m.warm(CV(), {"AAA": st}, date(2026, 12, 2), datetime(2026, 12, 2, 12, 32)) == 1
+    assert st.ranges["or30"] == (101, 99)                       # the real 09:30-10:00 range, not the restart minute
+    assert {"or30_bo", "pdh_bo"} <= st.fired
+    ev = TR.on_quote(st, q(104.1, 104.2, 99), datetime(2026, 12, 2, 12, 33))
+    assert not {e["kind"] for e in ev} & {"or30_bo", "pdh_bo"}  # already made this morning - no catch-up alert
+
+
+def test_wall_event_once_per_strike_and_read_20261202():
+    m = _live()
+    fired: set = set()
+    row = {"cw_k": 80.0, "cw_read": "test", "pw_k": 79.5, "pw_read": "-"}
+    assert [e["kind"] for e in m.wall_events("TLT", row, 79.8, None, fired)] == ["wall_test"]
+    row["cw_read"] = "near"
+    assert m.wall_events("TLT", row, 79.8, None, fired) == []
+    row["cw_read"] = "test"                                      # flicker back - no repeat
+    assert m.wall_events("TLT", row, 79.8, None, fired) == []
+    row["cw_read"] = "hold"                                      # a new read on the same strike fires once
+    assert [e["kind"] for e in m.wall_events("TLT", row, 79.8, None, fired)] == ["wall_hold"]
+    row["cw_k"] = 81.0                                           # new strike
+    assert len(m.wall_events("TLT", row, 79.8, None, fired)) == 1
+
+
+def test_pick_score_ranks_breaks_over_pullbacks_20261202():
+    m = _live()
+    assert m.MAX_NAMES == 5
+    hot = m.pick_score("bo20", 2.2, 3.6, 10.1)
+    assert hot == 3 + 2.2 + 3 + 3
+    assert m.pick_score("flip_up", 1.0, 1.0, 4.0) > m.pick_score("pullback_up", 1.0, 1.0, 4.0)
+    assert m.pick_score("pullback_dn", 50, 50, 50) == 1 + 3 + 3 + 3       # each part capped

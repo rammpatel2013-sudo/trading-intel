@@ -6,17 +6,24 @@ Mithil 12/01: day trades + 1-6 week swings; "high of the day ... to see if BO or
 Every minute 09:30-16:00 ET (one CVForge FMP ``quote`` per name - CVForge allows ~830/min; 2026-12-02: that quote
 answers 502 for stocks / ETFs, so after 3 failures a name reads today's FMP 1-minute bars instead - last close,
 session high / low, summed volume; up to 1 minute behind):
-    break events (trading_intel/daytrade/tracker.py) -> dt_events, Telegram for the first of each kind per name
+    break events (trading_intel/daytrade/tracker.py) -> dt_events (Telegram only with --telegram; off by default)
 Every WALL_EVERY minutes from 09:45 (3 optionsdata.ai calls per name; limit ~520/min):
     weekly-expiry (next Friday) call / put wall + ATM / wall-strike IV, bid / ask, day volume -> wall_reads,
-    the 3-condition read (daytrade/wallread.py); a change to 'hold' or 'test' -> dt_events + Telegram
-Trading list (max MAX_NAMES): today's focus picks + env DAYTRADE_LIST (comma list) + the last tech_study session's
-setups (compass_daily tc_setup: bo20 / bd20 / flip / pullback, by 20-day $ volume >= MIN_DV). The page reports/daytrade.html and
+    the 3-condition read (daytrade/wallread.py); the first 'hold' / 'test' per name, side, strike and read in the
+    day -> dt_events (12/02: firing on every change made the read flicker test -> near -> test every 5 minutes)
+Started after 09:31 (restart): today's 1-minute bars are replayed through the tracker first with no events kept,
+so the opening ranges, high / low of day and what already broke are today's real ones (12/02: a 12:32 restart
+took its first quote as the opening range and re-fired every break already made that morning).
+Trading list - TOP 5, picked once at the 09:29 start and then only those (Mithil 12/02: "select best or top 5 early
+am before market open and then focus on them only"): your names first (today's focus picks, env DAYTRADE_LIST,
+--names), the rest from the last tech_study session's setups ranked by pick_score() - setup (20-day break 3, cloud
+flip 2, pullback 1) + last session's relvol (cap 3) + options premium vs 20-day (prem_x20, cap 3) + ATR % / 2
+(cap 3); only names with 20-day $ volume >= MIN_DV, close >= MIN_PX and ATR >= MIN_ATR_PCT of price (moves enough). The page reports/daytrade.html and
 reports/daytrade/latest.json are rewritten every minute.
 
 NAS DSM (new task "TI day trade", Mon-Fri 09:29, user root):
     bash /var/services/homes/drmithil/trading-intel/scripts/nas/run_script.sh daytrade_live
-Options: --once (one pass now, any time; testing) --names AAPL,NVDA --no-telegram --no-walls
+Options: --once (one pass now, any time; testing) --names AAPL,NVDA --telegram --no-walls
 Descriptors only (rule 4); no AI (rule 7).
 """
 
@@ -42,8 +49,10 @@ from trading_intel.daytrade import wallread as WR  # noqa: E402
 
 OUT_DIR = ROOT / "reports" / "daytrade"
 PAGE = ROOT / "reports" / "daytrade.html"
-MAX_NAMES = 30
-MIN_DV = 20e6
+MAX_NAMES = 5
+MIN_DV = 300e6
+MIN_PX = 20.0
+MIN_ATR_PCT = 1.5
 WALL_EVERY = 5
 END = time(16, 0)
 SETUPS = ("bo20", "bd20", "flip_up", "flip_dn", "pullback_up", "pullback_dn")
@@ -54,6 +63,12 @@ def now_et() -> datetime:
     from trading_intel.timeutils import eastern_now
 
     return eastern_now().replace(tzinfo=None, second=0, microsecond=0)
+
+
+def pick_score(setup: str | None, relvol: float | None, prem_x20: float | None, atr_pct: float | None) -> float:
+    """Rank last night's setups for the top 5 (higher = better)."""
+    w = 3.0 if setup in ("bo20", "bd20") else 2.0 if (setup or "").startswith("flip") else 1.0
+    return round(w + min(relvol or 0.0, 3.0) + min(prem_x20 or 0.0, 3.0) + min((atr_pct or 0.0) / 2, 3.0), 2)
 
 
 def trading_list(session, day: date, extra: list[str]) -> tuple[list[str], dict[str, str]]:  # noqa: ANN001
@@ -67,13 +82,17 @@ def trading_list(session, day: date, extra: list[str]) -> tuple[list[str], dict[
         why.setdefault(s, "your list")
     last = session.execute(select(func.max(C.date)).where(C.date < day, C.tc_setup.is_not(None))).scalar()
     if last:
-        rows = session.execute(select(C.symbol, C.tc_setup).where(
-            C.date == last, C.tc_setup.in_(SETUPS), C.tc_dv20 >= MIN_DV)
-            .order_by(C.tc_dv20.desc())).all()
-        for s, st in rows:
+        rows = session.execute(select(C.symbol, C.tc_setup, C.tc_relvol, C.prem_x20, C.tc_atr14, C.close).where(
+            C.date == last, C.tc_setup.in_(SETUPS), C.tc_dv20 >= MIN_DV, C.close >= MIN_PX)).all()
+        ranked = []
+        for s, st, rv, px20, atr, close in rows:
+            atr_pct = 100 * atr / close if atr and close else 0.0
+            if atr_pct >= MIN_ATR_PCT:
+                ranked.append((pick_score(st, rv, px20, atr_pct), s, st, rv, px20, atr_pct))
+        for sc, s, st, rv, px20, atr_pct in sorted(ranked, reverse=True):
             if len(why) >= MAX_NAMES:
                 break
-            why.setdefault(s, f"setup {st}")
+            why.setdefault(s, f"{st} score {sc:.1f} (relvol {rv or 0:.1f}, opt prem x{px20 or 0:.1f}, ATR {atr_pct:.1f}%)")
     names = list(why)[:MAX_NAMES]
     return names, {s: why[s] for s in names}
 
@@ -102,9 +121,8 @@ def load_states(session, names: list[str], day: date) -> dict[str, TR.NameState]
 _QUOTE_BAD: dict[str, int] = {}     # symbol -> consecutive quote failures (CVForge FMP quote 502s for stocks, 12/02)
 
 
-def bars_quote(cv, sym: str, day: date) -> dict | None:  # noqa: ANN001
-    """A quote-shaped dict from today's FMP 1-minute bars (works when the quote endpoint does not):
-    price = last close, dayHigh / dayLow = session high / low so far, volume = sum, open = first open."""
+def _bars(cv, sym: str, day: date) -> list[tuple]:  # noqa: ANN001
+    """Today's FMP 1-minute bars 09:30-16:00, sorted: [(time, open, high, low, close, volume)]."""
     from trading_intel.clients.symbols import vendor_symbol
 
     raw = cv.fmp("historical-chart/1min", {"symbol": vendor_symbol(sym, "fmp") or sym,
@@ -118,12 +136,55 @@ def bars_quote(cv, sym: str, day: date) -> dict | None:  # noqa: ANN001
         if t.date() == day and time(9, 30) <= t.time() < time(16, 0) and r.get("close"):
             rows.append((t, float(r.get("open") or r["close"]), float(r.get("high") or r["close"]),
                          float(r.get("low") or r["close"]), float(r["close"]), float(r.get("volume") or 0)))
+    rows.sort()
+    return rows
+
+
+def bars_quote(cv, sym: str, day: date) -> dict | None:  # noqa: ANN001
+    """A quote-shaped dict from today's FMP 1-minute bars (works when the quote endpoint does not):
+    price = last close, dayHigh / dayLow = session high / low so far, volume = sum, open = first open."""
+    rows = _bars(cv, sym, day)
     if not rows:
         return None
-    rows.sort()
     return {"price": rows[-1][4], "dayHigh": max(x[2] for x in rows), "dayLow": min(x[3] for x in rows),
             "open": rows[0][1], "volume": sum(x[5] for x in rows), "previousClose": None,
             "bar_time": rows[-1][0].strftime("%H:%M"), "src": "bars"}
+
+
+def warm(cv, states: dict[str, TR.NameState], day: date, now: datetime) -> int:  # noqa: ANN001
+    """Late start: replay today's 1-minute bars before ``now`` through the tracker, events dropped, so opening
+    ranges, high / low of day and already-made breaks are set as if it had run from 09:30. Returns names warmed."""
+    def one(sym: str) -> tuple[str, list]:
+        try:
+            return sym, _bars(cv, sym, day)
+        except Exception:  # noqa: BLE001
+            return sym, []
+
+    n = 0
+    with ThreadPoolExecutor(6) as ex:
+        for sym, rows in ex.map(one, list(states)):
+            st, hi, lo, vol = states[sym], None, None, 0.0
+            for t, o, h, l_, c, v in rows:
+                if t >= now:
+                    break
+                hi, lo, vol = max(hi or h, h), min(lo or l_, l_), vol + v
+                TR.on_quote(st, {"price": c, "dayHigh": hi, "dayLow": lo, "volume": vol, "open": rows[0][1]}, t)
+            n += bool(rows)
+    return n
+
+
+def wall_events(sym: str, row: dict, spot, relvol, fired: set) -> list[dict]:  # noqa: ANN001
+    """Wall events for one read: the first 'hold' / 'test' per (name, side, strike, read) in the day only."""
+    out = []
+    for side, label in (("cw", "call wall"), ("pw", "put wall")):
+        r, k = row.get(f"{side}_read"), row.get(f"{side}_k")
+        key = (sym, side, k, r)
+        if r not in ("hold", "test") or not k or key in fired:
+            continue
+        fired.add(key)
+        out.append({"kind": f"wall_{r}", "side": (-1 if side == "cw" else 1) if r == "hold" else 0,
+                    "price": spot, "level": k, "relvol": relvol, "detail": f"{label} {k:g} {r}"})
+    return out
 
 
 def quotes(cv, names: list[str], day: date | None = None) -> dict[str, dict]:  # noqa: ANN001
@@ -290,7 +351,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="daytrade_live")
     ap.add_argument("--once", action="store_true")
     ap.add_argument("--names", default="")
-    ap.add_argument("--no-telegram", action="store_true")
+    ap.add_argument("--telegram", action="store_true", help="send break / wall alerts to Telegram (off by default)")
+    ap.add_argument("--no-telegram", action="store_true", help="kept for old command lines; Telegram is off anyway")
     ap.add_argument("--no-walls", action="store_true")
     a = ap.parse_args(argv)
     settings = get_settings()
@@ -311,7 +373,14 @@ def main(argv: list[str] | None = None) -> int:
     with SF() as s:
         names, why = trading_list(s, day, [x.strip().upper() for x in a.names.split(",") if x.strip()])
         states = load_states(s, names, day)
-    print(f"daytrade_live: {len(names)} names: {', '.join(names)}", flush=True)
+    print(f"daytrade_live: top {len(names)}:", flush=True)
+    for n in names:
+        print(f"  {n}: {why.get(n, '')}", flush=True)
+    start = now_et()
+    if not a.once and start.time() > time(9, 31):
+        print(f"daytrade_live: late start {start:%H:%M} - replayed today's bars for {warm(cv, states, day, start)} names",
+              flush=True)
+    wall_fired: set = set()
     walls: dict[str, dict] = {}
     whist: dict[str, list[dict]] = {}
     events: list[dict] = []
@@ -345,24 +414,17 @@ def main(argv: list[str] | None = None) -> int:
                     if not row:
                         continue
                     h = whist.setdefault(sym, [])
-                    prev = walls.get(sym) or {}
                     row["cw_read"] = WR.read("cw", row, h)
                     row["pw_read"] = WR.read("pw", row, h)
                     h.append(row)
                     walls[sym] = row
                     save_wall(s, row)
-                    for side, label in (("cw", "call wall"), ("pw", "put wall")):
-                        r = row.get(f"{side}_read")
-                        if r in ("hold", "test") and prev.get(f"{side}_read") != r:
-                            kind = f"wall_{r}"
-                            e = {"kind": kind, "side": (-1 if side == "cw" else 1) if r == "hold" else 0,
-                                 "price": spot, "level": row.get(f"{side}_k"), "relvol": states[sym].last.get("relvol"),
-                                 "detail": f"{label} {row.get(f'{side}_k'):g} {r}"}
-                            save_events(s, day, ts, sym, [e])
-                            events.append({"ts": ts.isoformat(), "symbol": sym, **e})
-                            alerts.append(f"{sym} {label} {row.get(f'{side}_k'):g}: {r}")
+                    for e in wall_events(sym, row, spot, states[sym].last.get("relvol"), wall_fired):
+                        save_events(s, day, ts, sym, [e])
+                        events.append({"ts": ts.isoformat(), "symbol": sym, **e})
+                        alerts.append(f"{sym} {e['detail']}")
         page(day, ts, names, why, states, walls, events)
-        if not a.no_telegram:
+        if a.telegram and not a.no_telegram:
             telegram(settings, alerts)
         if a.once or ts.time() >= END:
             break
