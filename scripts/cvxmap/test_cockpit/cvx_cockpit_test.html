@@ -623,7 +623,7 @@ select.strike{background:var(--pane);border:1px solid var(--rule);border-radius:
 .tfb{font-size:24px;font-weight:800;line-height:1.2} .tfw{font-size:17px;color:#E6EDF5;margin-top:4px;line-height:1.4}
 .tfchips{display:flex;flex-wrap:wrap;gap:8px;align-content:flex-start} .tfchip{font-size:16px;font-weight:600;padding:7px 11px;border-radius:8px;border:1px solid var(--rule);color:#9fb0c6}
 .tfchip.on{color:#06120a;background:#3DF07A;border-color:#3DF07A}
-.tfgrid h3.tfsub{margin-top:14px} #tfFuel{background:#000;border-radius:6px;padding:10px 12px;color:#fff} #tfFuel .fz{font-size:17px;font-weight:700} #tfFuel .fg{position:relative;display:flex;height:22px;margin:22px 0 6px;border-radius:4px;overflow:visible} #tfFuel .fg span{flex:1} #tfFuel .fg i{position:absolute;top:-12px;width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-top:14px solid #FFE14D;transform:translateX(-9px)} #tfFuel .fl{display:flex;justify-content:space-between;font-size:14px} #tfFuel .fb{font-size:19px;font-weight:700;margin-top:10px} #tfFuel .fn{font-size:15px;color:#C9D5E3} #tfFuel .fx{font-size:13px;color:#8FA3B8;margin-top:6px} #tfLeftC{width:100%;height:150px;display:block} #tfIvC{width:100%;height:200px;display:block} #tfAlerts{background:#000;border-radius:6px;padding:6px 10px;font-size:15px;color:#fff} #tfAlerts div{display:flex;gap:10px;padding:4px 0;border-bottom:1px solid #1b2430} #tfAlerts div:last-child{border:0} #tfAlerts .t{color:#AAAAAA;width:76px;white-space:nowrap} #tfAlerts .n{flex:1} #tfAlerts .v{font-weight:700;font-variant-numeric:tabular-nums}
+.tfgrid h3.tfsub{margin-top:14px} #tfFuel{background:#000;border-radius:6px;padding:10px 12px;color:#fff} #tfFuel .fz{font-size:17px;font-weight:700} #tfFuel .fg{position:relative;display:flex;height:22px;margin:22px 0 6px;border-radius:4px;overflow:visible} #tfFuel .fg span{flex:1} #tfFuel .fg i{position:absolute;top:-12px;width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-top:14px solid #FFE14D;transform:translateX(-9px)} #tfFuel .fl{display:flex;justify-content:space-between;font-size:14px} #tfFuel .fb{font-size:19px;font-weight:700;margin-top:10px} #tfFuel .fn{font-size:15px;color:#C9D5E3} #tfFuel .fx{font-size:13px;color:#8FA3B8;margin-top:6px} #tfLeftC{width:100%;height:150px;display:block} #tfIvC{width:100%;height:270px;display:block} #tfIvBox{cursor:zoom-in} #tfIvBox.big{position:fixed;inset:14px;z-index:9000;background:#0B1220;padding:10px 14px;border:1px solid var(--rule);border-radius:10px;cursor:zoom-out} #tfIvBox.big h3{font-size:22px} #tfIvBox.big #tfIvC{height:calc(100% - 48px)} #tfIvBox .tfx{font-size:13px;color:#8FA3B8;font-weight:400} #tfFuel .fw{margin-top:8px;padding:6px 8px;border-radius:6px;font-size:15px;font-weight:700} #tfAlerts{background:#000;border-radius:6px;padding:6px 10px;font-size:15px;color:#fff} #tfAlerts div{display:flex;gap:10px;padding:4px 0;border-bottom:1px solid #1b2430} #tfAlerts div:last-child{border:0} #tfAlerts .t{color:#AAAAAA;width:76px;white-space:nowrap} #tfAlerts .n{flex:1} #tfAlerts .v{font-weight:700;font-variant-numeric:tabular-nums}
 #tabStrikes:not(.stkold) .grid4,#tabStrikes:not(.stkold) #gridSide,#tabStrikes:not(.stkold) #gridWin,#tabStrikes:not(.stkold) #gridLive{display:none!important} #tabStrikes.stkold #stkBig{display:none} #tabStrikes:not(.stkold) .tabbar .hint{display:none} #stkBig{padding:8px 10px;overflow:auto} .stkbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px} .stkbar select{font-size:17px;padding:4px 6px;background:#0b1626;color:#fff;border:1px solid #2a3b52;border-radius:6px} .stkbar button{font-size:17px;font-weight:700;padding:6px 14px;border-radius:6px;border:1px solid #2a3b52;background:#1b2a3d;color:#fff;cursor:pointer} .stkbar button[aria-pressed=true]{background:#FFE14D;color:#000} #stkHead{font-size:16px;color:#C9D5E3;margin:4px 2px 8px;line-height:1.5} #stkHead b{color:#fff;font-size:19px} #stkHead .y{color:#FFE14D} #stkC{width:100%;height:820px;display:block;background:#000;border-radius:6px} #stkCard{position:absolute;background:#0b1626;border:1px solid #2a3b52;border-radius:8px;padding:8px 10px;font-size:14px;color:#fff;pointer-events:none;z-index:5}
 .tftiles{display:flex;gap:10px;margin:10px 0 4px} .tftile{flex:1;background:var(--pane);border:1px solid var(--rule);border-radius:10px;padding:8px 12px;font-size:15px;color:#C9D5E3}
 .tftile b{display:block;font-size:28px;color:#fff;font-variant-numeric:tabular-nums} .tfnote{font-size:15px;color:#C9D5E3;margin:4px 2px 8px}
@@ -1424,7 +1424,7 @@ body.phone #tabDtrade .dtgrid{grid-template-columns:1fr}
       <div class="tfgrid">
         <div><h3><span class="tfSym">SPX</span> price <span class="tfleg"><i style="background:#fff;height:3px"></i>price · <i style="background:#FFE14D"></i>alert</span></h3>
           <canvas id="tfPxC"></canvas>
-          <h3>How rich are calls and puts vs normal for this minute <span class="tfleg"><i style="background:#7CFC00"></i>calls<i style="background:#B266FF"></i>puts · dotted = ±2 sigma (unusual) · shaded = above +2 · <b style="color:#FFE14D">①</b> = alert, see Today's alerts</span></h3>
+          <h3>How rich are calls and puts vs normal for this minute <span class="tfleg"><i style="background:#7CFC00"></i>calls<i style="background:#B266FF"></i>puts · dotted = ±2 sigma (unusual) · shaded = above +2 · <b style="color:#FFE14D">①</b> = alert, hover it for what it was</span></h3>
           <div class="seg" role="group" aria-label="Tilt view" id="tfMode"><button data-v="z" aria-pressed="true">vs normal</button><button data-v="raw" aria-pressed="false">raw tilt</button></div>
           <canvas id="tfTiltC"></canvas>
           <h3>Who is buying, and when dealers re-price <span class="tfleg"><i style="background:#7CFC00"></i>calls<i style="background:#B266FF"></i>puts · top: buying vs normal · bottom: re-price spikes (bars), dotted = 6× signal · map levels: <b style="color:#7CFC00">■</b> biggest long gamma <b style="color:#FFD23F">■</b> biggest short gamma <b>■</b> flip</span></h3>
@@ -1432,8 +1432,7 @@ body.phone #tabDtrade .dtgrid{grid-template-columns:1fr}
         <div><h3>Where we are now</h3><canvas id="tfQuadC"></canvas>
           <h3 class="tfsub">Fuel: how big can moves get?</h3><div id="tfFuel"></div>
           <h3 class="tfsub" id="tfLeftH">Left to the close</h3><canvas id="tfLeftC"></canvas>
-          <h3 class="tfsub">0DTE ATM IV vs its normal, through the day</h3><canvas id="tfIvC"></canvas>
-          <h3 class="tfsub">Today's alerts · <span class="tfSym">SPX</span> since</h3><div id="tfAlerts"></div></div>
+          <div id="tfIvBox" title="Click to open full page (Esc or click again to close)"><h3 class="tfsub">0DTE ATM IV vs normal (σ) + 10-min change <span class="tfx">· click to enlarge</span></h3><canvas id="tfIvC"></canvas></div></div>
       </div>
       <div id="tfCard" hidden></div>
     </div>
@@ -1796,8 +1795,8 @@ body.phone #tabDtrade .dtgrid{grid-template-columns:1fr}
           <dt>Where we are now</dt><dd>Calls rich/cheap &times; puts rich/cheap, with the last 30 minutes as a trail.</dd>
           <dt>Fuel</dt><dd>Is 0DTE at-the-money IV cheap, normal or rich for this minute, and how many points options price for the next hour. Rich (+1 sigma) meant a ~53 pt hourly range vs ~29 normal in our test: it tells <b>size, not direction</b>.</dd>
           <dt>Left to the close</dt><dd>What the 0DTE straddle still prices from now to 4:00 (green band), with the day&rsquo;s high and low. A move past the band is unusual.</dd>
-          <dt>0DTE ATM IV vs its normal</dt><dd>Today&rsquo;s at-the-money IV in % (yellow) against its normal for each minute (grey dashed, band = &plusmn;1 sigma).</dd>
-          <dt>Today&rsquo;s alerts</dt><dd>Each alert (numbered as on the chart) with how far price has moved since.</dd>
+          <dt>0DTE ATM IV vs normal (&sigma;) + 10-min change</dt><dd><b>Top:</b> today&rsquo;s at-the-money IV compared with its normal for the same minute, in sigma, zoomed in so small moves show (blue below 0 = cheap, smaller moves; orange above 0 = rich, bigger moves; dotted = &plusmn;1). <b>Bottom bars:</b> how much that moved in the last 10 minutes. Past &plusmn;0.5 the bar lights (orange up, blue down): on 18 SPX days the next 15 minutes then moved about 2&times; as much as usual (18&ndash;25 pts vs ~10), but up or down was 50/50 &mdash; it warns of <b>size, not direction</b>. 12/02: IV climbed from &minus;1.1 to &minus;0.5&sigma; from 3:00 to 3:50 with price flat, then SPX fell 17 pts in 10 min; the bars lit at 3:54. <b>Click the tile</b> to open it full page (Esc or click to close).</dd>
+          <dt>Alerts (numbered circles)</dt><dd>Hover the chart at a numbered circle: the card names the alert and its time. (The separate &ldquo;Today&rsquo;s alerts&rdquo; list was removed 12/02.) The Fuel tile adds <b>&ldquo;IV waking up&rdquo;</b> when ATM IV jumps 0.5&sigma; or more in 10 minutes: a bigger move is likely, direction unknown.</dd>
         </dl>
 
         <h4>How to read price and volume together</h4>
@@ -3754,7 +3753,9 @@ function tfDrawFuel(P,i){ const el=document.getElementById("tfFuel"); if(!el) re
     `<div class="fl"><span style="color:#9cc3ff">cheap = small moves</span><span style="color:#AAAAAA">normal</span><span style="color:#ffb27a">rich = big moves</span></div>`+
     `<div class="fb">Next hour, options price about ${st.sym==="SPX"?"±"+hr.toFixed(0)+" pts":"±$"+hr.toFixed(2)}</div>`+
     `<div class="fn">${nr!=null?`A normal day at this minute: ${st.sym==="SPX"?"±"+nr.toFixed(0)+" pts":"±$"+nr.toFixed(2)}`:"Normal for this minute: waiting for skew_norm.json"}</div>`+
-    `<div class="fx">Tested on SPX 12/01: rich IV (+1σ) → ~53 pt hourly range vs ~29 normal. Size, not direction.</div>`; }
+    `<div class="fx">Tested on SPX 12/01: rich IV (+1σ) → ~53 pt hourly range vs ~29 normal. Size, not direction.</div>`;
+  { let a=null; for(let q=i;q>=0;q--){ if(P[q].m<=p.m-10){ a=P[q]; break; } }   // 2026-12-02 16:33 'IV waking up' (size warning, not direction)
+    if(a&&a.za!=null&&z!=null&&p.m-a.m<=12){ const d=z-a.za; if(Math.abs(d)>=0.5) el.insertAdjacentHTML("beforeend",`<div class="fw" style="background:${d>0?"#5c3a1e":"#1e3a5c"};color:#fff">${d>0?"⚠ IV waking up":"IV dropping fast"}: ${(d>0?"+":"−")+Math.abs(d).toFixed(1)}σ in 10 min. A bigger move is likely in the next 15 min (about 2× normal on 18 SPX days). Direction unknown.</div>`); } } }
 function tfDrawLeft(P,i){ const cv=document.getElementById("tfLeftC"), hd=document.getElementById("tfLeftH"); if(!cv) return; const {ctx,w,h}=fitCanvas(cv); ctx.clearRect(0,0,w,h);
   ctx.fillStyle="#000"; ctx.fillRect(0,0,w,h); const p=P[i]; if(!p) return; const live=TF.hov==null; const left=Math.max(0,Math.round(live?minsToClose(liveClock()):960-p.m)); if(hd) hd.textContent=`Left to the close (${left} min)`;   // 12/02 14:19 fix: live clock, not the last log minute
   let hi=-1e18,lo=1e18; for(let q=0;q<=i;q++){ hi=Math.max(hi,P[q].S); lo=Math.min(lo,P[q].S); } const up=hi-p.S, dn=p.S-lo, sv=p.str;
@@ -3768,19 +3769,29 @@ function tfDrawLeft(P,i){ const cv=document.getElementById("tfLeftC"), hd=docume
   mark(up,"#FFE14D",`high +${up.toFixed(sd)}`); mark(-dn,"#9cc3ff",`low −${dn.toFixed(sd)}`);
   ctx.textAlign="left"; ctx.fillStyle="#C9D5E3"; ctx.font="13px "+C("--font"); ctx.fillText(`Green = what options price to 4:00. A move past it is unusual.`,8,h-8); }
 function tfDrawIv(P){ const cv=document.getElementById("tfIvC"); if(!cv) return; const {ctx,w,h}=fitCanvas(cv); ctx.clearRect(0,0,w,h); ctx.fillStyle="#000"; ctx.fillRect(0,0,w,h);
-  // 12/02 14:18 (Mithil: "too flat"): today's 0DTE ATM IV in % against its normal for each minute (grey dashed) and the +-1 sigma band,
-  // auto-scaled, so the intraday shape shows; the sigma read is in the Fuel tile.
-  const pl=40,pr=8,top=10,bot=h-22,X=tfAxisX(w,pl,pr); const Q=P.filter(p=>p.atm>0); if(!Q.length) return;
-  const vals=[]; for(const p of Q){ vals.push(p.atm*100); if(p.ma!=null){ p._sd=p.sa>0?p.sa:null; vals.push(p.ma*100); if(p._sd) vals.push((p.ma+p._sd)*100,(p.ma-p._sd)*100); } }
-  let lo=Math.min(...vals), hi=Math.max(...vals); const pad=Math.max((hi-lo)*0.08,0.5); lo-=pad; hi+=pad; const Y=v=>top+(hi-v)/(hi-lo)*(bot-top);
-  ctx.font="13px "+C("--font"); ctx.fillStyle="#C9D5E3"; for(let m=600;m<=960;m+=60) ctx.fillText(tlabel(m).replace(":00",""),X(m)-6,h-6);
-  ctx.fillStyle="#E6EDF5"; for(let q=0;q<=3;q++){ const v=lo+(hi-lo)*q/3; ctx.fillText(v.toFixed(0)+"%",2,Y(v)+4); }
-  const B=Q.filter(p=>p.ma!=null&&p._sd);
-  if(B.length){ ctx.fillStyle="rgba(170,170,170,.16)"; ctx.beginPath(); B.forEach((p,n)=>n?ctx.lineTo(X(p.m),Y((p.ma+p._sd)*100)):ctx.moveTo(X(p.m),Y((p.ma+p._sd)*100)));
-    for(let n=B.length-1;n>=0;n--) ctx.lineTo(X(B[n].m),Y((B[n].ma-B[n]._sd)*100)); ctx.closePath(); ctx.fill();
-    tfLine(ctx,B.map(p=>[X(p.m),Y(p.ma*100)]),"#AAAAAA",1.6,[5,4]); }
-  tfLine(ctx,Q.map(p=>[X(p.m),Y(p.atm*100)]),"#FFE14D",2.6);
-  ctx.font="13px "+C("--font"); ctx.fillStyle="#FFE14D"; ctx.fillText("━ today",pl+4,top+12); ctx.fillStyle="#AAAAAA"; ctx.fillText("╍ normal · band = ±1σ",pl+70,top+12);
+  // 2026-12-02 16:33 (Mithil: small changes hard to see, no trend): top = 0DTE ATM IV vs its normal for this minute in sigma, zoomed
+  // (blue below 0 = cheap / smaller moves, orange above = rich / bigger moves); bottom = change over the last 10 min in sigma, lit past +-0.5
+  // (18 SPX days: next-15-min move ~2x the flat-IV minutes, direction 50/50 - size, not direction). Click the tile = full page.
+  const big=!!(cv.parentElement&&cv.parentElement.classList.contains("big")), fs=big?16:13;
+  const pl=big?54:40,pr=8,top=12,mid=Math.round(h*0.6),bot=h-22,X=tfAxisX(w,pl,pr), Q=P.filter(p=>p.za!=null);
+  ctx.font=fs+"px "+C("--font"); ctx.fillStyle="#C9D5E3"; for(let m=600;m<=960;m+=(big?30:60)) ctx.fillText(big?tlabel(m):tlabel(m).replace(":00",""),X(m)-(big?17:6),h-6);
+  if(!Q.length){ ctx.fillText("waiting for the normal (skew_norm.json)",pl+6,top+20); return; }
+  let R=1.2; for(const p of Q) R=Math.max(R,Math.abs(p.za)); R=Math.min(Math.ceil(R*1.15*2)/2,5);
+  const Y=v=>top+(R-Math.max(-R,Math.min(R,v)))/(2*R)*(mid-top-8);
+  for(const [sgn,col] of [[-1,"rgba(30,144,255,.30)"],[1,"rgba(255,140,0,.38)"]]){ ctx.fillStyle=col; ctx.beginPath(); ctx.moveTo(X(Q[0].m),Y(0));
+    for(const p of Q) ctx.lineTo(X(p.m),Y(sgn>0?Math.max(p.za,0):Math.min(p.za,0))); ctx.lineTo(X(Q[Q.length-1].m),Y(0)); ctx.closePath(); ctx.fill(); }
+  tfLine(ctx,[[pl,Y(0)],[w-pr,Y(0)]],"#888",1); for(const v of [1,-1]) tfLine(ctx,[[pl,Y(v)],[w-pr,Y(v)]],"#AAAAAA",1.5,[2,4]);
+  tfLine(ctx,Q.map(p=>[X(p.m),Y(p.za)]),"#FFE14D",big?3:2.4);
+  ctx.fillStyle="#E6EDF5"; for(const v of [R,1,0,-1,-R]) ctx.fillText((v>0?"+":v<0?"−":"")+Math.abs(+v.toFixed(1))+"σ",2,Y(v)+4);
+  const L=Q[Q.length-1]; ctx.font="bold "+fs+"px "+C("--font"); ctx.fillStyle="#FFE14D";
+  ctx.fillText(`IV ${(L.atm*100).toFixed(1)}% · ${(L.za>=0?"+":"−")+Math.abs(L.za).toFixed(2)}σ vs normal · blue = cheap, orange = rich`,pl+6,top+fs);
+  const by=new Map(Q.map(p=>[p.m,p])), ch=Q.map(p=>{ const a=by.get(p.m-10); return [p.m,a?p.za-a.za:null]; });
+  let R2=0.8; for(const [,c] of ch) if(c!=null) R2=Math.max(R2,Math.abs(c)); R2=Math.min(R2*1.1,3);
+  const y0=(mid+bot)/2, Y2=v=>y0-Math.max(-R2,Math.min(R2,v))/R2*((bot-mid)/2-4), bw=Math.max(1,(X(TF_X0+1)-X(TF_X0))*0.9);
+  for(const [m,c] of ch){ if(c==null) continue; ctx.fillStyle=c>=0.5?"#FF8C00":c<=-0.5?"#1E90FF":"#555"; const y=Y2(c); ctx.fillRect(X(m)-bw/2,Math.min(y,y0),bw,Math.max(1,Math.abs(y-y0))); }
+  tfLine(ctx,[[pl,y0],[w-pr,y0]],"#666",1); for(const v of [0.5,-0.5]) tfLine(ctx,[[pl,Y2(v)],[w-pr,Y2(v)]],"#AAAAAA",1.5,[2,4]);
+  ctx.font=fs+"px "+C("--font"); ctx.fillStyle="#E6EDF5"; ctx.fillText("+0.5",2,Y2(0.5)+4); ctx.fillText("−0.5",2,Y2(-0.5)+4);
+  ctx.fillStyle="#C9D5E3"; ctx.fillText("10-min change (σ) · past ±0.5 = bigger move likely, direction unknown",pl+6,mid+fs);
   if(TF.hov!=null) tfLine(ctx,[[X(TF.hov),top],[X(TF.hov),bot]],"rgba(255,255,255,.7)",1); }
 function tfEvList(ev){ return ev.filter(e=>/_(high|low|mid|late)$/.test(e.kind)); }   // numbered on the How-rich chart + in Today's alerts
 function tfAlerts(P,ev){ const el=document.getElementById("tfAlerts"); if(!el) return; const L=P[P.length-1];
@@ -3831,7 +3842,8 @@ function tfDrawQuad(P){ const cv=document.getElementById("tfQuadC"); if(!cv) ret
 function tfCard(P,m,which){ const el=document.getElementById("tfCard"); if(!el) return; if(m==null){ el.hidden=true; return; }
   let p=null; for(const q of P) if(q.m<=m) p=q; if(!p){ el.hidden=true; return; } const f=x=>x==null?"–":(x>=0?"+":"")+x.toFixed(1);
   const sp=tfSpikes(st.sym).filter(s=>Math.abs(s.m-p.m)<=1).map(s=>s.x).reduce((a,b)=>Math.max(a,b),0);
-  el.innerHTML=`<b>${tlabel(p.m)}</b> · ${st.sym} ${fmtN(p.S,1)}<br>Calls ${f(p.zc)} σ ${p.zc>=1.5?"(rich)":p.zc<=-1.5?"(cheap)":"(normal)"}<br>Puts ${f(p.pr)} σ ${p.pr>=1.5?"(rich)":p.pr<=-1.5?"(cheap)":"(normal)"}<br>`+
+  const evs=TF.last?tfEvList(TF.last.ev):[], ai=evs.findIndex(e=>Math.abs(e.m-p.m)<=2);   // 12/02 16:33: alert words on hover (alerts tile removed)
+  el.innerHTML=`${ai>=0?`<b style="color:#FFE14D">Alert ${ai+1}</b> · ${TF_KIND[evs[ai].kind]||evs[ai].kind} at ${tlabel(evs[ai].m)}<br>`:""}<b>${tlabel(p.m)}</b> · ${st.sym} ${fmtN(p.S,1)}<br>Calls ${f(p.zc)} σ ${p.zc>=1.5?"(rich)":p.zc<=-1.5?"(cheap)":"(normal)"}<br>Puts ${f(p.pr)} σ ${p.pr>=1.5?"(rich)":p.pr<=-1.5?"(cheap)":"(normal)"}<br>`+
     `Put buying ${p.txp!=null?p.txp.toFixed(1)+"×":"–"} · call buying ${p.txc!=null?p.txc.toFixed(1)+"×":"–"} normal<br>${sp?"Re-price spike "+sp.toFixed(1)+"×":"No re-price spike"}`;
   el.hidden=false; const g=TF.geo[which]; const x=g?g.X(p.m):0; const cv=document.getElementById(which==="flex"?"tfFlexC":which==="px"?"tfPxC":"tfTiltC");
   el.style.left=(x>(g?g.w/2:0)?Math.max(8,x-260):x+14)+"px"; el.style.top=((cv?cv.offsetTop:0)+12)+"px"; }
@@ -3854,6 +3866,8 @@ function tfHoverDraw(){ const T=TF.last; if(!T||!st.skTf) return; { const ix=tfP
 function tfBind(){ const btn=document.getElementById("skTfBtn"); if(btn) btn.addEventListener("click",()=>{ st.skTf=!st.skTf; save("skTf",st.skTf?"1":"0"); render(); });
   { const ob=document.getElementById("skOldBtn"); if(ob) ob.addEventListener("click",()=>{ st.skOld=!st.skOld; save("skOld",st.skOld?"1":"0"); render(); }); }
   document.querySelectorAll("#tfMode button").forEach(b=>b.addEventListener("click",()=>{ TF.mode=b.dataset.v; save("skTfMode",TF.mode); render(); }));
+  { const bx=document.getElementById("tfIvBox"); if(bx){ const tg=on=>{ bx.classList.toggle("big",on); bx.title=on?"Click or Esc to close":"Click to open full page (Esc or click again to close)"; tfHoverDraw(); };   // 12/02 16:33 click = full page
+    bx.addEventListener("click",()=>tg(!bx.classList.contains("big"))); document.addEventListener("keydown",e=>{ if(e.key==="Escape"&&bx.classList.contains("big")) tg(false); }); } }
   for(const [id,which] of [["tfPxC","px"],["tfTiltC","tilt"],["tfFlexC","flex"]]){ const cv=document.getElementById(id); if(!cv) continue;
     const mv=e=>{ const g=TF.geo[which]; if(!g) return; const r=cv.getBoundingClientRect(), x=e.clientX-r.left; if(x<g.pl) return;
       TF.hov=Math.round(TF_X0+(x-g.pl)/(g.w-g.pl-g.pr)*(TF_X1-TF_X0)); TF.hovW=which; tfHoverDraw(); };
