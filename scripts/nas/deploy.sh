@@ -9,6 +9,12 @@
 #    --no-build                   pull the tarball only, skip the image rebuild
 #                                 (use for scripts/-layout-only changes: run_job.sh
 #                                  bind-mounts host scripts/, so no rebuild needed)
+#    --files <sha> <path> ...     FAST pull (2026-12-02): fetch only these files at
+#                                 commit <sha> from raw.githubusercontent.com instead
+#                                 of the ~104 MB tarball (~90% research PDFs + data the
+#                                 NAS never uses). Pinned to the sha, so no CDN-cache lag.
+#                                 Any fetch failure (deleted file, network) falls back
+#                                 to the full tarball automatically.
 #    --fresh                      full rebuild with --no-cache (re-installs every
 #                                 package + Chromium; only for a package problem or
 #                                 a periodic base-image refresh)
@@ -38,10 +44,19 @@ TARBALL=https://github.com/rammpatel2013-sudo/trading-intel/tarball/main
 BUILD=1
 NOCACHE=""
 RUN=""
+SHA=""
+FILES=""
+RAW=https://raw.githubusercontent.com/rammpatel2013-sudo/trading-intel
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-build) BUILD=0 ;;
+    --files)
+      shift; SHA="$1"
+      while [ $# -gt 1 ]; do
+        case "$2" in --*) break ;; esac
+        shift; FILES="$FILES $1"
+      done ;;
     --fresh) NOCACHE="--no-cache" ;;
     --run) shift; RUN="$*"; break ;;  # greedy: everything after --run is the job list
     *) echo "deploy.sh: unknown arg: $1" >&2; exit 2 ;;
@@ -51,12 +66,34 @@ done
 
 cd "$REPO"
 
-echo "== [1/3] pull tarball =="
-curl -L "$TARBALL" -o /tmp/ti.tar.gz
+full_pull() {
+  echo "== [1/3] pull tarball =="
+  curl -L "$TARBALL" -o /tmp/ti.tar.gz
+  echo "== [2/3] extract (.env / secrets preserved) =="
+  tar xzf /tmp/ti.tar.gz --strip-components=1
+  rm -f /tmp/ti.tar.gz   # 2026-10-28: the 104 MB tarball was being left behind in /tmp
+}
 
-echo "== [2/3] extract (.env / secrets preserved) =="
-tar xzf /tmp/ti.tar.gz --strip-components=1
-rm -f /tmp/ti.tar.gz   # 2026-10-28: the 104 MB tarball was being left behind in /tmp
+fast_pull() {
+  echo "== [1/3] fast pull: $(echo $FILES | wc -w) file(s) at ${SHA} =="
+  for f in $FILES; do
+    mkdir -p "$(dirname "$f")"
+    if ! curl -fsSL "$RAW/$SHA/$f" -o "$f.part"; then
+      echo "   fetch failed: $f"
+      rm -f "$f.part"
+      return 1
+    fi
+    mv -f "$f.part" "$f"
+    echo "   ok  $f"
+  done
+  echo "== [2/3] (no tarball to extract) =="
+}
+
+if [ -n "$SHA" ] && [ -n "$FILES" ]; then
+  fast_pull || { echo "== fast pull failed -> full tarball =="; full_pull; }
+else
+  full_pull
+fi
 
 if [ "$BUILD" = "1" ]; then
   echo "== [3/3] docker build ${NOCACHE:-(cached layers)} =="

@@ -60,6 +60,8 @@ shift
 shift
 
 set "FILES="
+set "FWDLIST="
+set "STAGED="
 REM NEEDBUILD stays empty while every path is under scripts\ -- those are
 REM bind-mounted on the NAS, so the tarball pull alone deploys them and the
 REM (slow) --no-cache image rebuild is skipped automatically. --staged can't be
@@ -69,7 +71,8 @@ set "NEEDBUILD="
 if "%~1"=="" goto done_collect
 set "P=%~1"
 set FILES=!FILES! "!P!"
-if /i "!P!"=="--staged" set "NEEDBUILD=1"
+if /i not "!P!"=="--staged" set "FWDLIST=!FWDLIST! !P!"
+if /i "!P!"=="--staged" (set "NEEDBUILD=1" & set "STAGED=1")
 if /i not "!P:~0,8!"=="scripts\" if /i not "!P:~0,8!"=="scripts/" set "NEEDBUILD=1"
 shift
 goto collect
@@ -92,6 +95,17 @@ if not defined NEEDBUILD (
   set "RUNARG=--no-build"
   echo scripts\-only change: pull only, image rebuild skipped.
 )
+REM 2026-12-02 FAST PULL: hand the NAS the exact files + commit, so it fetches
+REM a few KB instead of the ~104 MB tarball (the slow 0-100%% curl bar). --staged
+REM (no file list) or TI_FULL_PULL=1 keeps the full tarball.
+set "FASTARG="
+if defined STAGED set "TI_FULL_PULL=1"
+if not defined TI_FULL_PULL (
+  for /f %%s in ('git rev-parse HEAD') do set "SHA=%%s"
+  set "FWD=!FWDLIST:\=/!"
+  set "FASTARG=--files !SHA! !FWD!"
+)
+set "RUNARG=!RUNARG! !FASTARG!"
 if defined JOBS set "RUNARG=!RUNARG! --run !JOBS!"
 ssh -t drmithil@192.168.1.211 "sudo sh /var/services/homes/drmithil/trading-intel/scripts/nas/deploy.sh !RUNARG!"
 if !errorlevel! neq 0 ( echo [WARN] NAS step returned nonzero — check output above. & exit /b 1 )

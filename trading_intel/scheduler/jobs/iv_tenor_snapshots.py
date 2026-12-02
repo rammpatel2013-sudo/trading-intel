@@ -119,6 +119,26 @@ def clean_term_mask(dte: np.ndarray, atm: np.ndarray) -> np.ndarray:
     return out
 
 
+#: Index roots whose 25d put IV always sits above the 25d call IV. On 12/01 SPX banked
+#: put 14% / call 32% (1M) and put 9% / call 64% (3M) — the whole surface was broken,
+#: so the neighbour filter above could not see it (every expiry agreed). A row like
+#: that is skipped instead of written.
+_INDEX_ROOTS = frozenset({"SPX", "SPY", "QQQ", "IWM", "DIA", "NDX", "RUT", "XSP"})
+_SKEW_FLIP_TOL = 0.03
+
+
+def row_is_sane(symbol: str, row: dict) -> bool:
+    """False for a constant-maturity row that cannot be real (skip it, don't bank it)."""
+    atm = row.get("iv_atm")
+    if atm is not None and not (_IV_MIN < atm < 1.0):
+        return False
+    put25, call25 = row.get("iv_put_25d"), row.get("iv_call_25d")
+    if symbol.upper() in _INDEX_ROOTS and put25 is not None and call25 is not None:
+        if put25 < call25 - _SKEW_FLIP_TOL:
+            return False
+    return True
+
+
 def _delta_col(deltas: np.ndarray, target: float) -> int:
     """Column index of the delta grid point nearest ``target`` (in percent)."""
     return int(np.argmin(np.abs(deltas - float(target))))
@@ -194,6 +214,16 @@ def build_rows(
                 for x in (iv_atm, iv_call_15d, iv_put_15d, iv_call_25d, iv_put_25d)
             ):
                 continue  # nothing interpolated at this tenor — skip the row
+
+            row = {
+                "iv_atm": iv_atm,
+                "iv_put_25d": iv_put_25d,
+                "iv_call_25d": iv_call_25d,
+            }
+            if not row_is_sane(symbol, row):
+                log.warning("iv_tenor.row_rejected", symbol=symbol, tenor=int(tenor),
+                            iv_atm=iv_atm, iv_put_25d=iv_put_25d, iv_call_25d=iv_call_25d)
+                continue
 
             records.append(
                 {
