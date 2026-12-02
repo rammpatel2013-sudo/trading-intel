@@ -3,7 +3,9 @@
 Mithil 12/01: day trades + 1-6 week swings; "high of the day ... to see if BO or breakdown working or not";
 "volume at specific spot ... how IV changing from ATM vs OTM base on Lakha that wall going to hold or not".
 
-Every minute 09:30-16:00 ET (one CVForge FMP ``quote`` per name - CVForge allows ~830/min):
+Every minute 09:30-16:00 ET (one CVForge FMP ``quote`` per name - CVForge allows ~830/min; 2026-12-02: that quote
+answers 502 for stocks / ETFs, so after 3 failures a name reads today's FMP 1-minute bars instead - last close,
+session high / low, summed volume; up to 1 minute behind):
     break events (trading_intel/daytrade/tracker.py) -> dt_events, Telegram for the first of each kind per name
 Every WALL_EVERY minutes from 09:45 (3 optionsdata.ai calls per name; limit ~520/min):
     weekly-expiry (next Friday) call / put wall + ATM / wall-strike IV, bid / ask, day volume -> wall_reads,
@@ -97,14 +99,53 @@ def load_states(session, names: list[str], day: date) -> dict[str, TR.NameState]
     return out
 
 
-def quotes(cv, names: list[str]) -> dict[str, dict]:  # noqa: ANN001
+_QUOTE_BAD: dict[str, int] = {}     # symbol -> consecutive quote failures (CVForge FMP quote 502s for stocks, 12/02)
+
+
+def bars_quote(cv, sym: str, day: date) -> dict | None:  # noqa: ANN001
+    """A quote-shaped dict from today's FMP 1-minute bars (works when the quote endpoint does not):
+    price = last close, dayHigh / dayLow = session high / low so far, volume = sum, open = first open."""
     from trading_intel.clients.symbols import vendor_symbol
 
-    def one(s: str) -> tuple[str, dict | None]:
+    raw = cv.fmp("historical-chart/1min", {"symbol": vendor_symbol(sym, "fmp") or sym,
+                                           "from": day.isoformat(), "to": day.isoformat()})
+    rows = []
+    for r in raw if isinstance(raw, list) else []:
         try:
-            raw = cv.fmp("quote", {"symbol": vendor_symbol(s, "fmp") or s})
-            row = raw[0] if isinstance(raw, list) and raw else raw if isinstance(raw, dict) else None
-            return s, row
+            t = datetime.strptime(str(r["date"])[:16], "%Y-%m-%d %H:%M")
+        except (KeyError, ValueError):
+            continue
+        if t.date() == day and time(9, 30) <= t.time() < time(16, 0) and r.get("close"):
+            rows.append((t, float(r.get("open") or r["close"]), float(r.get("high") or r["close"]),
+                         float(r.get("low") or r["close"]), float(r["close"]), float(r.get("volume") or 0)))
+    if not rows:
+        return None
+    rows.sort()
+    return {"price": rows[-1][4], "dayHigh": max(x[2] for x in rows), "dayLow": min(x[3] for x in rows),
+            "open": rows[0][1], "volume": sum(x[5] for x in rows), "previousClose": None,
+            "bar_time": rows[-1][0].strftime("%H:%M"), "src": "bars"}
+
+
+def quotes(cv, names: list[str], day: date | None = None) -> dict[str, dict]:  # noqa: ANN001
+    """One quote per name: FMP ``quote`` first; after 3 failures in a row a name switches to its 1-minute bars
+    (12/02: CVForge's FMP quote answered 502 for every stock and ETF; only ^GSPC worked)."""
+    from trading_intel.clients.symbols import vendor_symbol
+
+    day = day or now_et().date()
+
+    def one(s: str) -> tuple[str, dict | None]:
+        if _QUOTE_BAD.get(s, 0) < 3:
+            try:
+                raw = cv.fmp("quote", {"symbol": vendor_symbol(s, "fmp") or s})
+                row = raw[0] if isinstance(raw, list) and raw else raw if isinstance(raw, dict) else None
+                if row and row.get("price"):
+                    _QUOTE_BAD[s] = 0
+                    return s, row
+            except Exception:  # noqa: BLE001
+                pass
+            _QUOTE_BAD[s] = _QUOTE_BAD.get(s, 0) + 1
+        try:
+            return s, bars_quote(cv, s, day)
         except Exception:  # noqa: BLE001 - a missed minute is fine
             return s, None
 
@@ -279,7 +320,9 @@ def main(argv: list[str] | None = None) -> int:
         if not a.once and ts.time() < TR.OPEN:
             _time.sleep(20)
             continue
-        q = quotes(cv, names)
+        q = quotes(cv, names, day)
+        if not q:
+            print(f"{ts:%H:%M} no quotes for any name", flush=True)
         alerts: list[str] = []
         with SF() as s:
             for sym, row in q.items():

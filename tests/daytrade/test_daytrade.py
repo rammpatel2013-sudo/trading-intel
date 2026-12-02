@@ -124,3 +124,32 @@ def test_wall_row_with_fake_optionsdata(tmp_path, monkeypatch):
     TR.on_quote(st, q(100.2, 100.5, 99.8), t(10, 5))
     m.page(date(2026, 12, 1), t(10, 5), ["AAA"], {"AAA": "your list"}, {"AAA": st}, {"AAA": row}, [])
     assert "AAA" in (tmp_path / "p.html").read_text() and (tmp_path / "latest.json").exists()
+
+
+def test_quote_falls_back_to_one_minute_bars_20261202():
+    import importlib.util
+    from datetime import date
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location("dtl2", Path(__file__).resolve().parents[2] / "scripts" / "daytrade_live.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+
+    class CV:
+        def __init__(self):
+            self.calls = []
+
+        def fmp(self, ep, p):
+            self.calls.append(ep)
+            if ep == "quote":
+                raise RuntimeError("502")
+            return [{"date": "2026-12-02 09:31:00", "open": 10, "high": 10.5, "low": 9.8, "close": 10.2, "volume": 100},
+                    {"date": "2026-12-02 09:30:00", "open": 9.9, "high": 10.1, "low": 9.7, "close": 10.0, "volume": 50},
+                    {"date": "2026-12-02 09:25:00", "open": 9, "high": 20, "low": 1, "close": 9, "volume": 999}]
+
+    cv = CV()
+    d = date(2026, 12, 2)
+    for _ in range(4):
+        q = m.quotes(cv, ["AAA"], d)["AAA"]
+    assert q["price"] == 10.2 and q["dayHigh"] == 10.5 and q["dayLow"] == 9.7 and q["volume"] == 150 and q["open"] == 9.9
+    assert cv.calls.count("quote") == 3                     # after 3 failures it stops asking for the quote
