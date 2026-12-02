@@ -81,3 +81,16 @@ console.log(JSON.stringify(out));
 
     got = json.loads(r.stdout.strip().splitlines()[-1])
     assert got == {"line": True, "poly": True, "chip_px": True, "gap": True, "stale": True, "off_clear": True}, got
+
+
+def test_day_trade_names_from_todays_file_only_20261202(tmp_path):
+    import json
+
+    f = tmp_path / "daytrade.json"
+    f.write_text(json.dumps({"day": "2026-12-02", "names": [{"symbol": s} for s in "BE SN XYZ LSCC WSM EXTRA".split()]}))
+    SF._DT.update(at=0.0, names=[])
+    assert SF.dt_names(str(f), "2026-12-02") == ["BE", "SN", "XYZ", "LSCC", "WSM"]          # max 5
+    SF._DT.update(at=0.0)
+    assert SF.dt_names(str(f), "2026-12-03") == []                                         # yesterday's file: none
+    assert SF.od_only((229.5, NOW - 1), NOW) == {"px": 229.5, "src": "od", "age": 1.0}
+    assert SF.od_only((229.5, NOW - 60), NOW)["src"] == "stale"

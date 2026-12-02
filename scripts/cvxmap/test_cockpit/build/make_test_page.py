@@ -25,11 +25,13 @@ push line only.
 file's "zones", per-minute VIX option volume bars, and a whales-vs-crowd pane (lots) + tape box from vix_whales_live.json
 (whales feed). Only while the Strike map is ON; off = nothing drawn or fetched.
 """
-import sys, hashlib, os
+import sys, hashlib, os, json
 src, out = sys.argv[1], sys.argv[2]
 P = open(src, encoding="utf-8").read()
 PROD_SHA = hashlib.sha256(P.encode("utf-8")).hexdigest()
-assert PROD_SHA.startswith("e82d8f4047d6fc2d"), "production page is not the locked version: " + PROD_SHA[:16]
+# 2026-12-02: the expected hash is read from LOCK.json (was a hard-coded prefix that every re-lock had to move by hand)
+LOCKED = json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "LOCK.json"), encoding="utf-8"))["files"]["scripts/cvxmap/cvx_cockpit.html"]
+assert PROD_SHA == LOCKED, "production page is not the locked version: " + PROD_SHA[:16] + " vs LOCK.json " + LOCKED[:16]
 HERE = os.path.dirname(os.path.abspath(__file__))
 MOD = open(os.path.join(HERE, "tg_module.js"), encoding="utf-8").read()
 UI = open(os.path.join(HERE, "tg_ui.js"), encoding="utf-8").read()
@@ -43,7 +45,8 @@ FP = open(os.path.join(HERE, "tg_flowpanel.js"), encoding="utf-8").read()   # 20
 OP = open(os.path.join(HERE, "tg_orbsplus.js"), encoding="utf-8").read()   # 2026-11-21 Orbs+ (replay features live)
 BK = open(os.path.join(HERE, "tg_books.js"), encoding="utf-8").read()   # 2026-11-25 Books 30d (MAP +-300, Week 1-7, All to 31 days)
 FS = open(os.path.join(HERE, "tg_spot.js"), encoding="utf-8").read()   # 2026-12-01 Fast spot v2 (display only)
-MOD = MOD.replace("__TG_PAGE_V__", "test-" + hashlib.sha256((MOD + UI + DL + LN + PF + CO + SM + VS + FP + OP + BK + FS).encode("utf-8")).hexdigest()[:12])
+DT = open(os.path.join(HERE, "tg_dtrade.js"), encoding="utf-8").read()   # 2026-12-02 Day trade tab (top 5, live price)
+MOD = MOD.replace("__TG_PAGE_V__", "test-" + hashlib.sha256((MOD + UI + DL + LN + PF + CO + SM + VS + FP + OP + BK + FS + DT).encode("utf-8")).hexdigest()[:12])
 H = P
 def rep(old, new, count=1):
     global H
@@ -80,6 +83,18 @@ CSS = """<style>
 .tgopseg button[aria-pressed=true]{background:#1F8FC4;color:#fff}
 .tgop{border:1px dashed #ffcc00;border-radius:8px;margin-top:8px;padding:6px 8px;font-size:16px;line-height:1.5;color:#fff;background:var(--pane)}
 .tgop canvas{display:block;width:100%;height:260px;margin-top:4px}
+#tabDtrade{overflow-y:auto;padding:8px 10px;color:#f2f5f8;font:15px system-ui,sans-serif}
+#tabDtrade .dthead{font-size:16px;margin:2px 0 8px} #tabDtrade .dthead span{color:#c9d4e3}
+#tabDtrade .dtgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(440px,1fr));gap:10px}
+body.phone #tabDtrade .dtgrid{grid-template-columns:1fr}
+#tabDtrade .dtcard{background:var(--pane);border:1px solid var(--rule);border-radius:9px;padding:8px 10px}
+#tabDtrade .dtc1{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap} #tabDtrade .dtsym{font-size:22px;letter-spacing:.03em}
+#tabDtrade .dtpx{font-size:24px;font-variant-numeric:tabular-nums} #tabDtrade .dtchg{font-size:16px;font-weight:700} #tabDtrade .dtage{font-size:13px;color:#8a94a3}
+#tabDtrade .dtwhy{font-size:13px;color:#9aa6b6;margin:2px 0 4px} #tabDtrade .dtc2{display:flex;flex-wrap:wrap;gap:5px;align-items:center;font-size:14px}
+#tabDtrade .dtchip{border:1px solid #556;border-radius:5px;padding:1px 6px;font-weight:600} #tabDtrade .dtwall{margin-left:4px;font-weight:600}
+#tabDtrade canvas.dtc{display:block;width:100%;height:230px;margin-top:6px}
+#tabDtrade .dtev{margin-top:12px} #tabDtrade .dtev ul{list-style:none;padding:0;margin:4px 0;columns:2 360px} #tabDtrade .dtev li{margin:2px 0;break-inside:avoid}
+#tabDtrade .dtt{color:#8a94a3;font-variant-numeric:tabular-nums} #tabDtrade .dtsub{color:#8a94a3;font-size:13px}
 </style>"""
 
 # 1. title + bar
@@ -90,7 +105,7 @@ rep("let MAP_T1 = 16*60; const MAP_T0 = 8*60, MAP_STEP = 2, MAP_SUB = 2, MAP_OPE
     "let MAP_T1 = 16*60; const MAP_T0 = 8*60, MAP_STEP = 2, MAP_SUB = 2, MAP_OPEN = 9*60+30;   // TEST: MAP_T1 is let (A5)")
 # 3. module after PHI
 anchor = "const PHI = x => Math.exp(-x*x/2)*0.398942280401433;\n"
-rep(anchor, anchor + MOD + "\n" + DL + "\n" + LN + "\n" + PF + "\n" + CO + "\n" + SM + "\n" + VS + "\n" + FP + "\n" + OP + "\n" + BK + "\n" + FS + "\n")
+rep(anchor, anchor + MOD + "\n" + DL + "\n" + LN + "\n" + PF + "\n" + CO + "\n" + SM + "\n" + VS + "\n" + FP + "\n" + OP + "\n" + BK + "\n" + FS + "\n" + DT + "\n")
 # 4. E2 inside smileBeta
 rep("function smileBeta(k,S,dte){ if(!SB) return null; ",
     "function smileBeta(k,S,dte){ if(!SB) return null; if(TG.e2){ const bs=tgBetaSmooth(k,S,dte); if(bs!=null) return bs; } ")
@@ -258,6 +273,16 @@ rep('<div class="spot"><b id="spot">–</b><span class="chg" id="chg"></span></d
     '<div class="spot"><b id="spot">–</b><span id="tgFsHdr"></span><span class="chg" id="chg"></span></div>')
 rep('tgSmDraw(ctx,{Y:Yk,x0:padL,x1:w-padR,yMin:padT,yMax:h-padB},"labels");   // TEST SM\n',
     'tgSmDraw(ctx,{Y:Yk,x0:padL,x1:w-padR,yMin:padT,yMax:h-padB},"labels");   // TEST SM\n  try{ tgFsPaint(); }catch(e){ console.error(e); }   // TEST FS\n')
+# 25. (2026-12-02) DAY TRADE tab (tg_dtrade.js): the top 5 picked at 09:29 by scripts/daytrade_live.py
+#     (data/test/daytrade.json, every minute) with the live price from spot_feed.py (spot.json .dt, every 2 s).
+#     Own page in the Map & levels group, display only; production tabs untouched.
+rep('">Focus</button>', '">Focus</button>\n        <button data-tab="dtrade" aria-pressed="false" title="TEST Day trade: the top 5 names picked at 09:29 (your focus picks first, then last night\'s best setups) - live price, 30-min opening range, yesterday\'s high / low, call / put wall read and today\'s break events">Day trade</button>')
+rep('<main id="tabFocus" class="tab" hidden>', '<main id="tabDtrade" class="tab" hidden><div id="tgDtRoot"></div></main>\n  <main id="tabFocus" class="tab" hidden>')
+rep('"compass","fuse","focus"].includes(st.tab)', '"compass","fuse","focus","dtrade"].includes(st.tab)')
+rep('document.getElementById("tabFocus").hidden=st.tab!=="focus";',
+    'document.getElementById("tabFocus").hidden=st.tab!=="focus"; document.getElementById("tabDtrade").hidden=st.tab!=="dtrade";   /* TEST DT */')
+rep('  else if(st.tab==="focus"){ try{ renderFocusTab(se,d); }catch(e){ console.error(e); } }\n',
+    '  else if(st.tab==="dtrade"){ try{ if(!TG_DT.d) tgDtTick(); tgDtRender(); }catch(e){ console.error(e); } }   // TEST DT\n  else if(st.tab==="focus"){ try{ renderFocusTab(se,d); }catch(e){ console.error(e); } }\n')
 # 12. UI script before </body>
 rep("\n})();\n</script>\n</body>", "\n" + UI + "\n})();\n</script>\n</body>")
 open(out, "w", encoding="utf-8", newline="\n").write(H)

@@ -49,6 +49,7 @@ from trading_intel.daytrade import wallread as WR  # noqa: E402
 
 OUT_DIR = ROOT / "reports" / "daytrade"
 PAGE = ROOT / "reports" / "daytrade.html"
+TAB_JSON = ROOT / "scripts" / "cvxmap" / "data" / "test" / "daytrade.json"   # the test cockpit's Day trade tab
 MAX_NAMES = 5
 MIN_DV = 300e6
 MIN_PX = 20.0
@@ -103,7 +104,8 @@ def load_states(session, names: list[str], day: date) -> dict[str, TR.NameState]
 
     mins = int((datetime.combine(day, session_close(day)) - datetime.combine(day, TR.OPEN)).total_seconds() // 60)
     out = {s: TR.NameState(s, session_min=mins) for s in names}
-    rows = session.execute(select(EquityBar.symbol, EquityBar.date, EquityBar.high, EquityBar.low, EquityBar.volume)
+    rows = session.execute(select(EquityBar.symbol, EquityBar.date, EquityBar.high, EquityBar.low, EquityBar.close,
+                                  EquityBar.volume)
                            .where(EquityBar.symbol.in_(names), EquityBar.date < day,
                                   EquityBar.date >= day - timedelta(days=40))
                            .order_by(EquityBar.symbol, EquityBar.date)).all()
@@ -112,12 +114,13 @@ def load_states(session, names: list[str], day: date) -> dict[str, TR.NameState]
         by.setdefault(r.symbol, []).append(r)
     for s, rs in by.items():
         st = out[s]
-        st.prev_high, st.prev_low = rs[-1].high, rs[-1].low
+        st.prev_high, st.prev_low, st.prev_close = rs[-1].high, rs[-1].low, rs[-1].close
         vols = [r.volume for r in rs[-20:] if r.volume]
         st.avg_vol20 = sum(vols) / len(vols) if vols else None
     return out
 
 
+_BARS: dict[str, list] = {}         # symbol -> today's 1-minute bars as last read (the Day trade tab draws them)
 _QUOTE_BAD: dict[str, int] = {}     # symbol -> consecutive quote failures (CVForge FMP quote 502s for stocks, 12/02)
 
 
@@ -146,6 +149,7 @@ def bars_quote(cv, sym: str, day: date) -> dict | None:  # noqa: ANN001
     rows = _bars(cv, sym, day)
     if not rows:
         return None
+    _BARS[sym] = rows
     return {"price": rows[-1][4], "dayHigh": max(x[2] for x in rows), "dayLow": min(x[3] for x in rows),
             "open": rows[0][1], "volume": sum(x[5] for x in rows), "previousClose": None,
             "bar_time": rows[-1][0].strftime("%H:%M"), "src": "bars"}
@@ -296,6 +300,23 @@ def telegram(settings, lines: list[str]) -> None:  # noqa: ANN001
         pass
 
 
+_PATH: dict[str, list] = {}
+
+
+def path(sym: str, st: TR.NameState) -> list:
+    """[[minute-of-day, close], ...] for the tab chart: today's 1-minute bars when read, else the prices seen."""
+    rows = _BARS.get(sym)
+    if rows:
+        return [[t.hour * 60 + t.minute, round(c, 4)] for t, _o, _h, _l, c, _v in rows]
+    px, ts = (st.last or {}).get("price"), (st.last or {}).get("ts")
+    p = _PATH.setdefault(sym, [])
+    if px and isinstance(ts, datetime):
+        m = ts.hour * 60 + ts.minute
+        if not p or p[-1][0] != m:
+            p.append([m, round(px, 4)])
+    return p
+
+
 def page(day: date, ts: datetime, names: list[str], why: dict, states: dict, walls: dict, events: list) -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     data = {"day": day.isoformat(), "ts": ts.isoformat(timespec="minutes"), "names": []}
@@ -304,13 +325,19 @@ def page(day: date, ts: datetime, names: list[str], why: dict, states: dict, wal
         w = walls.get(s) or {}
         data["names"].append({"symbol": s, "why": why.get(s), **{k: (v.isoformat() if isinstance(v, datetime) else v)
                               for k, v in st.last.items()},
-                              "prev_high": st.prev_high, "prev_low": st.prev_low,
+                              "prev_high": st.prev_high, "prev_low": st.prev_low, "prev_close": st.prev_close,
+                              "hod": st.hod, "lod": st.lod, "bars": path(s, st),
                               "or30": st.ranges.get("or30"), "cw_k": w.get("cw_k"), "cw_read": w.get("cw_read"),
                               "pw_k": w.get("pw_k"), "pw_read": w.get("pw_read"), "atm_iv": w.get("atm_iv")})
     data["events"] = events[-60:]
-    tmp = OUT_DIR / "latest.json.tmp"
-    tmp.write_text(json.dumps(data, default=str))
-    os.replace(tmp, OUT_DIR / "latest.json")
+    for dest in (OUT_DIR / "latest.json", TAB_JSON):
+        try:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dest.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(data, default=str, separators=(",", ":")))
+            os.replace(tmp, dest)
+        except OSError as exc:
+            print(f"daytrade_live: could not write {dest.name} ({exc})", flush=True)
 
     def f(x, nd=2):  # noqa: ANN001, ANN202
         return "" if x is None else f"{x:,.{nd}f}"
@@ -384,6 +411,7 @@ def main(argv: list[str] | None = None) -> int:
     walls: dict[str, dict] = {}
     whist: dict[str, list[dict]] = {}
     events: list[dict] = []
+    page(day, start, names, why, states, walls, events)       # the tab shows the 5 before the open
     while True:
         ts = now_et()
         if not a.once and ts.time() < TR.OPEN:

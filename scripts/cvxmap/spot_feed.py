@@ -11,11 +11,13 @@ Every TICK seconds, 09:28 -> close + 5 min on session days (idles otherwise, run
   SPY, QQQ  optionsdata.ai nearest-expiry forward (primary; forward ~ spot within cents on a 0-1 day expiry, the last
             measured gap to the CVForge quote is taken out when one is known) -> CVForge FMP quote (backup)
   A source counts only when its own timestamp is < STALE s old. Neither fresh -> the symbol is written as stale.
+  Day trade top 5 (2026-12-02): the names in data/test/daytrade.json (written by scripts/daytrade_live.py, re-read
+            every 30 s) - optionsdata.ai nearest-expiry forward each tick, only while < STALE s old (the Day trade tab).
 Writes scripts/cvxmap/data/test/:
-  spot.json             latest {ts, t, day, SPX: {px, src, age}, SPY: ..., QQQ: ...}
-  spot_tail.json        last 10 minutes per symbol [[minute-of-day, px], ...] (the map draws the fast path)
+  spot.json             latest {ts, t, day, SPX: {px, src, age}, SPY: ..., QQQ: ..., dt: {SYM: {px, src, age}}}
+  spot_tail.json        last 10 minutes per symbol [[minute-of-day, px], ...] (the map + Day trade tab draw the fast path)
   spot_YYYYMMDD.ndjson  one line per tick (for the after-close check against the chain spot)
-Calls: <= 3 CVForge + 3 optionsdata.ai per tick (TICK=2 -> ~90 each a minute; limits ~830 and ~520). 0 Convex calls.
+Calls: <= 3 CVForge + 8 optionsdata.ai per tick (TICK=2 -> ~90 and ~240 a minute; limits ~830 and ~520). 0 Convex calls.
 Keys: CVFORGE_API_KEY, OPTIONSDATA_API_KEY from the environment or /app/.env.
 Run:  python scripts/cvxmap/spot_feed.py [--once] [--force]
 """
@@ -112,6 +114,31 @@ def pick(sym: str, cv: tuple[float, float] | None, od: tuple[float, float] | Non
             "age": round(now - best[1], 1) if best else None}
 
 
+DT_MAX = 5
+_DT = {"at": 0.0, "names": []}
+
+
+def dt_names(path: str | None = None, today: str | None = None) -> list[str]:
+    """The Day trade tab's names from data/test/daytrade.json (today's file only), re-read every 30 s."""
+    if time.time() - _DT["at"] < 30:
+        return _DT["names"]
+    _DT["at"] = time.time()
+    try:
+        with open(path or os.path.join(OUT, "daytrade.json"), encoding="utf-8") as fh:
+            d = json.load(fh)
+        today = today or now_et().date().isoformat()
+        _DT["names"] = [n["symbol"] for n in d.get("names", [])][:DT_MAX] if d.get("day") == today else []
+    except (OSError, ValueError, KeyError, TypeError):
+        _DT["names"] = []
+    return _DT["names"]
+
+
+def od_only(od: tuple[float, float] | None, now: float) -> dict:
+    if od and od[0] > 0 and now - od[1] < STALE:
+        return {"px": round(od[0], 4), "src": "od", "age": round(now - od[1], 1)}
+    return {"px": round(od[0], 4) if od else None, "src": "stale", "age": round(now - od[1], 1) if od else None}
+
+
 def od_forward(rows: list[dict]) -> tuple[float, float] | None:
     """(nearest-expiry forward, calc time epoch s) from an optionsdata.ai /underlyings/{sym} CSV."""
     t = [r for r in rows if r.get("record") == "term" and r.get("forward") and r.get("tau_minutes")]
@@ -171,9 +198,12 @@ def tick(feeds: Feeds, gap: dict, tail: dict) -> dict:
     from concurrent.futures import ThreadPoolExecutor
 
     jobs = {}
-    with ThreadPoolExecutor(6) as ex:
+    dts = [s for s in dt_names() if s not in SYMS]
+    with ThreadPoolExecutor(12) as ex:
         for s in SYMS:
             jobs[(s, "cv")] = ex.submit(feeds.cvforge, s)
+            jobs[(s, "od")] = ex.submit(feeds.optionsdata, s)
+        for s in dts:
             jobs[(s, "od")] = ex.submit(feeds.optionsdata, s)
         got = {k: f.result() for k, f in jobs.items()}
     t = time.time()
@@ -183,6 +213,13 @@ def tick(feeds: Feeds, gap: dict, tail: dict) -> dict:
     for s in SYMS:
         o = pick(s, got[(s, "cv")], got[(s, "od")], t, gap)
         out[s] = o
+        if o["px"] and o["src"] != "stale":
+            tail.setdefault(s, []).append([round(mod, 3), o["px"]])
+            tail[s] = [p for p in tail[s] if p[0] >= mod - TAIL_SECS / 60]
+    out["dt"] = {}
+    for s in dts:
+        o = od_only(got[(s, "od")], t)
+        out["dt"][s] = o
         if o["px"] and o["src"] != "stale":
             tail.setdefault(s, []).append([round(mod, 3), o["px"]])
             tail[s] = [p for p in tail[s] if p[0] >= mod - TAIL_SECS / 60]

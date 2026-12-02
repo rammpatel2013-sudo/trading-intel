@@ -31,6 +31,7 @@ class NameState:
     symbol: str
     prev_high: float | None = None
     prev_low: float | None = None
+    prev_close: float | None = None
     avg_vol20: float | None = None
     session_min: int = 390
     ranges: dict = field(default_factory=dict)       # or5 / or15 / or30 -> (hi, lo)
