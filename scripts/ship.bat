@@ -1,4 +1,6 @@
 @echo off
+set PYTHONUTF8=1
+REM 2026-12-02: Python reads/writes files as UTF-8 on Windows (cp1252 default broke ship_20261202_riskflow)
 REM ============================================================================
 REM  trading-intel — ONE-COMMAND end-to-end ship (laptop -> GitHub -> DB -> NAS)
 REM

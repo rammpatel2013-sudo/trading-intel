@@ -20,10 +20,10 @@ def main():
     if "--write" in sys.argv:
         obj = {"locked": "2026-11-08", "commit": "824a06c", "note": "production MAP files; sha256 after CRLF->LF",
                "files": {f: nhash(os.path.join(REPO, f)) for f in FILES}}
-        json.dump(obj, open(LOCK, "w"), indent=1)
+        json.dump(obj, open(LOCK, "w", encoding="utf-8"), indent=1)  # 2026-12-02: utf-8, Windows default cp1252 broke the 20:38 ship
         print("wrote", LOCK)
         return 0
-    lock = json.load(open(LOCK))["files"]
+    lock = json.load(open(LOCK, encoding="utf-8"))["files"]
     bad = []
     for f, h in lock.items():
         p = os.path.join(REPO, f)
