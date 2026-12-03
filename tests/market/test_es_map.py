@@ -26,6 +26,9 @@ def _fake(syms):
     for s in syms:
         if s in ("/ESZ26", "/ESH27", "/ESM27"):
             out[s] = {"sym": s, "kind": "FUTURE", "last": 7423.25, "bid": None, "ask": None, "mark": None, "oi": None, "vol": None, "strike": None, "exp_ms": None}
+        elif s in ("$SPX", "SPY", "QQQ"):
+            px = {"$SPX": 7413.19, "SPY": 741.3, "QQQ": 670.0}[s]
+            out[s] = {"sym": s, "kind": "INDEX", "last": px, "bid": None, "ask": None, "mark": None, "oi": None, "vol": None, "strike": None, "exp_ms": None}
         elif s.startswith("./ESZ26") or s.startswith("./EW1Z26"):
             cp = "C" if "C" in s[2:] and s[2:].rfind("C") > s.rfind("Z") else "P"
             k = float(s.rsplit(cp, 1)[1])
@@ -63,3 +66,8 @@ def test_vanna_flips_sign_through_the_strike_and_heat_has_all_books():
     assert set(obj["heat"]["now"]) == {"0dte", "week", "all"} == set(obj["heat"]["vanna"])
     assert len(obj["heat"]["now"]["all"]) == 101 and obj["heat"]["proj"][0]["min"] == 30
     assert "vanna_flip" in obj["books"]["all"]
+
+
+def test_scale_quotes_are_carried():
+    obj = es_map.build(_fake, NOW)
+    assert obj["scale"] == {"spx": 7413.19, "spy": 741.3, "qqq": 670.0}

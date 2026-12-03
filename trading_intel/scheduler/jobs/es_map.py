@@ -25,7 +25,7 @@ def build(get_rows, now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     today = now.astimezone(eo.ET).date()
     futs = eo.future_symbols(today, 3)
-    rows, ok = get_rows([s for s, _ in futs])
+    rows, ok = get_rows([s for s, _ in futs] + ["$SPX", "SPY", "QQQ"])
     if not ok:
         return {"error": "no_login"}
     fut_px: dict[str, float] = {}
@@ -36,6 +36,12 @@ def build(get_rows, now: datetime | None = None) -> dict:
             fut_px[s] = float(px)
     if not fut_px:
         return {"error": "no_future_quote"}
+    scale = {}
+    for key, sym in (("spx", "$SPX"), ("spy", "SPY"), ("qqq", "QQQ")):
+        r = rows.get(sym)
+        px = (r or {}).get("last") or (r or {}).get("mark")
+        if px:
+            scale[key] = float(px)
     front_sym = next(s for s, _ in futs if s in fut_px)
     spot = fut_px[front_sym]
     # which expiries exist
@@ -113,7 +119,7 @@ def build(get_rows, now: datetime | None = None) -> dict:
     return {
         "heat": heat,
         "asof": now.astimezone(eo.ET).isoformat(timespec="seconds"), "contract": front_sym.lstrip("/"), "es": spot,
-        "futures": {s.lstrip("/"): p for s, p in fut_px.items()}, "expiries": table, "books": books,
+        "futures": {s.lstrip("/"): p for s, p in fut_px.items()}, "scale": scale, "expiries": table, "books": books,
         "skipped_no_iv": book["skipped"], "quotes": len(parsed),
     }
 
