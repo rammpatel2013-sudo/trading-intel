@@ -58,6 +58,9 @@ def rep(old, new, count=1):
 CSS = """<style>
 .app{grid-template-rows:auto auto auto 1fr}   /* TEST: the bar is the first row */
 .tgbar{background:#ffcc00;color:#000;padding:6px 10px;font:600 14px system-ui,sans-serif;border-bottom:3px solid #000;display:grid;gap:4px}
+body.hmin #tgBar{display:none!important}   /* TEST 2026-12-03 (Mithil 10:13 "collapse that yellow on top and this all selector"): the top arrow also hides the yellow bar */
+body.hmin main.tab .phead>*:not(h2):not(#liveBtn){display:none!important}   /* ... and every chart's option rows + hints (title stays; arrow again = all back) */
+body.hmin main.tab .phead{padding-top:3px;padding-bottom:1px}
 .tgbar .tg1{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
 .tgbar .tg2{display:flex;flex-wrap:wrap;gap:4px}
 .tgbar .tg3{font-weight:700;min-height:1em}
@@ -291,6 +294,10 @@ rep('<button class="btn" id="tgFsBtn" ', '<button class="btn" id="tgGbBtn" aria-
 rep('<canvas id="tgFsO" style="pointer-events:none"></canvas>', '<canvas id="tgFsO" style="pointer-events:none"></canvas><canvas id="tgGbO" style="pointer-events:none"></canvas>')
 rep('      <div class="tip" id="mapTip"></div>\n', '      <div id="tgGbCard" hidden></div>\n      <div class="tip" id="mapTip"></div>\n')
 rep('  try{ tgFsPaint(); }catch(e){ console.error(e); }   // TEST FS\n', '  try{ tgFsPaint(); }catch(e){ console.error(e); }   // TEST FS\n  try{ tgGbPaint(); }catch(e){ console.error(e); }   // TEST GB1\n')
+# 27. (2026-12-03) COMPACT: the top-bar arrow (hdrMin, production 12/02) on the test page also hides the yellow test bar
+#     and the option rows of every chart (CSS above, body.hmin). Title text says so. Display only.
+rep('hb.title=on?"Show the full top bar":"Shrink the top bar";', 'hb.title=on?"Show the yellow bar, top bar and chart options":"Hide the yellow bar, top bar and chart options (more room for the charts)";   /* TEST compact */')
+rep('aria-label="Shrink the top bar" title="Shrink the top bar">&#9650;</button>', 'aria-label="Hide the yellow bar, top bar and chart options" title="Hide the yellow bar, top bar and chart options (more room for the charts)">&#9650;</button>')
 # 12. UI script before </body>
 rep("\n})();\n</script>\n</body>", "\n" + UI + "\n})();\n</script>\n</body>")
 open(out, "w", encoding="utf-8", newline="\n").write(H)

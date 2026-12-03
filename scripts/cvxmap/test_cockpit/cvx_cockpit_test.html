@@ -1159,6 +1159,9 @@ body.phone #navPhone{display:inline-flex;align-items:center;justify-content:cent
 <style>
 .app{grid-template-rows:auto auto auto 1fr}   /* TEST: the bar is the first row */
 .tgbar{background:#ffcc00;color:#000;padding:6px 10px;font:600 14px system-ui,sans-serif;border-bottom:3px solid #000;display:grid;gap:4px}
+body.hmin #tgBar{display:none!important}   /* TEST 2026-12-03 (Mithil 10:13 "collapse that yellow on top and this all selector"): the top arrow also hides the yellow bar */
+body.hmin main.tab .phead>*:not(h2):not(#liveBtn){display:none!important}   /* ... and every chart's option rows + hints (title stays; arrow again = all back) */
+body.hmin main.tab .phead{padding-top:3px;padding-bottom:1px}
 .tgbar .tg1{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
 .tgbar .tg2{display:flex;flex-wrap:wrap;gap:4px}
 .tgbar .tg3{font-weight:700;min-height:1em}
@@ -1267,7 +1270,7 @@ body.phone #tabDtrade .dtgrid{grid-template-columns:1fr}
     <div class="clock"><div><b id="clk">–</b> ET</div><div id="ttc">waiting for data</div></div>
     <span class="demo-flag">Demo data</span>
     <button class="snapbtn" id="screenshotBtn" title="Copy a picture of what you are looking at to the clipboard, ready to paste. If the browser does not allow copying, it downloads a PNG."><span class="ic">📷</span><span class="tx">Copy view</span></button><div class="fresh"><span class="dot" id="fdot"></span><span id="ftxt">connecting…</span></div>
-    <button id="hdrMin" type="button" aria-label="Shrink the top bar" title="Shrink the top bar">&#9650;</button>
+    <button id="hdrMin" type="button" aria-label="Hide the yellow bar, top bar and chart options" title="Hide the yellow bar, top bar and chart options (more room for the charts)">&#9650;</button>
   </header>
   <div id="focPop" hidden></div>
 
@@ -3918,7 +3921,7 @@ function tfBind(){ const btn=document.getElementById("skTfBtn"); if(btn) btn.add
   { const bx=document.getElementById("tfIvBox"); if(bx){ const tg=on=>{ bx.classList.toggle("big",on); bx.title=on?"Click or Esc to close":"Click to open full page (Esc or click again to close)"; tfHoverDraw(); };   // 12/02 16:33 click = full page
     bx.addEventListener("click",()=>tg(!bx.classList.contains("big"))); document.addEventListener("keydown",e=>{ if(e.key==="Escape"&&bx.classList.contains("big")) tg(false); }); } }
   { const hb=document.getElementById("hdrMin"), hd=hb&&hb.closest("header"); if(hb&&hd){ const set=on=>{ hd.classList.toggle("hmin",on); document.body.classList.toggle("hmin",on); hb.innerHTML=on?"&#9660;":"&#9650;";   // 12/02 16:33 top-bar shrink arrow
-      hb.title=on?"Show the full top bar":"Shrink the top bar"; hb.setAttribute("aria-label",hb.title); save("hmin",on?"1":"0"); };
+      hb.title=on?"Show the yellow bar, top bar and chart options":"Hide the yellow bar, top bar and chart options (more room for the charts)";   /* TEST compact */ hb.setAttribute("aria-label",hb.title); save("hmin",on?"1":"0"); };
     set(load("hmin","0")==="1"); hb.addEventListener("click",()=>{ set(!hd.classList.contains("hmin")); try{ window.dispatchEvent(new Event("resize")); }catch(e){} }); } }
   for(const [id,which] of [["tfPxC","px"],["tfTiltC","tilt"],["tfFlexC","flex"]]){ const cv=document.getElementById(id); if(!cv) continue;
     const mv=e=>{ const g=TF.geo[which]; if(!g) return; const r=cv.getBoundingClientRect(), x=e.clientX-r.left; if(x<g.pl) return;
@@ -5564,7 +5567,7 @@ function greekColTG(kind, rows, S, ty, cm){ // greekCol with the C2 / D1 / D4 / 
    Close / 1DTE / Friday prediction: zero line nearest spot on the profile at the target (target close − 10 min);
      equal distance → the lower price; no zero line on the grid → null (a miss, never dropped).
    The scorer (score_test.py) only joins these frozen records to later prices. */
-const TG_SCORE_V="score-v1"; const TG_PAGE_V="test-41dfab71389d";
+const TG_SCORE_V="score-v1"; const TG_PAGE_V="test-8d990e8b56e6";
 const TG_CFGS=[["off",{}],["smp",{sg:true,e2:true}],["e2",{e2:true}],["d1",{d1:true}],["c2",{c2:true}],["sg",{sg:true}],["d4",{d4:true}]];   // 2026-11-21: off = production (Week IV, 0DTE IV clean, 16:00 clock now on main)
 function tgGrid(S,pct,dp){ const out=[]; for(let p=Math.round(S*(1-pct)/dp)*dp;p<=S*(1+pct)+1e-9;p+=dp) out.push(+p.toFixed(4)); return out; }
 function tgP95(col){ const a=col.map(Math.abs).sort((x,y)=>x-y); return Math.max(1e-12,a[Math.floor(a.length*0.95)]||1e-12); }
@@ -6729,7 +6732,7 @@ function tgGbTrail(ctx,pts,col,lw,alpha){ if(!pts||pts.length<2) return; ctx.str
   for(let i=0;i<P.length;i++){ if(seg.length&&P[i][0]-P[i-1][0]>3){ polyline(ctx,seg); seg=[]; } seg.push([geo.X(P[i][0]),geo.Yk(P[i][1])]); }
   if(seg.length>1) polyline(ctx,seg); ctx.globalAlpha=1; }
 function tgGbTag(ctx,y,txt,col,x1,yMin,yMax){ if(y<yMin||y>yMax) return; ctx.font="bold 12px system-ui"; const tw=ctx.measureText(txt).width+8;
-  ctx.fillStyle="#0b0f14"; ctx.fillRect(x1+1,y-9,Math.min(tw,geo.padR+40),18); ctx.fillStyle=col; ctx.fillText(txt,x1+5,y+4); }
+  ctx.fillStyle="rgba(11,15,20,.85)"; ctx.fillRect(x1-tw-2,y-9,tw,18); ctx.fillStyle=col; ctx.fillText(txt,x1-tw+2,y+4); }   // 12/03: tag inside the plot (was cut at the right edge)
 function tgGbPaint(){
   const cv=document.getElementById("tgGbO"); if(!cv) return;
   const {ctx,w,h}=fitCanvas(cv); ctx.clearRect(0,0,w,h); tgGbCard();

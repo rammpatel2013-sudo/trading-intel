@@ -41,7 +41,7 @@ function tgGbTrail(ctx,pts,col,lw,alpha){ if(!pts||pts.length<2) return; ctx.str
   for(let i=0;i<P.length;i++){ if(seg.length&&P[i][0]-P[i-1][0]>3){ polyline(ctx,seg); seg=[]; } seg.push([geo.X(P[i][0]),geo.Yk(P[i][1])]); }
   if(seg.length>1) polyline(ctx,seg); ctx.globalAlpha=1; }
 function tgGbTag(ctx,y,txt,col,x1,yMin,yMax){ if(y<yMin||y>yMax) return; ctx.font="bold 12px system-ui"; const tw=ctx.measureText(txt).width+8;
-  ctx.fillStyle="#0b0f14"; ctx.fillRect(x1+1,y-9,Math.min(tw,geo.padR+40),18); ctx.fillStyle=col; ctx.fillText(txt,x1+5,y+4); }
+  ctx.fillStyle="rgba(11,15,20,.85)"; ctx.fillRect(x1-tw-2,y-9,tw,18); ctx.fillStyle=col; ctx.fillText(txt,x1-tw+2,y+4); }   // 12/03: tag inside the plot (was cut at the right edge)
 function tgGbPaint(){
   const cv=document.getElementById("tgGbO"); if(!cv) return;
   const {ctx,w,h}=fitCanvas(cv); ctx.clearRect(0,0,w,h); tgGbCard();
