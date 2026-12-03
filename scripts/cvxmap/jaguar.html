@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jaguar trades</title>
+<!-- Jaguar tab (2026-12-03). Data: jaguar.json written by trading_intel/scheduler/jobs/jaguar_tab.py (end of letters_fetch
+     08:50, or `run_job.sh jaguar_tab`). Trades come from jaguar_trades (Fahad Khalid's own trades read from the Jaguar
+     emails). Prices are end of day. Nothing here is a signal. -->
+<style>
+:root{--bg:#0A1426;--panel:#101d36;--line:#22355a;--txt:#F2F6FC;--dim:#B9C6DD;--blue:#5AA9FF;--green:#2ECC71;--red:#FF5A5F;--amber:#FFB547;--hdr:#16264a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:17px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;padding:12px 18px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+h1{font-size:24px;margin:0}
+.asof{color:var(--dim);font-size:15px}
+.seg{display:inline-flex}
+.seg button{background:var(--panel);color:var(--txt);border:1px solid var(--line);padding:8px 14px;font-size:16px;cursor:pointer}
+.seg button:first-child{border-radius:8px 0 0 8px}.seg button:last-child{border-radius:0 8px 8px 0}
+.seg button.on{background:#1f4f9a;border-color:#3a78d6}
+main{padding:14px 18px 60px}
+.tiles{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:14px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 16px;min-width:150px}
+.tile small{display:block;color:var(--dim);font-size:14px}
+.tile b{font-size:26px}
+.wrap{overflow:auto;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:16px}
+th{background:var(--hdr);padding:9px 8px;text-align:center;border-bottom:2px solid var(--line);white-space:nowrap;font-size:15px;position:sticky;top:0}
+td{padding:8px;border-bottom:1px solid var(--line);text-align:center;white-space:nowrap}
+td.l,th.l{text-align:left}
+tr.sent td{white-space:normal;text-align:left;color:var(--dim);font-size:15px;padding:2px 10px 12px}
+.pos{color:var(--green)}.neg{color:var(--red)}.dim{color:var(--dim)}
+.pill{display:inline-block;border-radius:999px;padding:2px 11px;font-weight:700;font-size:15px}
+.g-right,.g-ahead{background:#14532d;color:#b7f7cf}.g-wrong,.g-behind{background:#5a1a1d;color:#ffc9cb}.g-no{background:#33415f;color:#dbe4f5}
+.src{font-size:13px;color:var(--amber)}
+.empty{padding:30px;color:var(--dim)}
+details{margin-top:18px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 16px}
+summary{cursor:pointer;font-weight:700}
+dl{margin:8px 0}dt{font-weight:700;margin-top:8px}dd{margin:2px 0 0 0;color:var(--dim)}
+@media(max-width:700px){body{font-size:16px}.tile{min-width:120px}}
+</style>
+</head>
+<body>
+<header><h1>Jaguar trades</h1><span class="asof" id="asof"></span>
+<span class="seg" id="seg"><button data-k="all" class="on">Both</button><button data-k="mpt">Official tracker</button><button data-k="live">Live room</button></span></header>
+<main>
+<div class="tiles" id="tiles"></div>
+<div class="wrap" id="tbl"><div class="empty">Loading…</div></div>
+<details open><summary>How to read this</summary>
+<dl>
+<dt>Whose trades</dt><dd>Fahad Khalid's own trades from the Jaguar emails. <b>Official tracker</b> = his nightly portfolio list. <b>Live room</b> = trades he said he made in the live chat that are not in the official list.</dd>
+<dt>Paid</dt><dd>The price he paid for one share's worth of the option (multiply by 100 for one contract). If he did not say, we use that day's closing price for the same option, or an estimate from its implied volatility, and the line says which.</dd>
+<dt>Now</dt><dd>Today's end-of-day price of the same option (the middle of the bid and ask). Live prices come later.</dd>
+<dt>Option P/L</dt><dd>How much the option is up or down since he paid.</dd>
+<dt>Grade</dt><dd><b>Ahead / behind</b> = still open and the option is worth more / less than he paid. <b>Right / wrong</b> = finished: he closed it, or it expired. <b>No price</b> = not enough data yet.</dd>
+<dt>Stock columns</dt><dd>The stock price when he got in, the latest close, and the change over 1 day, 1 week (5 sessions) and 1 month (21 sessions). If he named a level (for example 275) we say whether the stock has reached it.</dd>
+<dt>Limits</dt><dd>A few trades is too small to judge anyone; the hit rate only means something after many trades. Descriptions, not signals.</dd>
+</dl></details>
+</main>
+<script>
+const $=s=>document.querySelector(s); let D=null, KIND="all";
+const f=(x,d=2)=>x==null?"–":Number(x).toFixed(d);
+const pc=(x,d=1)=>x==null?"–":`<span class="${x>0?"pos":x<0?"neg":""}">${x>0?"+":""}${Number(x).toFixed(d)}%</span>`;
+const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const SRC={stated:"",day_close:"day close",estimated:"estimate",na:"not stated",expiry:"at expiry"};
+function pill(g){const c=g==="right"||g==="ahead"?"g-"+g:g==="wrong"||g==="behind"?"g-"+g:"g-no"; return `<span class="pill ${c}">${esc(g)}</span>`;}
+function render(){
+  if(!D) return;
+  const rows=D.trades.filter(t=>KIND==="all"||t.source_kind===KIND), S=D.summary[KIND];
+  $("#asof").textContent="prices as of "+D.asof+" close";
+  $("#tiles").innerHTML=[["Trades",S.trades],["Open",S.open],["Ahead / behind",S.ahead+" / "+S.behind],["Right / wrong",S.right+" / "+S.wrong],["Hit rate (finished)",S.hit_rate==null?"–":Math.round(S.hit_rate*100)+"%"]]
+    .map(([a,b])=>`<div class="tile"><small>${a}</small><b>${b}</b></div>`).join("");
+  if(!rows.length){$("#tbl").innerHTML='<div class="empty">No trades logged yet for this view.</div>';return;}
+  $("#tbl").innerHTML="<table><thead><tr><th class=l>Date</th><th class=l>Stock</th><th class=l>Trade</th><th>Source</th><th>Paid</th><th>Now</th><th>Option P/L</th><th>Stock at entry</th><th>Stock now</th><th>1 day</th><th>1 week</th><th>1 month</th><th>His level</th><th>Grade</th></tr></thead><tbody>"+
+  rows.map(t=>`<tr><td class=l>${esc(t.trade_date.slice(5))}</td><td class=l><b>${esc(t.symbol)}</b></td><td class=l>${esc(t.structure)}${t.contracts?` ×${t.contracts}`:""}</td>
+  <td>${t.source_kind==="mpt"?"Official":"Live room"}</td>
+  <td>${f(t.entry_price)}<div class="src">${SRC[t.entry_price_source]||""}</div></td>
+  <td>${f(t.option_now)}<div class="src">${SRC[t.option_now_source]||""}</div></td>
+  <td>${pc(t.option_pl_pct,0)}</td><td>${f(t.stock_entry)}</td><td>${f(t.stock_now)}</td>
+  <td>${pc(t.stock_d1_pct)}</td><td>${pc(t.stock_d5_pct)}</td><td>${pc(t.stock_d21_pct)}</td>
+  <td>${t.stated_level==null?"–":f(t.stated_level,0)+(t.level_status?`<div class="src">${esc(t.level_status)}</div>`:"")}</td><td>${pill(t.grade)}</td></tr>
+  <tr class="sent"><td colspan="14">${esc(t.sentence)}${t.thesis?` <span class="dim">· ${esc(t.thesis)}</span>`:""}</td></tr>`).join("")+"</tbody></table>";
+}
+document.querySelectorAll("#seg button").forEach(b=>b.onclick=()=>{KIND=b.dataset.k;document.querySelectorAll("#seg button").forEach(x=>x.classList.toggle("on",x===b));render();});
+fetch("jaguar.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw new Error(r.status);return r.json()}).then(j=>{D=j;render();})
+ .catch(()=>{$("#tbl").innerHTML='<div class="empty">No data yet. It is built each morning after the letters are read (jaguar.json missing).</div>';});
+</script>
+</body>
+</html>

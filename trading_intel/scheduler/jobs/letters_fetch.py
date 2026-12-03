@@ -295,6 +295,10 @@ def run(
         from trading_intel.jaguar.trade_store import log_trades
 
         bound.info("letters_fetch.jaguar_trades", **log_trades(session, root))
+
+        from trading_intel.scheduler.jobs.jaguar_tab import run as jaguar_tab_run
+
+        bound.info("letters_fetch.jaguar_tab", **jaguar_tab_run(session))
     except Exception as exc:  # noqa: BLE001 — a trade-log miss must never abort the letters run
         session.rollback()
         bound.warning("letters_fetch.jaguar_trades_failed", err=str(exc), exc_info=True)
