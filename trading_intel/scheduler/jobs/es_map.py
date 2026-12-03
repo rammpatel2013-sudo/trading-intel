@@ -90,11 +90,46 @@ def build(get_rows, now: datetime | None = None) -> dict:
             "root": root, "date": info["date"].isoformat(), "dte": info["dte"], "contracts": len(mine),
             "oi": round(sum(c["oi"] for c in mine)), "atm_iv": round(sum(c["iv"] for c in atm) / len(atm) * 100, 1) if atm else None,
         })
+    # heat-map rows: 5-pt price grid +-250 around ES, now and projected every 30 min to the 16:00 ET close
+    lo = int((spot - 250) // 5 * 5)
+    prices = [float(lo + 5 * i) for i in range(101)]
+    sets = {"0dte": [c for c in cs if (c["exp"] - today).days == 0], "week": [c for c in cs if (c["exp"] - today).days <= 7], "all": cs}
+    now_et = now.astimezone(eo.ET)
+    close_min = max(0.0, (datetime.combine(today, eo.time(16, 0), tzinfo=eo.ET) - now_et).total_seconds() / 60.0)
+    steps = [m for m in range(30, int(close_min) + 1, 30)]
+    heat = {"lo": lo, "step": 5, "now": {b: [round(v / 1e6, 1) for v in eo.grid_gamma(cl, prices, spot)] for b, cl in sets.items()},
+            "proj": [{"min": m, "g": {b: [round(v / 1e6, 1) for v in eo.grid_gamma(cl, prices, spot, m)] for b, cl in sets.items()}} for m in steps]}
+    vg = {b: eo.grid_vanna(cl, prices, spot) for b, cl in sets.items()}
+    heat["vanna"] = {b: [round(v / 1e6, 1) for v in vals] for b, vals in vg.items()}
+    for b in books:
+        books[b]["vanna_flip"] = eo.zero_cross(prices, vg[b], spot)
+        books[b]["gamma_zero"] = books[b]["flip"]
     return {
+        "heat": heat,
         "asof": now.astimezone(eo.ET).isoformat(timespec="seconds"), "contract": front_sym.lstrip("/"), "es": spot,
         "futures": {s.lstrip("/"): p for s, p in fut_px.items()}, "expiries": table, "books": books,
         "skipped_no_iv": book["skipped"], "quotes": len(parsed),
     }
+
+
+def _append_history(folder: Path, obj: dict) -> None:
+    """One row per run into es_hist.json (today only; a new ET date starts a fresh file) - the heat map's columns."""
+    day = obj["asof"][:10]
+    path = folder / "es_hist.json"
+    try:
+        hist = json.loads(path.read_text(encoding="utf-8"))
+        if hist.get("date") != day:
+            hist = {"date": day, "snaps": []}
+    except (OSError, ValueError):
+        hist = {"date": day, "snaps": []}
+    a = obj["books"]
+    hist["snaps"].append({
+        "t": obj["asof"], "es": obj["es"], "lo": obj["heat"]["lo"],
+        "g": obj["heat"]["now"], "flip": {b: a[b]["flip"] for b in a}, "vflip": {b: a[b].get("vanna_flip") for b in a}, "cw": {b: a[b]["call_wall"] for b in a}, "pw": {b: a[b]["put_wall"] for b in a},
+    })
+    tmp = folder / "es_hist.tmp"
+    tmp.write_text(json.dumps(hist, separators=(",", ":")), encoding="utf-8")
+    tmp.replace(path)
 
 
 def run(out_dir: Path | None = None, get_rows=None) -> dict:
@@ -110,10 +145,11 @@ def run(out_dir: Path | None = None, get_rows=None) -> dict:
     tmp = folder / "es_map.tmp"
     tmp.write_text(json.dumps(obj, separators=(",", ":"), default=str), encoding="utf-8")
     tmp.replace(folder / "es_map.json")
+    _append_history(folder, obj)
     if PAGE_SRC.exists():
         shutil.copyfile(PAGE_SRC, folder / "es_map.html")
     a = obj["books"]["all"]
-    return {"es": obj["es"], "expiries": len(obj["expiries"]), "quotes": obj["quotes"], "flip": a["flip"], "call_wall": a["call_wall"], "put_wall": a["put_wall"]}
+    return {"es": obj["es"], "expiries": len(obj["expiries"]), "quotes": obj["quotes"], "flip": a["flip"], "vanna_flip": a.get("vanna_flip"), "call_wall": a["call_wall"], "put_wall": a["put_wall"]}
 
 
 def main() -> int:

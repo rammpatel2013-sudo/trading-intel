@@ -29,6 +29,8 @@ svg{width:100%;height:auto;display:block}
 table{border-collapse:collapse;width:100%;font-size:16px}
 th{background:var(--hdr);padding:9px 8px;border-bottom:2px solid var(--line);white-space:nowrap;font-size:15px}
 td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:center;white-space:nowrap}
+.map svg{background:#0b1730;border-radius:8px}
+details.card summary{cursor:pointer;font-weight:700}
 .note{color:var(--dim);font-size:15px;margin:6px 0 0}
 #err{display:none;margin:18px;padding:14px;border:1px solid var(--amber);border-radius:10px;color:var(--amber)}
 </style>
@@ -39,10 +41,9 @@ td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:center;white-s
 <main id="main" hidden>
   <div class="tiles" id="tiles"></div>
   <div class="btns" id="btns"></div>
-  <div class="card"><h3>Dollar gamma by strike</h3><div id="bars"></div>
-    <div class="key"><i style="background:var(--green)"></i>calls (+)<i style="background:var(--purple)"></i>puts (-)<i style="background:var(--amber)"></i>ES now</div></div>
-  <div class="card"><h3>Net gamma if ES moves (the flip is where it crosses zero)</h3><div id="curve"></div>
-    <div class="key">Above the line dealers are modelled long gamma (they sell rallies, buy dips); below it short gamma (they chase).</div></div>
+  <div class="card"><h3>Map: price up the side, time across</h3><div id="map"></div>
+    <div class="key"><i style="background:var(--green)"></i>long gamma (calls)<i style="background:var(--purple)"></i>short gamma (puts)<i style="background:var(--amber)"></i>ES live<i style="background:var(--blue)"></i>gamma flip<i style="background:#FF8AD8"></i>vanna flip<i style="background:#fff"></i>call / put wall. Faded columns to the right = projected to the 4:00 close (time decay only, price held). Columns on the left fill in as the job runs (every 10 min).</div></div>
+  <details class="card"><summary>By strike (bars) and the net-gamma curve</summary><div id="bars"></div><div id="curve"></div></details>
   <h2>Expiries in this map</h2>
   <div class="wrap"><table id="exp"></table></div>
   <p class="note" id="foot"></p>
@@ -62,6 +63,7 @@ function tiles(b){
    `<div class="tile"><small>Gamma flip</small><b>${n0(f)}</b><span>${side}${f!=null?` (${f>es?"+":""}${(f-es).toFixed(0)} pts)`:""}</span></div>`+
    `<div class="tile"><small>Call wall</small><b>${n0(b.call_wall)}</b><span>biggest call gamma above ES</span></div>`+
    `<div class="tile"><small>Put wall</small><b>${n0(b.put_wall)}</b><span>biggest put gamma below ES</span></div>`+
+   `<div class="tile"><small>Vanna flip (zero line)</small><b>${n0(b.vanna_flip)}</b><span>${b.vanna_flip==null?"none in range":"where net vanna crosses zero"}</span></div>`+
    `<div class="tile"><small>Net gamma</small><b class="${b.net_gex>=0?"pos":"neg"}">${b.net_gex>=0?"+":"-"}$${fm(Math.abs(b.net_gex))}</b><span>per 1% ES move, ${b.contracts} contracts</span></div>`;
 }
 function bars(b){
@@ -95,12 +97,60 @@ function curve(b){
   for(let i=0;i<=6;i++){const v=smin+(smax-smin)*i/6; s+=`<text x="${x(v)}" y="${H-8}" fill="#B9C6DD" font-size="14" text-anchor="${i==6?"end":i==0?"start":"middle"}">${Math.round(v)}</text>`;}
   $("curve").innerHTML=s+"</svg>";
 }
+
+let H=null;
+const tmin=t=>{const m=/T(\d\d):(\d\d)/.exec(t||"");return m?(+m[1])*60+(+m[2]):null;};
+function drawMap(){
+  const g=D.heat; if(!g){$("map").innerHTML="";return;}
+  const W=1100,Ht=720,T=34,B=34,L=64,R=10, es=D.es, pmin=es-200, pmax=es+200;
+  const snaps=(H&&H.snaps||[]).filter(x=>tmin(x.t)!=null);
+  const t0=Math.min(9*60+30, snaps.length?tmin(snaps[0].t):9999), nowm=tmin(D.asof), t1=17*60+20;
+  const gw=W-L-R, pw1=gw*0.56, pw2=gw*0.21, pw3=gw*0.21-12, gap=6;
+  const x0=L, x1=L+pw1+gap, x2=x1+pw2+gap;
+  const X=m=>x0+(m-t0)/(t1-t0)*pw1, Y=p=>T+(pmax-p)/(pmax-pmin)*(Ht-T-B);
+  const ph=(Ht-T-B)/(pmax-pmin)*g.step;
+  // colour scale
+  let mx=1; const take=a=>{for(const v of a) if(Math.abs(v)>mx) mx=Math.abs(v);};
+  for(const sn of snaps) take(sn.g[book]||[]); take(g.now[book]); for(const p of g.proj) take(p.g[book]);
+  const col=v=>{const a=Math.min(1,Math.pow(Math.abs(v)/mx,0.6)); return v>=0?`rgba(124,252,0,${a.toFixed(2)})`:`rgba(178,102,255,${a.toFixed(2)})`;};
+  let s=`<svg viewBox="0 0 ${W} ${Ht}"><rect x="${x0}" y="${T}" width="${pw1}" height="${Ht-T-B}" fill="#0b1730" stroke="#22355a"/>`;
+  const cell=(m0,m1,lo,arr,op)=>{ let o=""; const xa=X(Math.max(m0,t0)), xb=X(Math.min(m1,t1)); if(xb<=xa) return o;
+    for(let i=0;i<arr.length;i++){const p=lo+i*g.step; if(p+g.step<pmin||p>pmax) continue; const v=arr[i]; if(Math.abs(v)<mx*0.02) continue; o+=`<rect x="${xa.toFixed(1)}" y="${Y(p+g.step).toFixed(1)}" width="${(xb-xa+0.6).toFixed(1)}" height="${ph.toFixed(1)}" fill="${col(v)}" opacity="${op}"/>`;} return o;};
+  // history columns
+  for(let i=0;i<snaps.length;i++){const a=snaps[i], m0=tmin(a.t), m1=i+1<snaps.length?tmin(snaps[i+1].t):nowm+1; s+=cell(m0,Math.max(m1,m0+1),a.lo,a.g[book]||[],1);}
+  // now + projection
+  s+=cell(nowm,nowm+30,g.lo,g.now[book],0.95);
+  for(const p of g.proj) s+=cell(nowm+p.min-30+0,nowm+p.min,g.lo,p.g[book],0.55);
+  // ES path
+  const pts=snaps.map(a=>`${X(tmin(a.t)).toFixed(1)},${Y(a.es).toFixed(1)}`); pts.push(`${X(nowm).toFixed(1)},${Y(es).toFixed(1)}`);
+  s+=`<polyline fill="none" stroke="#FFB547" stroke-width="3" points="${pts.join(" ")}"/>`;
+  // time axis
+  for(let m=Math.ceil(t0/60)*60;m<=t1;m+=60) s+=`<line x1="${X(m)}" x2="${X(m)}" y1="${T}" y2="${Ht-B}" stroke="#22355a"/><text x="${X(m)}" y="${Ht-12}" fill="#B9C6DD" font-size="14" text-anchor="middle">${Math.floor(m/60)}:00</text>`;
+  s+=`<line x1="${X(nowm)}" x2="${X(nowm)}" y1="${T}" y2="${Ht-B}" stroke="#fff" stroke-dasharray="3 4" opacity=".5"/>`;
+  // price axis
+  for(let p=Math.ceil(pmin/25)*25;p<=pmax;p+=25) s+=`<line x1="${L-4}" x2="${x2+pw3}" y1="${Y(p)}" y2="${Y(p)}" stroke="#16264a"/><text x="${L-8}" y="${Y(p)+5}" fill="#B9C6DD" font-size="14" text-anchor="end">${p}</text>`;
+  // profiles
+  const prof=(xl,w,arr,title,unit)=>{ let o=`<rect x="${xl}" y="${T}" width="${w}" height="${Ht-T-B}" fill="#0b1730" stroke="#22355a"/><text x="${xl+6}" y="${T-10}" fill="#B9C6DD" font-size="15" font-weight="700">${title}</text>`;
+    let m=1; for(const v of arr) if(Math.abs(v)>m) m=Math.abs(v); const zx=xl+w/2;
+    for(let i=0;i<arr.length;i++){const p=g.lo+i*g.step; if(p+g.step<pmin||p>pmax) continue; const v=arr[i], len=Math.abs(v)/m*(w/2-4);
+      o+=`<rect x="${(v>=0?zx:zx-len).toFixed(1)}" y="${Y(p+g.step).toFixed(1)}" width="${len.toFixed(1)}" height="${ph.toFixed(1)}" fill="${v>=0?"#7CFC00":"#B266FF"}"><title>${p}: ${unit}${v}M</title></rect>`;}
+    return o+`<line x1="${zx}" x2="${zx}" y1="${T}" y2="${Ht-B}" stroke="#8fa3c8" stroke-width="2"/>`;};
+  s+=prof(x1,pw2,g.now[book],"Gamma by price","$");
+  s+=prof(x2,pw3,g.vanna[book],"Vanna by price (zero line)","$");
+  // level lines across everything
+  const b=D.books[book], right=x2+pw3;
+  const lines=[[es,"#FFB547","ES "+n0(es),0],[b.flip,"#5AA9FF","flip "+n0(b.flip),1],[b.vanna_flip,"#FF8AD8","vanna flip "+n0(b.vanna_flip),2],[b.call_wall,"#FFFFFF","call wall "+n0(b.call_wall),3],[b.put_wall,"#FFFFFF","put wall "+n0(b.put_wall),4]];
+  let lastTy=-1e9; const vis=lines.filter(l=>l[0]!=null&&l[0]>=pmin&&l[0]<=pmax).sort((a,b)=>b[0]-a[0]);
+  for(const [v,c,t] of vis){ const dash=c==="#FFB547"?"":"6 4"; let ty=Y(v)-5; if(ty<lastTy+17) ty=lastTy+17; lastTy=ty;
+    s+=`<line x1="${x0}" x2="${right}" y1="${Y(v)}" y2="${Y(v)}" stroke="${c}" stroke-width="2" stroke-dasharray="${dash}"/><text x="${right-4}" y="${ty}" fill="${c}" font-size="14" text-anchor="end" stroke="#0A1426" stroke-width="3" paint-order="stroke">${t}</text>`; }
+  $("map").innerHTML=s+"</svg>";
+}
 function exps(){
   $("exp").innerHTML='<tr><th>Expiry</th><th>Date</th><th>Days</th><th>Contracts used</th><th>Open interest</th><th>ATM IV</th></tr>'+
    D.expiries.map(e=>`<tr><td>${e.root}</td><td>${e.date}</td><td>${e.dte}</td><td>${e.contracts}</td><td>${e.oi.toLocaleString()}</td><td>${e.atm_iv==null?"-":e.atm_iv+"%"}</td></tr>`).join("");
 }
 function draw(){
-  const b=D.books[book]; tiles(b); bars(b); curve(b);
+  const b=D.books[book]; tiles(b); drawMap(); bars(b); curve(b);
   document.querySelectorAll("#btns button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.b===book));
 }
 async function load(){
@@ -108,6 +158,7 @@ async function load(){
     const r=await fetch("es_map.json?"+Date.now(),{cache:"no-store"}); if(!r.ok) throw new Error(r.status);
     D=await r.json();
   }catch(e){ $("err").style.display="block"; $("err").textContent="No ES map data yet - run: run_job es_map (needs the Schwab login)."; $("asof").textContent=""; return; }
+  try{ const rh=await fetch("es_hist.json?"+Date.now(),{cache:"no-store"}); H=rh.ok?await rh.json():null; if(H&&D.asof&&H.date!==D.asof.slice(0,10)) H=null; }catch(e){H=null;}
   $("err").style.display="none"; $("main").hidden=false;
   $("asof").textContent="updated "+et(D.asof)+" - open interest is the prior day's";
   $("btns").innerHTML=[["0dte","Today (0DTE)"],["week","Next 7 days"],["all","All expiries"]].map(([k,t])=>`<button data-b="${k}">${t}</button>`).join("");

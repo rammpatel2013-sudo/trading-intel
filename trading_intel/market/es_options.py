@@ -244,3 +244,53 @@ def summarize(contracts: list[dict], spot: float, window: float = 0.05) -> dict:
         "curve": [{"s": c["s"], "net": round(c["net"], 1)} for c in curve],
         "contracts": len(contracts),
     }
+
+
+def grid_gamma(contracts: list[dict], prices: list[float], spot: float, minutes_ahead: float = 0.0) -> list[float]:
+    """Net dollar gamma ($ per 1% move) at each ES price in `prices`, optionally `minutes_ahead` later (time decay;
+    contracts already expired by then drop out). Same book / sign convention as summarize()."""
+    out = []
+    dt = minutes_ahead / (365.0 * 1440.0)
+    for p in prices:
+        tot = 0.0
+        for c in contracts:
+            t = c["t"] - dt
+            if t <= 0 or c["t"] * 365.0 * 1440.0 <= minutes_ahead:
+                continue
+            tot += dollar_gamma({**c, "t": max(t, 300.0 / (365.0 * 86400.0))}, p - spot)
+        out.append(tot)
+    return out
+
+
+def b76_vanna(f: float, k: float, t: float, v: float, r: float = RATE) -> float:
+    """d(delta)/d(vol) for a Black-76 option (same for calls and puts): -e^{-rT} phi(d1) d2 / sigma."""
+    if t <= 0 or v <= 0 or f <= 0 or k <= 0:
+        return 0.0
+    s = v * math.sqrt(t)
+    d1 = (math.log(f / k) + 0.5 * s * s) / s
+    return -math.exp(-r * t) * _phi(d1) * (d1 - s) / v
+
+
+def grid_vanna(contracts: list[dict], prices: list[float], spot: float) -> list[float]:
+    """Net dollar vanna at each ES price: $ of delta dealers rebalance per 1 vol point (calls +, puts -, as for gamma)."""
+    out = []
+    for p in prices:
+        tot = 0.0
+        for c in contracts:
+            f = c["f"] + (p - spot)
+            sign = 1.0 if c["cp"] == "C" else -1.0
+            tot += sign * b76_vanna(f, c["k"], c["t"], c["iv"]) * c["oi"] * MULT * f * 0.01
+        out.append(tot)
+    return out
+
+
+def zero_cross(prices: list[float], vals: list[float], spot: float) -> float | None:
+    """Zero crossing of vals(prices) nearest to spot (linear), or None."""
+    best = None
+    for (p0, v0), (p1, v1) in zip(zip(prices, vals), zip(prices[1:], vals[1:])):
+        if v0 == 0 or (v0 < 0) != (v1 < 0):
+            w = abs(v0) / (abs(v0) + abs(v1)) if (v0 or v1) else 0.0
+            x = p0 + (p1 - p0) * w
+            if best is None or abs(x - spot) < abs(best - spot):
+                best = x
+    return round(best, 2) if best is not None else None

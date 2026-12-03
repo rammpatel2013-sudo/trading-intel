@@ -53,3 +53,13 @@ def test_end_to_end_with_fake_quotes():
 
 def test_no_login_gives_error():
     assert es_map.build(lambda syms: ({}, False), NOW) == {"error": "no_login"}
+
+
+def test_vanna_flips_sign_through_the_strike_and_heat_has_all_books():
+    # vanna flips sign where d2 = 0 (near the forward): positive for strikes above it, negative below
+    assert eo.b76_vanna(7400, 7500, 0.05, 0.18) > 0 > eo.b76_vanna(7400, 7300, 0.05, 0.18)
+    assert eo.zero_cross([1, 2, 3], [2.0, 1.0, -1.0], 2.0) == 2.5
+    obj = es_map.build(_fake, NOW)
+    assert set(obj["heat"]["now"]) == {"0dte", "week", "all"} == set(obj["heat"]["vanna"])
+    assert len(obj["heat"]["now"]["all"]) == 101 and obj["heat"]["proj"][0]["min"] == 30
+    assert "vanna_flip" in obj["books"]["all"]
