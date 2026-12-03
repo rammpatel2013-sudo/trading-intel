@@ -43,7 +43,15 @@ def build(session: Session, asof: date) -> dict[str, Any]:
     from trading_intel.memory.models import JaguarTrade
 
     out: list[dict[str, Any]] = []
-    for t in session.query(JaguarTrade).order_by(JaguarTrade.trade_date.desc(), JaguarTrade.symbol).all():
+    trades = session.query(JaguarTrade).order_by(JaguarTrade.trade_date.desc(), JaguarTrade.symbol).all()
+    live: dict[str, dict[str, Any]] = {}
+    try:  # Schwab live stock quotes (read-only); {} when the weekly login is missing -> end-of-day prices only
+        from trading_intel.clients.schwab_quotes import get_quotes
+
+        live = get_quotes(sorted({t.symbol for t in trades}))
+    except Exception:  # noqa: BLE001 - a quote miss must never break the tab
+        live = {}
+    for t in trades:
         bars = _bars(session, t.symbol, asof)
         stock_now = bars[0][1] if bars else None
         d1 = pct(bars[0][1], bars[1][1]) if len(bars) > 1 else None
@@ -69,10 +77,12 @@ def build(session: Session, asof: date) -> dict[str, Any]:
             "exit_date": t.exit_date.isoformat() if t.exit_date else None, "exit_price": t.exit_price,
             "stock_entry": t.entry_stock_price, "stock_entry_source": t.entry_stock_source, "stock_now": stock_now,
             "stock_since_entry_pct": pct(stock_now, t.entry_stock_price),
+            "stock_live": (live.get(t.symbol) or {}).get("last"), "stock_live_ts": (live.get(t.symbol) or {}).get("ts"),
+            "stock_live_d1_pct": pct((live.get(t.symbol) or {}).get("last"), (live.get(t.symbol) or {}).get("close")),
             "stock_d1_pct": d1, "stock_d5_pct": d5, "stock_d21_pct": d21,
             "stated_level": t.stated_level, "level_status": level_status(t.stated_level, high_since, stock_now),
             "expiry": expiry.isoformat() if expiry else None, "grade": g, "thesis": t.thesis,
         }  # fmt: skip
         row["sentence"] = sentence(row)
         out.append(row)
-    return {"asof": asof.isoformat(), "summary": summary(out), "trades": out}
+    return {"asof": asof.isoformat(), "live": bool(live), "summary": summary(out), "trades": out}

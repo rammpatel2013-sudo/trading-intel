@@ -63,11 +63,12 @@ const f=(x,d=2)=>x==null?"–":Number(x).toFixed(d);
 const pc=(x,d=1)=>x==null?"–":`<span class="${x>0?"pos":x<0?"neg":""}">${x>0?"+":""}${Number(x).toFixed(d)}%</span>`;
 const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const SRC={stated:"",day_close:"day close",estimated:"estimate",na:"not stated",expiry:"at expiry"};
+function et(ts){try{return new Date(ts).toLocaleTimeString("en-US",{timeZone:"America/New_York",hour:"numeric",minute:"2-digit"})+" ET"}catch(e){return""}}
 function pill(g){const c=g==="right"||g==="ahead"?"g-"+g:g==="wrong"||g==="behind"?"g-"+g:"g-no"; return `<span class="pill ${c}">${esc(g)}</span>`;}
 function render(){
   if(!D) return;
   const rows=D.trades.filter(t=>KIND==="all"||t.source_kind===KIND), S=D.summary[KIND];
-  $("#asof").textContent="prices as of "+D.asof+" close";
+  $("#asof").textContent="option prices as of "+D.asof+" close"+(D.live?"; stock price live from Schwab when shown":"; stock price end of day (no live login)");
   $("#tiles").innerHTML=[["Trades",S.trades],["Open",S.open],["Ahead / behind",S.ahead+" / "+S.behind],["Right / wrong",S.right+" / "+S.wrong],["Hit rate (finished)",S.hit_rate==null?"–":Math.round(S.hit_rate*100)+"%"]]
     .map(([a,b])=>`<div class="tile"><small>${a}</small><b>${b}</b></div>`).join("");
   if(!rows.length){$("#tbl").innerHTML='<div class="empty">No trades logged yet for this view.</div>';return;}
@@ -76,8 +77,8 @@ function render(){
   <td>${t.source_kind==="mpt"?"Official":"Live room"}</td>
   <td>${f(t.entry_price)}<div class="src">${SRC[t.entry_price_source]||""}</div></td>
   <td>${f(t.option_now)}<div class="src">${SRC[t.option_now_source]||""}</div></td>
-  <td>${pc(t.option_pl_pct,0)}</td><td>${f(t.stock_entry)}</td><td>${f(t.stock_now)}</td>
-  <td>${pc(t.stock_d1_pct)}</td><td>${pc(t.stock_d5_pct)}</td><td>${pc(t.stock_d21_pct)}</td>
+  <td>${pc(t.option_pl_pct,0)}</td><td>${f(t.stock_entry)}</td><td>${t.stock_live!=null?f(t.stock_live)+`<div class="src" style="color:#2ECC71">live ${et(t.stock_live_ts)}</div>`:f(t.stock_now)+`<div class="src">end of day</div>`}</td>
+  <td>${pc(t.stock_live!=null&&t.stock_live_d1_pct!=null?t.stock_live_d1_pct:t.stock_d1_pct)}</td><td>${pc(t.stock_d5_pct)}</td><td>${pc(t.stock_d21_pct)}</td>
   <td>${t.stated_level==null?"–":f(t.stated_level,0)+(t.level_status?`<div class="src">${esc(t.level_status)}</div>`:"")}</td><td>${pill(t.grade)}</td></tr>
   <tr class="sent"><td colspan="14">${esc(t.sentence)}${t.thesis?` <span class="dim">· ${esc(t.thesis)}</span>`:""}</td></tr>`).join("")+"</tbody></table>";
 }

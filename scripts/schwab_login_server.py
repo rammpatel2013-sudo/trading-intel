@@ -123,7 +123,7 @@ def make_handler(
             tone, line = _status_lines(auth.status())
             body = (
                 f"<h1>Schwab data</h1><p>{line}</p>"
-                '<a class="btn" href="login">Log in to Schwab</a>'
+                '<a class="btn" href="/schwab/login">Log in to Schwab</a>'
                 '<p class="muted">Log in once a week (Sunday). It takes about 20 seconds.</p>'
             )
             self._send(200, _page("Schwab data", body, tone=tone))
@@ -166,7 +166,7 @@ def make_handler(
             self._send(200, _page("Schwab connected", body, tone="ok"))
 
         def _fail(self, why: str) -> None:
-            button = '<a class="btn" href="login">Try again</a>'
+            button = '<a class="btn" href="/schwab/login">Try again</a>'
             body = f"<h1>Login not saved</h1><p>{why}</p>{button}"
             self._send(400, _page("Login not saved", body, tone="bad"))
 
