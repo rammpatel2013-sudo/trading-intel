@@ -134,6 +134,14 @@ def test_job_end_to_end(session, tmp_path, monkeypatch):
     rows = session.execute(select(CompassDaily).where(CompassDaily.date == days[-1])).scalars().all()
     assert {r.symbol for r in rows} == {f"S{i:02d}" for i in range(1, 25)}
     assert all(r.sa_w is not None and r.sa_stage for r in rows)
+    b = o["breadth"]                                                      # 2026-12-03 breadth extras
+    assert len(b["bpi"]["p5"]) == len(b["bpi"]["weeks"]) and b["bpi"]["p5"][-1] >= b["bpi"]["p6"][-1]
+    assert set(b["ma"]) >= {"dates", "p20", "p50", "p150", "p200"} and len(b["ma"]["p200"]) == len(b["ma"]["dates"])
+    assert 0 <= b["ma"]["p200"][-1] <= 100 and b["ma"]["n"] == 24
+    assert {r["name"] for r in b["splits"]["rows"]} == {"Fin"}                # Healthcare has 8 < 10 names
+    h = b["heat"]
+    assert len(h["weeks"]) == 52 and [g["name"] for g in h["groups"]][0] == "Biotechnology"
+    assert [r["name"] for r in h["sectors"]] == ["Fin"] and len(h["sectors"][0]["r"]) == 52
     again = stage_scan.run(session, day=days[-1], client=client, out_dir=tmp_path, history=True, etfs=False)
     assert again["db_rows"] > 24 * 50                                     # week-end rows too, idempotent upsert
 

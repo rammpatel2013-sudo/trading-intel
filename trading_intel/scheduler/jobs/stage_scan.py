@@ -386,6 +386,18 @@ def run(session: Session, settings: Any = None, *, day: date | None = None, clie
                             "pct6_4w": _r(s6[-5], 1) if len(s6) > 4 else None})
     sectors.sort(key=lambda r: -(r["pct6"] or 0))
 
+    # ---- breadth extras: BPI, % above 20/50/150/200-day, sector splits, rating heatmap (stage_scan_breadth.py)
+    from trading_intel.scheduler.jobs import stage_scan_breadth
+
+    try:
+        brd = stage_scan_breadth.build({
+            "dates": dates, "wd": wd, "ends": ends, "first_w": first_w, "o": o, "h": h, "lo": lo, "c": c, "v": v,
+            "liq": liq, "a": a, "sec": sec, "names": names, "rating_w": rating_w, "gid_of": gid_of,
+            "bench": bench, "wbench": wbench})
+    except Exception as exc:  # noqa: BLE001 - the scan still ships without the extras
+        bound.warning("stage_scan.breadth_extras_failed", error=str(exc)[:200])
+        brd = {"error": str(exc)[:160]}
+
     # ---- ETFs tab (scheduler/jobs/stage_scan_etf.py)
     etf = {"rows": [], "cats": [], "hold": {}, "series": {}, "files": {}, "db_rows": []}
     if etfs:
@@ -429,7 +441,7 @@ def run(session: Session, settings: Any = None, *, day: date | None = None, clie
     main = {**head, "n_stocks": len(s_rows), "n_groups": len(g_rows), "profiles": prof,
             "market": {"weeks": wk_dates[first_w:], "p6": _arr(m6[first_w:], 1), "p30": _arr(m30[first_w:], 1),
                        "n": [int(x) for x in mn[first_w:]]},
-            "sectors": sectors, "groups": g_rows, "stocks": s_rows,
+            "sectors": sectors, "groups": g_rows, "stocks": s_rows, "breadth": brd,
             "etfs": etf["rows"], "etf_cats": etf["cats"], "etf_hold": etf["hold"], "etf_pull": etf_pull,
             "etf_error": etf.get("error"), "etf_no_holdings": etf.get("no_holdings")}
     gser = {**head, "wdates": wk_dates[-W_SHOW:], "ddates": [d.isoformat() for d in dates[-D_SHOW:]],

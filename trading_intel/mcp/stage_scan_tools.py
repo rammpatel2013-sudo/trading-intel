@@ -80,6 +80,14 @@ def scan(o: dict, *, view: str = "groups", name: str = "", n: int = 20, stage: s
         out["market"] = {"week": (mk.get("weeks") or [None])[-1], "pct_score6": mk["p6"][-1],
                          "pct_above_30w": (mk.get("p30") or [None])[-1], "stocks": (mk.get("n") or [None])[-1]}
     out["sectors"] = o.get("sectors")
+    b = o.get("breadth") or {}
+    if (b.get("bpi") or {}).get("p5"):
+        out.setdefault("market", {})["pct_score5_bpi"] = b["bpi"]["p5"][-1]
+    if (b.get("ma") or {}).get("dates"):
+        out.setdefault("market", {})["pct_above_ma"] = {f"{n}d": (b["ma"].get(f"p{n}") or [None])[-1]
+                                                       for n in (20, 50, 150, 200)}
+    if (b.get("splits") or {}).get("rows"):
+        out["sector_splits"] = b["splits"]
     return out
 
 

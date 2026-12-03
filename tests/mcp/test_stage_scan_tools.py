@@ -13,12 +13,15 @@ O = {"asof": "2026-12-02", "checks": ["a", "b"],
               {"sym": "LABU", "cat": "Leveraged", "rank": None, "sw": 9, "lev": 3, "under": "XBI"}],
      "etf_cats": [{"name": "Health"}, {"name": "Financials"}, {"name": "Leveraged"}],
      "etf_hold": {"XBI": [["ARGX", 3.1], ["AMGN", 2.0]]},
-     "market": {"weeks": ["2026-11-27"], "p6": [40.0], "p30": [55.0], "n": [3000]}}
+     "market": {"weeks": ["2026-11-27"], "p6": [40.0], "p30": [55.0], "n": [3000]},
+     "breadth": {"bpi": {"p5": [45.5]}, "ma": {"dates": ["2026-12-02"], "p20": [30.0], "p50": [40.0], "p150": [45.0],
+                                               "p200": [47.0]}, "splits": {"rows": [{"name": "Tech", "w_up": 3}]}}}
 
 
 def test_groups_default_rank_order_and_filters():
     r = T.scan(O)
     assert [x["name"] for x in r["rows"]] == ["Biotechnology", "Banks"] and r["market"]["pct_score6"] == 40.0
+    assert r["market"]["pct_score5_bpi"] == 45.5 and r["market"]["pct_above_ma"]["200d"] == 47.0
     assert [x["sym"] for x in T.scan(O, view="stocks", stage="2")["rows"]] == ["AMGN", "ARGX"]
     assert T.scan(O, view="stocks", min_score=5)["total"] == 2
 

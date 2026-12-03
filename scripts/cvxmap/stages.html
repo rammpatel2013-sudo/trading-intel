@@ -83,6 +83,17 @@ font-size:15px;z-index:20;display:none;max-width:320px}
 .chips button{background:var(--panel);color:var(--txt);border:1px solid var(--line);border-radius:18px;padding:7px 14px;font-size:16px;cursor:pointer}
 .chips button.on{background:#1f4f9a;border-color:#3a78d6}.chips button .n{color:var(--dim);font-size:14px;margin-left:4px}
 .lev{display:inline-block;border-radius:4px;padding:0 5px;margin-left:5px;font-size:13px;font-weight:800;background:#FFB547;color:#2a1800}
+.split{display:grid;grid-template-columns:200px 1fr 34px 1fr 44px;gap:4px 8px;align-items:center;font-size:15px}
+.split .bn{justify-self:end;height:16px;border-radius:3px 0 0 3px;background:#c4552d}.split .bp{height:16px;border-radius:0 3px 3px 0;background:#1d9a6c}
+.split .ax{width:2px;height:20px;background:#556;justify-self:center}.split .nv{text-align:right;font-weight:700}
+.hist{display:flex;align-items:flex-end;gap:3px;min-height:220px;border:2px solid #d9363e;border-radius:6px;padding:26px 6px 6px;position:relative}
+.hist .col{flex:1;display:flex;flex-direction:column-reverse;gap:2px;min-width:0}
+.hist .chip{font-size:11px;line-height:15px;padding:0 3px;border-radius:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;color:#fff}
+.hist .zone{position:absolute;top:4px;font-weight:800;font-size:15px}.hist .sep{position:absolute;top:0;bottom:0;width:2px;background:#d9363e}
+.histax{display:flex;gap:3px;padding:2px 8px;font-size:12px;color:var(--dim)}.histax span{flex:1;text-align:center}
+table.heat{border-collapse:collapse;font-size:13px}table.heat td{width:30px;height:24px;text-align:center;font-weight:700;color:#10203a}
+table.heat td.nm{width:auto;min-width:230px;text-align:left;color:var(--txt);font-weight:600;padding:0 8px;position:sticky;left:0;background:var(--bg);z-index:1;white-space:nowrap}
+table.heat th{font-size:11px;color:var(--dim);font-weight:500;writing-mode:vertical-rl;transform:rotate(180deg);padding:4px 0;height:54px}
 iframe.bc{width:100%;border:0;border-radius:10px;margin-top:14px;background:#F3F4F6;min-height:600px}
 </style>
 </head>
@@ -91,7 +102,7 @@ iframe.bc{width:100%;border:0;border-radius:10px;margin-top:14px;background:#F3F
   <h1>Stage Scan</h1>
   <div class="tabs" id="tabs">
     <button data-v="groups" class="on">Groups</button><button data-v="etfs">ETFs</button><button data-v="stocks">Stocks</button>
-    <button data-v="breadth">Market breadth</button><button data-v="help">How to read</button>
+    <button data-v="breadth">Market breadth</button><button data-v="heat">Heatmap</button><button data-v="help">How to read</button>
   </div>
   <span class="asof" id="asof">loading…</span>
 </header>
@@ -488,25 +499,65 @@ async function stockView(sym){
   $("#main").innerHTML=h;
   const bind=()=>document.querySelectorAll("[data-div]").forEach(b=>b.onclick=()=>{ST.iv=b.dataset.div; $("#chartbox").innerHTML=chartBlock(s,{w:f.wdates,d:f.ddates}); bind();}); bind();
 }
-function lineChart(dates,vals){ const W=620,H=260,pl=8,pr=44,pt=10,pb=24; const n=vals.length; const X=i=>pl+(W-pl-pr)*i/Math.max(1,n-1), Y=v=>pt+(100-v)/100*(H-pt-pb);
+function lineChart(dates,vals,opt){ opt=opt||{}; const W=opt.w||620,H=opt.h||260,pl=8,pr=44,pt=10,pb=24; const n=vals.length; const X=i=>pl+(W-pl-pr)*i/Math.max(1,n-1), Y=v=>pt+(100-v)/100*(H-pt-pb);
   let s=`<svg viewBox="0 0 ${W} ${H}" width="100%" style="background:#0b1730;border-radius:6px;margin-top:6px">`;
   [0,20,40,60,80,100].forEach(v=>s+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="#1a2a4a"/><text x="${W-pr+4}" y="${Y(v)+5}" fill="#B9C6DD" font-size="13">${v}</text>`);
   s+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(70)}" y2="${Y(70)}" stroke="#FF5A5F" stroke-dasharray="4 3"/><line x1="${pl}" x2="${W-pr}" y1="${Y(30)}" y2="${Y(30)}" stroke="#2ECC71" stroke-dasharray="4 3"/>`;
-  let p=""; vals.forEach((v,i)=>{ if(v==null) return; p+=(p?"L":"M")+X(i).toFixed(1)+" "+Y(v).toFixed(1); }); s+=`<path d="${p}" fill="none" stroke="#e8edf5" stroke-width="2"/>`;
+  let p=""; vals.forEach((v,i)=>{ if(v==null) return; p+=(p?"L":"M")+X(i).toFixed(1)+" "+Y(v).toFixed(1); }); s+=`<path d="${p}" fill="none" stroke="#e8edf5" stroke-width="${opt.thin?1.4:2}"/>`;
+  if(opt.ma){ let q=""; sma(vals,opt.ma).forEach((v,i)=>{ if(v==null) return; q+=(q?"L":"M")+X(i).toFixed(1)+" "+Y(v).toFixed(1); }); s+=`<path d="${q}" fill="none" stroke="#5AA9FF" stroke-width="1.6"/>`; }
   const lv=vals[n-1]; if(lv!=null) s+=`<rect x="${W-pr+1}" y="${Y(lv)-10}" width="${pr-2}" height="19" rx="3" fill="#000" stroke="#fff"/><text x="${W-pr+4}" y="${Y(lv)+5}" fill="#fff" font-size="13" font-weight="700">${Math.round(lv)}</text>`;
   let lastY=""; const every=Math.max(1,Math.round(n/7)); for(let i=0;i<n;i+=every){ const d=dates[i]||""; const yr=d.slice(0,4); const lab=yr!==lastY?yr:new Date(d+"T12:00:00").toLocaleString("en-US",{month:"short"}); lastY=yr; s+=`<text x="${X(i)}" y="${H-6}" fill="#B9C6DD" font-size="13" text-anchor="${i===0?"start":"middle"}">${lab}</text>`; }
   return s+`</svg>`; }
+const SEC_COL={};const SEC_PAL=["#e63946","#f4a261","#e9c46a","#2a9d8f","#3a86ff","#8338ec","#ff006e","#06d6a0","#118ab2","#ef476f","#8ac926","#6a4c93"];
+function secColor(s){ if(!(s in SEC_COL)) SEC_COL[s]=SEC_PAL[Object.keys(SEC_COL).length%SEC_PAL.length]; return SEC_COL[s]; }
+function splitBox(rows,kup,kdn,title){ const mx=Math.max(1,...rows.map(r=>Math.max(r[kup],r[kdn]))); const rs=rows.slice().sort((a,b)=>(b[kup]-b[kdn])-(a[kup]-a[kdn]));
+  return `<div class="box"><b style="font-size:19px">${title}</b><div class="count" style="margin:2px 0 8px"><span style="color:#c4552d">■</span> fell out of 6+ &nbsp; <span style="color:#1d9a6c">■</span> moved into 6+ &nbsp; net</div><div class="split">${rs.map(r=>{const net=r[kup]-r[kdn];
+    return `<span>${esc(r.name)}</span><div style="display:flex;justify-content:flex-end;align-items:center;gap:4px">${r[kdn]?`<span class="count">${r[kdn]}</span>`:""}<div class="bn" style="width:${100*r[kdn]/mx}%"></div></div><div class="ax"></div><div style="display:flex;align-items:center;gap:4px"><div class="bp" style="width:${100*r[kup]/mx}%"></div>${r[kup]?`<span class="count">${r[kup]}</span>`:""}</div><span class="nv ${cls(net)}">${net>0?"+":""}${net}</span>`;}).join("")}</div></div>`; }
+function histBox(){ const gs=(ST.o.groups||[]).filter(g=>g.pct6!=null); const bins=Array.from({length:21},()=>[]);
+  gs.forEach(g=>bins[Math.min(20,Math.round(g.pct6/5))].push(g)); const n=gs.length||1;
+  const wk=gs.filter(g=>g.pct6<40).length, nu=gs.filter(g=>g.pct6>=40&&g.pct6<60).length, st=gs.length-wk-nu;
+  const col=i=>`<div class="col">${bins[i].sort((a,b)=>(a.sector||"").localeCompare(b.sector||"")).map(g=>`<span class="chip" data-g="${g.id}" title="${esc(g.name)} · ${esc(g.sector||"")} · ${fmt(g.pct6,0)}% of ${g.n} stocks 6+" style="background:${secColor(g.sector||"")}">${esc(g.name)}</span>`).join("")}</div>`;
+  const pos=p=>`calc(${(p/105)*100}% + 6px)`;
+  return `<div class="box" style="margin-top:14px"><b style="font-size:19px">Groups by share of their stocks scoring 6+</b><div class="count">Each block is one industry group, placed at its % of stocks scoring 6+ (colour = sector). Click a block for the group.</div>
+    <div class="hist" style="margin-top:8px"><span class="zone" style="left:14%">Weak (${fmt(100*wk/n,1)}%)</span><span class="zone" style="left:44%">Neutral (${fmt(100*nu/n,1)}%)</span><span class="zone" style="left:74%">Strong (${fmt(100*st/n,1)}%)</span>
+    <div class="sep" style="left:${pos(37.5)}"></div><div class="sep" style="left:${pos(57.5)}"></div>${bins.map((_,i)=>col(i)).join("")}</div>
+    <div class="histax">${bins.map((_,i)=>`<span>${i*5}%</span>`).join("")}</div>
+    <div class="legend">${Object.keys(SEC_COL).sort().map(k=>`<span><span style="display:inline-block;width:12px;height:12px;border-radius:2px;background:${SEC_COL[k]}"></span> ${esc(k)}</span>`).join("")}</div></div>`; }
 function breadthView(){
-  const m=ST.o.market; const secs=ST.o.sectors||[];
-  $("#main").innerHTML=`<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(520px,1fr))">
-    <div class="box"><b style="font-size:19px">All stocks: score 6 or more (%)</b><div class="count">${m.n[m.n.length-1]} liquid NYSE + Nasdaq stocks scored this week</div>${lineChart(m.weeks,m.p6)}</div>
-    <div class="box"><b style="font-size:19px">All stocks: above their 30-week line (%)</b>${lineChart(m.weeks,m.p30)}</div></div>
-    <div class="box" style="margin-top:14px"><b style="font-size:19px">Sector breadth – share of stocks scoring 6+</b><div class="count">White mark = 4 weeks ago</div>
+  const m=ST.o.market; const secs=ST.o.sectors||[]; const b=ST.o.breadth||{}; const bp=b.bpi, ma=b.ma, sp=b.splits;
+  const big={w:1240,h:330};
+  let h="";
+  if(bp&&bp.p5&&bp.p5.length){ const last=bp.p5[bp.p5.length-1], mav=sma(bp.p5,10).pop();
+    h+=`<div class="box"><b style="font-size:19px">Bullish percent: stocks scoring 5 or more (%)</b> <span class="count">week of ${esc(bp.weeks[bp.weeks.length-1])}: <b style="color:var(--txt)">${fmt(last,1)}%</b> · 10-week average <span style="color:#5AA9FF">${fmt(mav,1)}%</span></span>
+      <div class="count">Same idea as stageanalysis.net's SATA Bullish Percent Index, on our score. Above 70 = broad but crowded, below 30 = washed out; the blue line is its 10-week average.</div>${lineChart(bp.weeks,bp.p5,{...big,ma:10})}</div>`; }
+  h+=`<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(520px,1fr));margin-top:14px">
+    <div class="box"><b style="font-size:19px">All stocks: score 6 or more (%)</b><div class="count">${m.n[m.n.length-1]} liquid NYSE + Nasdaq stocks scored this week</div>${lineChart(m.weeks,m.p6,{ma:10})}</div>
+    <div class="box"><b style="font-size:19px">All stocks: above their 30-week line (%)</b>${lineChart(m.weeks,m.p30,{ma:10})}</div></div>`;
+  if(ma&&ma.dates){ h+=`<div class="box" style="margin-top:14px"><b style="font-size:19px">Stocks above their moving averages (daily, %)</b><div class="count">${ma.n.toLocaleString()} liquid NYSE + Nasdaq stocks · 70 / 30 lines dotted</div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(560px,1fr))">${[200,150,50,20].map(n=>{const v=ma["p"+n]; return `<div><b>Above ${n}-day: ${fmt(v[v.length-1],1)}%</b>${lineChart(ma.dates,v,{thin:true})}</div>`;}).join("")}</div></div>`; }
+  if(sp&&sp.rows&&sp.rows.length){ h+=`<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(600px,1fr));margin-top:14px">${splitBox(sp.rows,"w_up","w_dn","Sectors, weekly split (week of "+esc(sp.week)+")")}${splitBox(sp.rows,"d_up","d_dn","Sectors, daily split ("+esc(sp.day)+")")}</div>
+    <p class="count">Weekly: stocks whose weekly score moved into 6+ (green) or fell out of 6+ (red) this week. Daily: the same for the daily score versus the prior session. A sector green on the weekly but red on the daily = the bounce is already being sold.</p>`; }
+  h+=histBox();
+  h+=`<div class="box" style="margin-top:14px"><b style="font-size:19px">Sector breadth – share of stocks scoring 6+</b><div class="count">White mark = 4 weeks ago</div>
     ${secs.map(s=>`<div class="secbar"><span>${esc(s.name)} <span class="count">(${s.n})</span></span><div class="track"><div class="fill" style="width:${s.pct6||0}%;background:${(s.pct6||0)>=60?"#2ECC71":(s.pct6||0)>=40?"#5AA9FF":"#FF5A5F"}"></div>${s.pct6_4w!=null?`<div class="mark" style="left:${s.pct6_4w}%"></div>`:""}</div><b>${fmt(s.pct6,1)}%</b></div>`).join("")}</div>
     <div class="box" style="margin-top:14px"><b style="font-size:19px">Breadth cards</b><div class="count">Moved here from the Risk page (2026-12-03). Each card: where the reading sits in its own past year, its trend, and how often a 3%+ S&amp;P 500 drop followed. Click a card to make it big. <a href="breadth.html" target="_blank" rel="noopener">Open on its own</a></div>
     <iframe class="bc" id="bcframe" src="breadth.html" title="Breadth cards"></iframe></div>`;
+  $("#main").innerHTML=h;
+  document.querySelectorAll(".hist [data-g]").forEach(c=>c.onclick=()=>{location.hash="g="+c.dataset.g;});
   const fr=$("#bcframe"); if(fr){ const fit=()=>{ try{ const d=fr.contentDocument; if(d&&d.body) fr.style.height=(d.documentElement.scrollHeight+20)+"px"; }catch(e){} };
     fr.addEventListener("load",()=>{ fit(); try{ new ResizeObserver(fit).observe(fr.contentDocument.body); }catch(e){} }); }
+}
+function heatColor(v){ if(v==null) return "#1a2744"; const t=Math.max(0,Math.min(100,v))/100;
+  const stops=[[0,[179,71,18]],[0.25,[232,140,62]],[0.45,[245,215,170]],[0.55,[214,228,240]],[0.75,[110,170,225]],[1,[22,82,160]]];
+  for(let i=1;i<stops.length;i++){ if(t<=stops[i][0]){ const [a,ca]=stops[i-1],[b,cb]=stops[i]; const f=(t-a)/(b-a); return `rgb(${ca.map((x,k)=>Math.round(x+(cb[k]-x)*f)).join(",")})`; } } return "rgb(22,82,160)"; }
+function heatView(){
+  const ht=(ST.o.breadth||{}).heat; if(!ht||!ht.weeks){ $("#main").innerHTML=`<div class="empty">The heatmap is built with tonight's scan.</div>`; return; }
+  const wk=ht.weeks.slice().reverse(); const lab=d=>{const x=new Date(d+"T12:00:00");return (x.getMonth()+1)+"-"+String(x.getDate()).padStart(2,"0");};
+  const row=(r,link)=>{const vals=r.r.slice().reverse(); return `<tr><td class="nm">${link?`<a data-g="${r.id}">${esc(r.name)}</a>`:esc(r.name)}</td>${vals.map((v,i)=>`<td style="background:${heatColor(v)};color:${v!=null&&(v<20||v>80)?"#fff":"#10203a"}" title="${esc(r.name)} · week of ${wk[i]} · rating ${v??"–"}">${v??""}</td>`).join("")}</tr>`;};
+  const head=`<tr><th></th>${wk.map(d=>`<th>${lab(d)}</th>`).join("")}</tr>`;
+  $("#main").innerHTML=`<div class="box"><b style="font-size:21px">Rating heatmap</b><div class="count" style="margin:4px 0 10px">Weekly Rating 0–100 (average percentile of weekly score, Mansfield RS and share of stocks scoring 6+), newest week on the left, last ${wk.length} weeks. Blue = strongest, orange = weakest (colour-blind safe). Rows sorted by this week. Sectors are FMP sectors, groups are FMP industries.</div>
+    <h3 style="margin:10px 0 6px">Sectors <span class="count">${ht.sectors.length} sectors</span></h3><div class="wrap" style="max-height:none"><table class="heat">${head}${ht.sectors.map(r=>row(r,false)).join("")}</table></div>
+    <h3 style="margin:18px 0 6px">Industry groups <span class="count">${ht.groups.length} groups · click a name for the group</span></h3><div class="wrap" style="max-height:70vh"><table class="heat">${head}${ht.groups.map(r=>row(r,true)).join("")}</table></div></div>`;
 }
 function helpView(){
   $("#main").innerHTML=`<div class="help"><h2>What this page is</h2><p>A Stan Weinstein stage scan, modelled on stageanalysis.net, run on our own data every evening: every liquid NYSE and Nasdaq stock (price $${ST.o.rules.min_price}+ and $${big(ST.o.rules.min_dv)}+ traded a day) and every industry group with ${ST.o.rules.min_group}+ such stocks.</p>
@@ -522,6 +573,11 @@ function helpView(){
   <h2>ETFs</h2><p>About 85 ETFs in categories (Sectors, Broad, Tech, Health, Financials, Energy, Materials, Industrials, Consumer, Other, Leveraged); the chips at the top switch category. Each ETF gets the same score, stage, Mansfield RS and stage-change price as a stock, on its <b>own</b> price bars. Its holdings (refreshed weekly) give the breadth: <b>Holdings 6+</b> = share of the stocks it holds that score 6+ (each counts once), <b>6+ by weight</b> = the same by fund weight (a few mega-caps can carry a fund while most of its stocks are weak), <b>Above 30W</b>, and <b>Covered</b> = how much of the fund is stocks our scan scores (foreign listings, cash, futures and very thin stocks are not, so gold and uranium miners show low cover). <b>Rank</b> uses the same rating as groups, among the unlevered ETFs.</p>
   <p><b>Leveraged</b> (2x / 3x, orange tag) are scored on their own bars, but their breadth is the fund they track (shown on their page) and they are not ranked: the leverage inflates RS, and daily resets make them drift below 3x the fund over time. Click an ETF for its chart, its holdings as charts or a table (with weights), breadth charts and stage history. A stock's page lists the ETFs that hold it.</p>
   <h2>Volume line</h2><p>The orange line on the volume bars is the 50-day average (daily charts) or the 10-week average (weekly). A breakout on volume well above the line is the kind Weinstein wanted.</p>
+  <h2>Market breadth tab (2026-12-03)</h2><ul><li><b>Bullish percent</b>: weekly share of liquid stocks scoring 5 or more (stageanalysis.net's SATA BPI idea on our score) with its 10-week average in blue. Turns up from below 30 have marked washed-out lows; turns down from above 70, crowded highs.</li>
+  <li><b>Stocks above their moving averages</b>: daily share above the 20 / 50 / 150 / 200-day averages for the whole NYSE + Nasdaq scan (not just the S&amp;P 1500).</li>
+  <li><b>Sectors, weekly / daily split</b>: per sector, stocks whose weekly score moved into 6+ (green) or fell out of 6+ (red) this week, and the same for the daily score vs the prior session. Green weekly with red daily = the bounce is being sold.</li>
+  <li><b>Groups by share of stocks scoring 6+</b>: every industry group as a block at its % 6+, coloured by sector; Weak below 40%, Neutral 40–60%, Strong 60%+.</li></ul>
+  <h2>Heatmap tab</h2><p>The weekly Rating (0–100) of every sector and group for the last 52 weeks, newest on the left, blue strong to orange weak. Rotation shows up as colour moving across a row.</p>
   <h2>Breadth</h2><p>Share of stocks scoring 6+ and share above their 30-week line, for the whole market, each sector and each group. Above 70% the move is broad but crowded; below 30% most stocks are weak. The <b>Breadth cards</b> under them moved here from the Risk page: stage mix, advance-decline bands, stocks above their 20/50/200-day lines, new highs vs lows, McClellan and more, each against its own past year with what usually came next.</p>
   <h2>Limits</h2><p>Descriptions, not trade signals. Stocks that left the exchange are not in the history. Weekly numbers use the week so far until Friday's close.</p></div>`;
 }
@@ -533,7 +589,7 @@ async function render(keepFocus){
   if(hsh.startsWith("g=")) await groupView(hsh.slice(2));
   else if(hsh.startsWith("e=")) await etfView(hsh.slice(2).toUpperCase());
   else if(hsh.startsWith("s=")) await stockView(hsh.slice(2).toUpperCase());
-  else if(ST.view==="breadth") breadthView(); else if(ST.view==="help") helpView(); else await listView(ST.view,keepFocus);
+  else if(ST.view==="breadth") breadthView(); else if(ST.view==="heat") heatView(); else if(ST.view==="help") helpView(); else await listView(ST.view,keepFocus);
   bindLinks();
 }
 function bindLinks(){
