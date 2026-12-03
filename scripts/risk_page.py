@@ -8,7 +8,11 @@ One page instead of three (Mithil 2026-11-22: Risk tab + Fuse tab + zone cards m
           means, and what usually came next (same event as the score: a 3%+ drop within 5 sessions)
   bottom  combinations of gauges that are on now, links to the full Fuse detail and the zone (z-score) view, method
 Reads only the evening files already written next to it: risktab.json (risk_tab.py), fusetab.json + zonecards.json
-(fuse_tab.py / zone_cards.py), stagetab.json (stage_breadth job), convexity.json (convexity job), compass.json levels block + stagetab.json adbb (levels_page.assemble). Static HTML, every number and chart written in at build time; a few lines of script
+(fuse_tab.py / zone_cards.py), stagetab.json (stage_breadth job), convexity.json (convexity job), compass.json levels block + stagetab.json adbb (levels_page.assemble),
+flowtab.json (risk_page_flow.collect, refreshed by main() from the DB before the build - 2026-12-02 systematic-flow card).
+2026-12-02 reorder (Mithil "flow better ... from 1 day to 30 to 60 day vix, ratio"): fear by horizon (1 day -> 9 days ->
+1 month -> 3 months), then fear vs real moves, crash insurance, systematic flow, dealers, together, tech, breadth,
+credit, appetite. Static HTML, every number and chart written in at build time; a few lines of script
 only make a card big on click. Rebuilt at the end of BOTH risk_tab.py and fuse_tab.py, so it never waits for the
 other. Descriptor only (CLAUDE.md rule 4). No LLM, no Convex, no network.
 
@@ -26,10 +30,13 @@ DATA_DIR = Path(__file__).resolve().parent / "cvxmap" / "data"
 
 # Groups in reading order: id, plain question, one-line explanation
 GROUPS = [
-    ("fear", "How scared is the market?", "What traders pay to protect the S&P 500, and whether that fear is for this week or later."),
-    ("tech", "Is tech more scared than the rest?", "The same fear gauge for the Nasdaq-100 (big tech)."),
-    ("together", "Are stocks moving as one?", "When stocks move together, trouble in a few spreads to the whole index. When they move apart, the index looks calm even if single stocks are wild."),
+    ("fear", "How scared is the market, from tomorrow to 3 months out?", "What traders pay to protect the S&P 500, read from the shortest horizon (1 day) to the longest (3 months), then each one compared with the 1-month VIX."),
+    ("real", "Is the fear matching real moves?", "Fear priced in options against how much the S&P 500 actually moved. A big gap either way usually closes."),
+    ("tail", "Is anyone paying for crash insurance?", "The price of protection against a sudden spike in fear or a crash, beyond normal fear."),
+    ("flow", "What will systematic funds do?", "Rules-based funds (volatility-control, trend-following) buy or sell on a schedule set by past moves and price levels. This shows when and where."),
     ("dealers", "What are dealers and big buyers doing?", "Option dealers' hedging can calm moves or make them bigger. Big buyers show up in dark pools."),
+    ("together", "Are stocks moving as one?", "When stocks move together, trouble in a few spreads to the whole index. When they move apart, the index looks calm even if single stocks are wild."),
+    ("tech", "Is tech more scared than the rest?", "The same fear gauge for the Nasdaq-100 (big tech)."),
     ("breadth", "How many stocks are joining in?", "A healthy market has most stocks rising. When only a few hold up, the index is fragile."),
     ("credit", "Are bonds and credit worried?", "Lenders and the bond market often sense trouble before stocks do."),
     ("appetite", "Are investors taking risk or hiding?", "Risky stocks vs safe ones, and where the S&P 500 sits against its own trend."),
@@ -39,20 +46,25 @@ GROUPS = [
 # stress: +1 high = stress, -1 low = stress, 0 both ends unusual (zone cards only; Risk tiles are already oriented).
 # group, src, plain title, short name, what it means (plain), stress, decimals
 CARDS = [
-    ("fear", "r:vix", "Fear gauge", "VIX", "What traders pay to protect the S&P 500 for the next month. Higher = more fear.", 1, 1),
-    ("fear", "r:vix_vix3m", "Fear now vs the next 3 months", "VIX ÷ VIX3M", "Above 1 means people fear the next month more than the next three: the stress is happening now. Volatility funds lose money when this flips above 1, and their selling can add to the move.", 1, 2),
-    ("fear", "r:vix9d_vix", "Fear this week vs this month", "VIX9D ÷ VIX", "Above 1 means the coming week is priced as the danger zone.", 1, 2),
-    ("fear", "r:vix1d_vix", "Fear for tomorrow vs this month", "VIX1D ÷ VIX", "A jump means traders expect a big move within one day (an event or a shock).", 1, 2),
-    ("fear", "z:VOLI", "Fear priced on normal-size moves", "Nations VOLI", "The same idea as VIX but only from options near today's price. Rises when traders expect ordinary days to get bigger.", 1, 1),
-    ("fear", "r:vix_overshoot", "Fear jumping more than the drop explains", "VIX overshoot", "Positive = fear rose more than the S&P 500's move would normally cause. Traders are paying up.", 1, 1),
-    ("fear", "r:vrp_low", "Fear vs what really happened", "VIX − realized", "How much more traders priced than the market actually moved. Near zero or below = real moves have caught up with the fear.", 1, 1),
-    ("fear", "r:rv_ratio", "Are daily swings getting bigger?", "1-month ÷ 3-month moves", "Above 1 = the last month swung more than the last three months. Turbulence is rising.", 1, 2),
-    ("fear", "r:vix_floor_up", "Is fear's floor rising?", "VIX low vs 3 months ago", "When even the calm days have a higher VIX than before, fear is not fully leaving.", 1, 1),
-    ("fear", "r:vvix", "Fear of a fear spike", "VVIX", "What traders pay for a sudden VIX jump. High = they want crash insurance on fear itself.", 1, 0),
-    ("fear", "z:VV_RATIO", "Crash insurance vs today's fear", "VVIX ÷ VIX", "High while VIX is low = traders buying protection quietly before anything happens.", 1, 2),
-    ("fear", "x:tdex", "Tail insurance: fear level or extra demand?", "Nations TailDex vs VIX, since 2013",
+    ("fear", "r:vix1d_vix", "1 day · fear for tomorrow vs this month", "VIX1D ÷ VIX", "A jump means traders expect a big move within one day (an event or a shock).", 1, 2),
+    ("fear", "r:vix9d_vix", "9 days · fear this week vs this month", "VIX9D ÷ VIX", "Above 1 means the coming week is priced as the danger zone.", 1, 2),
+    ("fear", "r:vix", "1 month · the fear gauge", "VIX", "What traders pay to protect the S&P 500 for the next month. Higher = more fear.", 1, 1),
+    ("fear", "z:VOLI", "1 month · fear on normal-size moves", "Nations VOLI", "The same idea as VIX but only from options near today's price. Rises when traders expect ordinary days to get bigger.", 1, 1),
+    ("fear", "r:vix_vix3m", "3 months · fear now vs the next 3 months", "VIX ÷ VIX3M", "Above 1 means people fear the next month more than the next three: the stress is happening now. Volatility funds lose money when this flips above 1, and their selling can add to the move.", 1, 2),
+    ("real", "r:vrp_low", "Fear vs what really happened", "VIX − realized", "How much more traders priced than the market actually moved. Near zero or below = real moves have caught up with the fear.", 1, 1),
+    ("real", "r:rv_ratio", "Are daily swings getting bigger?", "1-month ÷ 3-month moves", "Above 1 = the last month swung more than the last three months. Turbulence is rising.", 1, 2),
+    ("real", "r:vix_overshoot", "Fear jumping more than the drop explains", "VIX overshoot", "Positive = fear rose more than the S&P 500's move would normally cause. Traders are paying up.", 1, 1),
+    ("real", "r:vix_floor_up", "Is fear's floor rising?", "VIX low vs 3 months ago", "When even the calm days have a higher VIX than before, fear is not fully leaving.", 1, 1),
+    ("tail", "r:vvix", "Fear of a fear spike", "VVIX", "What traders pay for a sudden VIX jump. High = they want crash insurance on fear itself.", 1, 0),
+    ("tail", "z:VV_RATIO", "Crash insurance vs today's fear", "VVIX ÷ VIX", "High while VIX is low = traders buying protection quietly before anything happens.", 1, 2),
+    ("tail", "z:SKEW", "Price of crash insurance", "Cboe SKEW", "How expensive far-out crash protection is. High = someone is paying up for a disaster hedge.", 1, 0),
+    ("tail", "x:tdex", "Tail insurance: fear level or extra demand?", "Nations TailDex vs VIX, since 2013",
      "TailDex is what far-out S&P puts cost. Divided by VIX it shows whether people pay extra for crash protection, "
      "and where the S&P 500 sits says whether it was bought before the drop or in the flush.", 0, 0),
+    ("flow", "x:flow", "Systematic funds: when they buy and where they flip", "vol-control + CTA + big option lines",
+     "Volatility-control funds hold less stock after big days and buy back as those days drop out of the last month. "
+     "That buying needs quiet days: a few 2% days either way turn it into selling. Trend funds flip at the prices on the "
+     "ladder. Big option lines speed moves up or slow them down around their strike.", 0, 0),
     ("tech", "z:VXN", "Tech fear gauge", "VXN", "What traders pay to protect the Nasdaq-100 for the next month.", 1, 1),
     ("tech", "z:VXN_VIX", "Tech fear vs S&P fear", "VXN ÷ VIX", "High = tech is priced riskier than the wider market, more than usual.", 1, 2),
     ("together", "x:width", "Is this fear broad or narrow?", "implied correlation vs VIX, since 2006",
@@ -126,7 +138,6 @@ CARDS = [
     ("credit", "r:ccc_aaa_chg20", "Is that gap widening fast?", "20-day change", "A fast widening often comes before stock trouble.", 1, 2),
     ("credit", "z:MOVE", "Bond-market fear gauge", "MOVE", "The VIX of Treasury bonds. High = the rates market is unstable.", 1, 0),
     ("credit", "r:move_chg20", "Is bond fear rising fast?", "MOVE 20-day change", "A jump in bond fear often spills into stocks.", 1, 0),
-    ("credit", "z:SKEW", "Price of crash insurance", "Cboe SKEW", "How expensive far-out crash protection is. High = someone is paying up for a disaster hedge.", 1, 0),
     ("credit", "r:gld_lead20", "Gold beating stocks", "GLD ÷ S&P 500, 20 days", "Gold doing better than stocks = money hiding.", 1, 2),
     ("appetite", "x:rot", "Which sectors are leading", "sector rotation vs SPY",
      "Each dot is a sector fund compared with the S&P 500. Right = stronger than the market, top = getting "
@@ -231,7 +242,7 @@ NEEDS = {"belowhigh": "below_high", "where": "sectors", "wmix": "weekly", "wmove
 
 
 def build(risk: dict, fuse: dict, zones: dict, stage: dict | None = None, convex: dict | None = None,
-          levels: dict | None = None) -> dict:
+          levels: dict | None = None, flow: dict | None = None) -> dict:
     base5 = 0.09
     tiles = {t["id"]: t for t in risk.get("tiles") or []}
     zc = {c["id"]: c for c in zones.get("cards") or []}
@@ -261,6 +272,10 @@ def build(risk: dict, fuse: dict, zones: dict, stage: dict | None = None, convex
             if not ((lv.get("breadth") or {}).get("read") if key == "adbb" else (lv.get("index") or lv.get("unusual"))):
                 continue
             c = {"value": None, "rank": None, "role": "special", "levels": levels, "stage": stage}
+        elif kind == "x" and key == "flow":
+            if not ((flow or {}).get("vc") or {}).get("path"):
+                continue
+            c = {"value": None, "rank": None, "role": "special", "flow": flow, "stage": stage}
         elif kind == "x" and key == "convex":
             if not (convex or {}).get("picks"):
                 continue
@@ -291,7 +306,11 @@ def write(data_dir: Path = DATA_DIR) -> dict:
     from levels_page import _read, assemble  # same folder (scripts/)
 
     levels = assemble(_read(data_dir / "compass.json"), stage) or {}
-    o = build(risk, fuse, zones, stage, convex, levels)
+    try:
+        flow = json.loads((data_dir / "flowtab.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        flow = {}
+    o = build(risk, fuse, zones, stage, convex, levels, flow)
     tmp = data_dir / "risk.html.tmp"
     tmp.write_text(page(o), encoding="utf-8", newline="\n")
     tmp.replace(data_dir / "risk.html")
@@ -301,7 +320,15 @@ def write(data_dir: Path = DATA_DIR) -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--dir", type=Path, default=DATA_DIR)
+    ap.add_argument("--no-flow", action="store_true", help="skip the DB refresh of flowtab.json (systematic-flow card)")
     a = ap.parse_args()
+    if not a.no_flow:
+        try:
+            from risk_page_flow import collect  # same folder (scripts/)
+
+            collect(a.dir)
+        except Exception as e:  # noqa: BLE001 - the page still builds from the last flowtab.json
+            print(f"flowtab.json not refreshed: {type(e).__name__}: {e}")
     o = write(a.dir)
     print(f"risk.html: risk asof {o['asof_risk']} fuse asof {o['asof_fuse']} cards {len(o['cards'])}")
     return 0

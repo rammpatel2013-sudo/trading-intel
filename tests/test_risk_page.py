@@ -105,3 +105,41 @@ def test_stage_cards_render(tmp_path):
                  "Semiconductors"):
         assert want in page
     assert page.count("<script") == 1
+
+
+def _flow_inputs():
+    from datetime import date, timedelta
+    d0 = date(2026, 10, 1)
+    dates = [d0 + timedelta(days=i) for i in range(45)]
+    closes = [7000 * (1.03 if i == 40 else 1.0) ** 1 + i for i in range(45)]
+    path = [{"session": i + 1, "date": f"2026-12-{i + 2:02d}", "rv21": 30 - i, "exposure": 0.3, "flow_usd": i * 2.5e9}
+            for i in range(21)]
+    vc = {"vol_control_read": {"as_of": "2026-12-01", "rv21": 31.45, "rv21_pctile": 94.4, "exposure_now": 0.318,
+                               "calm_month": {"end_flow_usd": 51.3e9, "first_meaningful_buy": "2026-12-07", "path": path},
+                               "one_shock_day": {"flow_usd": -7.8e9},
+                               "big_days": [{"date": "2026-11-05", "move_pct": -4.36, "leaves_1m": "2026-12-07",
+                                             "leaves_3m": "2027-02-08"}]}}
+    cta = {"last": 7404.2, "score_100": 4.9, "regime": "flat / mixed",
+           "flips": [{"window": "1m", "flip": 7541.4, "now": "short"}, {"window": "12m", "flip": 6812.6, "now": "long"}],
+           "key_moves": [{"move_pct": 2.0, "flow_usd": 3.9e9}, {"move_pct": -2.0, "flow_usd": -2.7e9}]}
+    lines = {"date": "2026-12-01", "lines": [{"expiry": "2026-12-31", "strike": 7250.0, "cp": "P", "oi": 30431,
+                                              "customer_position": 10367.6, "player": "year-end-put-whale"}]}
+    vix = [(date(2026, 1, 1), 15.0, 14.0, 17.0, 2.0)] * 300 + [(date(2026, 12, 2), 18.38, 17.77, 20.25, -13.85)]
+    return vc, cta, lines, vix, dates, closes
+
+
+def test_flow_card(tmp_path):
+    import risk_page_flow as rf
+    fl = rf.assemble(*_flow_inputs())
+    assert fl["calm"]["gap"] == round(18.38 - 31.45, 1) and fl["calm"]["rank"] < 0.01
+    assert fl["range"]["n2"] == 2 and fl["vc"]["big_days"][0]["leaves_1m"] == "2026-12-07"
+    body = rf.flow_body(fl)
+    for want in ("Calm gate", "Range gate", "7,541", "7,250", "6,813", "year-end-put-whale", "12/7"):
+        assert want in body
+    assert rf.flow_body({}) == ""
+    for name, obj in (("risktab.json", _risk()), ("zonecards.json", _zones()), ("flowtab.json", fl)):
+        (tmp_path / name).write_text(json.dumps(obj, default=str), encoding="utf-8")
+    rp.write(tmp_path)
+    page = (tmp_path / "risk.html").read_text(encoding="utf-8")
+    assert "What will systematic funds do?" in page and page.count("<script") == 1
+    assert page.index("How scared is the market") < page.index("What will systematic funds do?") < page.index("Is tech more scared")

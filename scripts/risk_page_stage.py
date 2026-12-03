@@ -63,6 +63,10 @@ def special_body(c: dict) -> str:
         from risk_page_levels import adbb_body, levels_body  # same folder (scripts/)
 
         return adbb_body(c.get("levels") or {}) if kid == "adbb" else levels_body(c.get("levels") or {})
+    if kid == "flow":
+        from risk_page_flow import flow_body  # same folder (scripts/)
+
+        return flow_body(c.get("flow") or {})
     if kid == "convex":
         from risk_page_convex import convex_body  # same folder (scripts/)
 

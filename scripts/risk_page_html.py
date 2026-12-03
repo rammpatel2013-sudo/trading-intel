@@ -358,9 +358,10 @@ def _stage_css() -> str:
     from risk_page_stage import STAGE_CSS  # same folder (scripts/)
     from risk_page_convex import CONVEX_CSS
     from risk_page_levels import LEVELS_CSS
+    from risk_page_flow import FLOW_CSS
     from risk_page_width import WIDTH_CSS
 
-    return STAGE_CSS + WIDTH_CSS + CONVEX_CSS + LEVELS_CSS
+    return STAGE_CSS + WIDTH_CSS + CONVEX_CSS + LEVELS_CSS + FLOW_CSS
 
 
 def page(o: dict) -> str:
