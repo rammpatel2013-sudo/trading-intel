@@ -205,14 +205,20 @@ def summarize(contracts: list[dict], spot: float, window: float = 0.05) -> dict:
     """Strike table + levels (call wall, put wall, flip) + net-gamma curve for one book."""
     strikes: dict[float, dict] = {}
     for c in contracts:
-        row = strikes.setdefault(c["k"], {"k": c["k"], "call_oi": 0.0, "put_oi": 0.0, "call_gex": 0.0, "put_gex": 0.0, "vol": 0.0})
+        row = strikes.setdefault(c["k"], {"k": c["k"], "call_oi": 0.0, "put_oi": 0.0, "call_gex": 0.0, "put_gex": 0.0, "vol": 0.0,
+                                          "call_vol": 0.0, "put_vol": 0.0, "call_van": 0.0, "put_van": 0.0})
         g = dollar_gamma(c)
+        van = b76_vanna(c["f"], c["k"], c["t"], c["iv"]) * c["oi"] * MULT * c["f"] * 0.01
         if c["cp"] == "C":
             row["call_oi"] += c["oi"]
             row["call_gex"] += g
+            row["call_vol"] += c["vol"]
+            row["call_van"] += van
         else:
             row["put_oi"] += c["oi"]
             row["put_gex"] += g
+            row["put_vol"] += c["vol"]
+            row["put_van"] -= van  # puts negative, as for gamma
         row["vol"] += c["vol"]
     table = sorted(strikes.values(), key=lambda r: r["k"])
     for r in table:
