@@ -19,6 +19,7 @@ study (batch5). ``--refetch`` pulls the full window for everyone (the old behavi
 
 DSM: chained on the 18:xx "breadth" task -> ``run_job.sh breadth exchange_breadth`` (no new task).
 Manual:  python -m trading_intel.scheduler.jobs.exchange_breadth [--days 5] [--backfill 260]
+         bars only, one-time history (2026-12-02, stage scan): ... exchange_breadth --since 2023-01-01
 Descriptive only (rule 4).
 """
 from __future__ import annotations
@@ -237,6 +238,63 @@ def run(session: Session, settings: Settings, *, days: int = 5, backfill: int = 
     return {"universe": len(uni), "with_bars": got, "written": written, "pulls": pulls}
 
 
+def backfill_history(session: Session, client, uni: dict[str, str], since: date,  # noqa: ANN001
+                     end: date | None = None) -> dict:
+    """Bars only (2026-12-02, stage scan): for every name whose first stored bar is later than ``since`` (+7 days),
+    pull [since, first stored bar) and insert it (insert-only - an existing bar is never touched). No breadth fold.
+    Names listed after ``since`` simply return fewer rows. One CVForge call per name that needs it."""
+    from sqlalchemy import func
+
+    from trading_intel.equity import parse, store
+    from trading_intel.memory.models_equity import EquityBar
+
+    end = end or eastern_today()
+    pace = _Pace(MAX_PER_MIN)
+    st = {"names": len(uni), "pulled": 0, "rows": 0, "failed": 0, "had_history": 0}
+    names = sorted(uni)
+    for i in range(0, len(names), CHUNK):
+        part = names[i:i + CHUNK]
+        first = dict(session.execute(select(EquityBar.symbol, func.min(EquityBar.date))
+                                     .where(EquityBar.symbol.in_(part)).group_by(EquityBar.symbol)).all())
+        plan = {}
+        for sym in part:
+            f = first.get(sym)
+            if f is not None and f <= since + timedelta(days=7):
+                st["had_history"] += 1
+                continue
+            plan[sym] = (f - timedelta(days=1)) if f is not None else end
+
+        def one(sym: str, plan=plan) -> list[dict]:  # noqa: ANN001
+            for attempt in range(3):
+                pace.wait()
+                try:
+                    raw = client.fmp("historical-price-eod/full",
+                                     {"symbol": sym, "from": since.isoformat(), "to": plan[sym].isoformat()})
+                    raw = raw.get("historical", raw) if isinstance(raw, dict) else raw
+                    return parse.bar_rows(sym, [r for r in raw or [] if isinstance(r, dict)])
+                except Exception as exc:  # noqa: BLE001
+                    if attempt == 2:
+                        log.warning("exchange_breadth.history_failed", symbol=sym, error=str(exc)[:120])
+                    sleep(1.0 + attempt)
+            return []
+
+        with ThreadPoolExecutor(WORKERS) as ex:
+            pulled = list(ex.map(one, sorted(plan)))
+        rows = [{k: r[k] for k in ("symbol", "date", "open", "high", "low", "close", "volume")}
+                for b in pulled for r in b]
+        st["pulled"] += len(plan)
+        st["failed"] += sum(1 for b in pulled if not b)
+        if rows:
+            ins = store._ins(session)  # noqa: SLF001
+            for j in range(0, len(rows), 2000):
+                session.execute(ins(EquityBar).values(rows[j:j + 2000])
+                                .on_conflict_do_nothing(index_elements=["symbol", "date"]))
+            session.commit()
+            st["rows"] += len(rows)
+        log.info("exchange_breadth.history_progress", done=min(i + CHUNK, len(names)), of=len(names), **st)
+    return st
+
+
 def main() -> None:
     from trading_intel.memory.db import make_session_factory
 
@@ -245,9 +303,17 @@ def main() -> None:
     ap.add_argument("--backfill", type=int, default=0, help="sessions of history to write (one-off), e.g. 260")
     ap.add_argument("--refetch", action="store_true", help="pull the full ~420 days for every name (old behaviour)")
     ap.add_argument("--no-store", action="store_true", help="do not use / fill equity_bars (pre-batch5 path)")
+    ap.add_argument("--since", type=date.fromisoformat,
+                    help="bars only: back-fill every name's history to this date (e.g. 2023-01-01), no breadth")
     a = ap.parse_args()
     settings = get_settings()
     with make_session_factory(settings)() as session:
+        if a.since:
+            from trading_intel.clients.cvforge import CVForgeClient
+
+            client = CVForgeClient(settings, timeout=60.0)
+            print(backfill_history(session, client, universe(client), a.since))
+            return
         print(run(session, settings, days=a.days, backfill=a.backfill, refetch=a.refetch,
                   store_bars=not a.no_store))
 

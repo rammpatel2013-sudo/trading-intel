@@ -92,3 +92,13 @@ for _c in TECH_BOOLS:
     setattr(CompassDaily, f"tc_{_c}", mapped_column(f"tc_{_c}", Boolean, nullable=True))
 CompassDaily.tc_setup = mapped_column("tc_setup", String(24), nullable=True)
 
+
+# stage scan (2026-12-02, 0089): written ONLY by the stage_scan job (maths: equity/sata.py) - every liquid NYSE +
+# Nasdaq stock. sa_w / sa_d = our 0-10 stage score on weekly / daily bars, sa_stage = 2A / 2 / 2B / 2B- / 3 / 4A /
+# 4 / 4B / 1 / 1/3, sa_mrs = weekly Mansfield RS vs SPY (%), sa_next = the price that changes the stage.
+STAGE_COLS = ("sa_w", "sa_d", "sa_stage", "sa_mrs", "sa_next")
+CompassDaily.sa_w = mapped_column("sa_w", Integer, nullable=True)
+CompassDaily.sa_d = mapped_column("sa_d", Integer, nullable=True)
+CompassDaily.sa_stage = mapped_column("sa_stage", String(4), nullable=True)
+CompassDaily.sa_mrs = mapped_column("sa_mrs", Float, nullable=True)
+CompassDaily.sa_next = mapped_column("sa_next", Float, nullable=True)

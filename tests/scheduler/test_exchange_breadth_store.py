@@ -54,3 +54,24 @@ def test_first_run_full_second_run_tail_only_same_answer(monkeypatch):
         assert all(date.fromisoformat(f) >= END - timedelta(days=J.OVERLAP_DAYS) for _, f in c2.calls)
         assert s.execute(select(func.count()).select_from(EquityBar)).scalar() == n      # no duplicates
     assert agg1 == agg2 and got2 == 2
+
+
+def test_since_backfill_fills_only_missing_history(monkeypatch):
+    """2026-12-02 stage scan: --since pulls [since, first stored bar) once; a name already deep enough is skipped."""
+    monkeypatch.setattr(J, "MAX_PER_MIN", 10**9)
+    eng = create_engine("sqlite://")
+    Base.metadata.create_all(eng, tables=[EquityBar.__table__])
+    uni = {"AAA": "nyse", "BBB": "nasdaq"}
+    since = date(2023, 1, 2)
+    with Session(eng) as s:
+        J.fetch_store_fold(s, FakeFMP(), uni, START, END, [END])
+        before = s.execute(select(func.count()).select_from(EquityBar)).scalar()
+        c = FakeFMP()
+        st = J.backfill_history(s, c, uni, since, END)
+        assert st["pulled"] == 2 and st["failed"] == 0 and {x[1] for x in c.calls} == {since.isoformat()}
+        first = s.execute(select(func.min(EquityBar.date))).scalar()
+        assert first == since
+        n = s.execute(select(func.count()).select_from(EquityBar)).scalar()
+        assert n == 2 * len(_days(since, END)) and n > before
+        st2 = J.backfill_history(s, FakeFMP(), uni, since, END)
+        assert st2["pulled"] == 0 and st2["had_history"] == 2

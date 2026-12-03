@@ -871,6 +871,8 @@ def build_server(
     skew_board_tools.register(mcp, settings, session_factory)
     from trading_intel.mcp import grader_tools  # trade grader + finder (2026-12-02)
     grader_tools.register(mcp, settings, session_factory)
+    from trading_intel.mcp import stage_scan_tools  # stage scan (2026-12-02, 0089)
+    stage_scan_tools.register(mcp, settings, session_factory)
 
     return mcp
 

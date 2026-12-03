@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stage Scan</title>
+<!-- Stage scan page (2026-12-02). Data: stages.json / stages_g.json / stages/<group>.json written nightly by
+     trading_intel/scheduler/jobs/stage_scan.py (maths: trading_intel/equity/sata.py). Copied to data/ by that job. -->
+<style>
+:root{--bg:#0A1426;--panel:#101d36;--line:#22355a;--txt:#F2F6FC;--dim:#B9C6DD;--blue:#5AA9FF;--green:#2ECC71;
+--red:#FF5A5F;--amber:#FFB547;--hdr:#16264a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:17px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+a{color:var(--blue);text-decoration:none;cursor:pointer}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;padding:12px 18px;border-bottom:1px solid var(--line);
+position:sticky;top:0;background:var(--bg);z-index:5}
+header h1{font-size:24px;margin:0}
+.asof{color:var(--dim);font-size:15px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.tabs button,.seg button{background:var(--panel);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px 14px;
+font-size:16px;cursor:pointer}
+.tabs button.on,.seg button.on{background:#1f4f9a;border-color:#3a78d6}
+.seg{display:inline-flex;gap:0}.seg button{border-radius:0}.seg button:first-child{border-radius:8px 0 0 8px}
+.seg button:last-child{border-radius:0 8px 8px 0}
+main{padding:14px 18px 60px}
+.filters{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;background:var(--panel);border:1px solid var(--line);
+border-radius:10px;padding:12px 14px;margin-bottom:12px}
+.filters label{font-weight:600;font-size:16px}
+select,input{background:#0c1830;color:var(--txt);border:1px solid var(--line);border-radius:7px;padding:7px 9px;font-size:16px}
+.bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:8px 0 12px}
+.count{color:var(--dim)}
+table.t{border-collapse:collapse;width:100%;font-size:16px}
+table.t th{background:var(--hdr);position:sticky;top:0;z-index:2;padding:9px 8px;text-align:center;cursor:pointer;
+border-bottom:2px solid var(--line);white-space:nowrap;font-size:15px}
+table.t td{padding:8px;border-bottom:1px solid var(--line);text-align:center;white-space:nowrap}
+table.t td.l,table.t th.l{text-align:left}
+table.t tr:hover td{background:#14264a}
+.wrap{overflow:auto;max-height:calc(100vh - 120px);border:1px solid var(--line);border-radius:8px}
+.pager button{background:var(--panel);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:7px 14px;font-size:16px;cursor:pointer}
+.pos{color:var(--green)}.neg{color:var(--red)}
+.cell{display:block;border-radius:5px;padding:3px 6px;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer}
+.card:hover{border-color:#3a78d6}
+.card .ttl{display:flex;justify-content:space-between;gap:8px;font-weight:700;font-size:17px}
+.card .sub{color:var(--dim);font-size:14px;margin:2px 0 4px}
+.badge{display:inline-block;border-radius:5px;padding:2px 8px;font-weight:800;font-size:15px}
+.detail{display:grid;grid-template-columns:380px 1fr;gap:18px}
+@media (max-width:1000px){.detail{grid-template-columns:1fr}.grid{grid-template-columns:1fr}}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+.scorerow{display:flex;gap:4px;margin:10px 0 6px}
+.scorerow span{flex:1;text-align:center;padding:7px 0;border-radius:5px;background:#0c1830;font-weight:700;color:var(--dim)}
+.scorerow span.on{background:var(--green);color:#04210f}
+.scale{height:8px;border-radius:4px;background:linear-gradient(90deg,#FF5A5F 0 30%,#8a7bd1 30% 50%,#2f7de1 50% 60%,#2ECC71 60%)}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:12px}
+.tile{border-radius:8px;padding:10px 6px;text-align:center;background:#1b3a2a}
+.tile .k{font-size:15px}.tile .v{font-size:26px;font-weight:800}.tile .w{font-size:12px;font-weight:800;margin-top:2px;letter-spacing:.5px}
+.para{margin:14px 0;font-size:17px}
+table.kv{width:100%;border-collapse:collapse;margin:8px 0}
+table.kv td{border:1px solid var(--line);padding:7px 9px}
+table.kv td:first-child{color:var(--dim);width:42%}
+.checks{list-style:none;padding:0;margin:6px 0}
+.checks li{padding:4px 0;font-size:16px}
+.ok{color:var(--green);font-weight:800}.no{color:var(--red);font-weight:800}
+.sub-tabs{display:flex;gap:0;margin:18px 0 10px;border-bottom:1px solid var(--line)}
+.sub-tabs button{flex:1;background:none;border:0;border-bottom:3px solid transparent;color:var(--txt);font-size:17px;
+font-weight:700;padding:10px;cursor:pointer}
+.sub-tabs button.on{border-bottom-color:var(--blue)}
+.tip{position:fixed;pointer-events:none;background:#0b1730f2;border:1px solid #3a78d6;border-radius:8px;padding:8px 10px;
+font-size:15px;z-index:20;display:none;max-width:320px}
+.help{max-width:980px}.help h2{font-size:21px;margin:22px 0 6px}.help p,.help li{font-size:17px}
+.legend{display:flex;flex-wrap:wrap;gap:10px;margin:6px 0}
+.pager{display:flex;gap:8px;align-items:center;margin:12px 0}
+.charttoggle{display:flex;gap:10px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+.secbar{display:grid;grid-template-columns:220px 1fr 90px;gap:10px;align-items:center;margin:6px 0;font-size:16px}
+.secbar .track{background:#0c1830;border-radius:5px;height:22px;position:relative}
+.secbar .fill{position:absolute;left:0;top:0;bottom:0;border-radius:5px}
+.secbar .mark{position:absolute;top:-3px;bottom:-3px;width:3px;background:#fff}
+.empty{padding:30px;color:var(--dim);font-size:18px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Stage Scan</h1>
+  <div class="tabs" id="tabs">
+    <button data-v="groups" class="on">Groups</button><button data-v="stocks">Stocks</button>
+    <button data-v="breadth">Market breadth</button><button data-v="help">How to read</button>
+  </div>
+  <span class="asof" id="asof">loading…</span>
+</header>
+<main id="main"><div class="empty">Loading the scan…</div></main>
+<div class="tip" id="tip"></div>
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+const ST={o:null,g:null,files:{},view:"groups",page:0,sort:{groups:["rank",1],stocks:["sw",-1]},
+  f:{stage:"",score:"",sector:"",chg:"",rs:"",q:"",group:"",minDv:""},mode:{groups:"table",stocks:"table"},iv:"W",
+  sub:"stocks",subMode:"charts"};
+const fmt=(x,n=2)=>x==null?"–":Number(x).toLocaleString(undefined,{minimumFractionDigits:n,maximumFractionDigits:n});
+const pct=(x,n=2)=>x==null?"–":(x>0?"+":"")+fmt(x,n)+"%";
+const sgn=x=>x==null?"–":(x>0?"+":"")+x;
+const cls=x=>x==null?"":x>0?"pos":x<0?"neg":"";
+const big=x=>x==null?"–":x>=1e9?(x/1e9).toFixed(2)+"B":x>=1e6?(x/1e6).toFixed(1)+"M":x>=1e3?(x/1e3).toFixed(0)+"K":String(Math.round(x));
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function scoreBg(s){ if(s==null) return ["#1a2744","#B9C6DD"];
+  if(s>=9) return ["#1f9d55","#fff"]; if(s>=8) return ["#38b36b","#03200f"]; if(s>=6) return ["#7fd8a3","#03200f"];
+  if(s>=4) return ["#3d5a8c","#fff"]; if(s>=2) return ["#c94a4f","#fff"]; return ["#9b1c22","#fff"]; }
+function stageBg(t){ t=t||""; if(t.startsWith("2A")) return ["#178a48","#fff"]; if(t.startsWith("2B")) return ["#a7e9c0","#03200f"];
+  if(t.startsWith("2")) return ["#3fbf72","#03200f"]; if(t==="3") return ["#FFB547","#2a1800"];
+  if(t.startsWith("4")) return ["#d9363e","#fff"]; if(t==="1") return ["#5AA9FF","#04152c"];
+  if(t==="1/3") return ["#9cc9ff","#04152c"]; return ["#1a2744","#B9C6DD"]; }
+const scell=s=>{const [b,c]=scoreBg(s);return `<span class="cell" style="background:${b};color:${c}">${s??"–"}</span>`;};
+const stcell=t=>{const [b,c]=stageBg(t);return `<span class="cell" style="background:${b};color:${c}">${esc(t||"–")}</span>`;};
+const badge=t=>{const [b,c]=stageBg(t);return `<span class="badge" style="background:${b};color:${c}">${esc(t||"–")}</span>`;};
+const word=s=>s==null?"n/a":s>=6?"strong":s>=4?"neutral":"weak";
+
+async function getJSON(u){ const r=await fetch(u,{cache:"no-cache"}); if(!r.ok) throw new Error(u+" "+r.status); return r.json(); }
+async function groupFile(gid){ if(!ST.files[gid]) ST.files[gid]=getJSON("stages/"+gid+".json").catch(()=>null); return ST.files[gid]; }
+async function seriesFile(){ if(!ST.gP) ST.gP=getJSON("stages_g.json").then(x=>ST.g=x); return ST.gP; }
+
+// ---------------------------------------------------------------- chart maths
+function sma(a,n){const o=new Array(a.length).fill(null);let s=0,k=0;const q=[];
+  for(let i=0;i<a.length;i++){q.push(a[i]);if(a[i]!=null){s+=a[i];k++;} if(q.length>n){const x=q.shift();if(x!=null){s-=x;k--;}}
+    if(q.length===n&&k===n) o[i]=s/n;} return o;}
+function ema(a,n){const o=new Array(a.length).fill(null);const al=2/(n+1);let c=null,seen=0;
+  for(let i=0;i<a.length;i++){if(a[i]!=null){c=c==null?a[i]:al*a[i]+(1-al)*c;seen++;} if(seen>=n) o[i]=c;} return o;}
+function lines(d,iv){ const full=(d.pad||[]).concat(d.c); const k=(d.pad||[]).length;
+  const cut=a=>a.slice(k);
+  return iv==="W"?[{a:cut(sma(full,10)),c:"#9aa7bd",dash:"4 4",n:"10-week"},{a:cut(sma(full,30)),c:"#3b82f6",n:"30-week"},
+                   {a:cut(sma(full,40)),c:"#ef4444",n:"40-week"}]
+                 :[{a:cut(ema(full,21)),c:"#9aa7bd",dash:"4 4",n:"21-day EMA"},{a:cut(sma(full,50)),c:"#3b82f6",n:"50-day"},
+                   {a:cut(sma(full,200)),c:"#ef4444",n:"200-day"}]; }
+
+// ---------------------------------------------------------------- SVG chart
+let CH=0;
+function chartSVG(d,dates,iv,opt){
+  opt=opt||{}; const id="ch"+(++CH); const W=opt.w||900, small=!!opt.small;
+  const n=d.c.length; const take=opt.last?Math.min(opt.last,n):n; const s0=n-take;
+  const sl=a=>a?a.slice(s0):[];
+  const o=sl(d.o),h=sl(d.h),l=sl(d.l),c=sl(d.c),v=sl(d.v),ds=dates.slice(dates.length-take);
+  const ml=lines(d,iv).map(x=>({...x,a:sl(x.a)}));
+  const panes=small?[["p",1]]:[["p",0.62],["rs",0.17],["sc",0.21]];
+  const H=opt.h||(small?260:560), padL=8,padR=small?52:64,padT=8,padB=small?20:24;
+  const plotW=W-padL-padR, step=plotW/Math.max(1,take), bw=Math.max(1,Math.min(11,step*0.7));
+  let y0=padT; const geo={};
+  for(const [k,fr] of panes){const ph=(H-padT-padB)*fr; geo[k]=[y0,ph]; y0+=ph;}
+  const [py,ph]=geo.p; const volH=ph*0.18;
+  let lo=Infinity,hi=-Infinity;
+  for(let i=0;i<take;i++){if(l[i]!=null&&l[i]<lo)lo=l[i]; if(h[i]!=null&&h[i]>hi)hi=h[i];}
+  ml.forEach(m=>m.a.forEach(x=>{if(x!=null&&opt.fitMA){lo=Math.min(lo,x);hi=Math.max(hi,x);}}));
+  const nx=sl(d.nx||[]); const nxl=nx.length?nx[nx.length-1]:null;
+  if(nxl!=null&&opt.showNext!==false){lo=Math.min(lo,nxl);hi=Math.max(hi,nxl);}
+  if(!isFinite(lo)){return `<svg viewBox="0 0 ${W} ${H}" width="100%"><text x="20" y="40" fill="#B9C6DD" font-size="18">no data</text></svg>`;}
+  const padY=(hi-lo)*0.06||1; const lo0=lo; lo=Math.max(lo-padY,lo0>0?lo0*0.9:lo-padY); hi+=padY;
+  const pricePH=ph-volH-4;
+  const Y=x=>py+(hi-x)/(hi-lo)*pricePH, X=i=>padL+step*i+step/2;
+  let svg=`<svg id="${id}" viewBox="0 0 ${W} ${H}" width="100%" style="display:block;background:#0b1730;border-radius:6px">`;
+  // price grid + labels
+  const ticks=5; for(let t=0;t<=ticks;t++){const val=lo+(hi-lo)*t/ticks; const yy=Y(val);
+    svg+=`<line x1="${padL}" x2="${W-padR}" y1="${yy}" y2="${yy}" stroke="#1a2a4a"/><text x="${W-padR+4}" y="${yy+5}" fill="#B9C6DD" font-size="${small?12:13}">${fmtAx(val)}</text>`;}
+  // volume
+  let vmax=0; v.forEach(x=>{if(x!=null&&x>vmax)vmax=x;});
+  for(let i=0;i<take;i++){ if(v[i]==null||!vmax) continue; const vh=volH*v[i]/vmax;
+    svg+=`<rect x="${X(i)-bw/2}" y="${py+ph-vh}" width="${bw}" height="${vh}" fill="#2e6b4f" opacity=".45"/>`; }
+  // candles
+  for(let i=0;i<take;i++){ if(c[i]==null) continue; const op=o[i]??c[i]; const up=c[i]>=op; const col=up?"#e8edf5":"#e5484d";
+    svg+=`<line x1="${X(i)}" x2="${X(i)}" y1="${Y(h[i]??c[i])}" y2="${Y(l[i]??c[i])}" stroke="${up?'#c9d3e3':col}"/>`;
+    const y1=Y(Math.max(op,c[i])), y2=Y(Math.min(op,c[i]));
+    svg+=`<rect x="${X(i)-bw/2}" y="${y1}" width="${bw}" height="${Math.max(1,y2-y1)}" fill="${up?'#0b1730':col}" stroke="${up?'#c9d3e3':col}"/>`; }
+  // moving averages
+  for(const m of ml){ if(small&&m.n.startsWith("40")) continue; if(small&&m.n.startsWith("200")) continue; let p="";
+    m.a.forEach((x,i)=>{ if(x==null) return; p+=(p?"L":"M")+X(i).toFixed(1)+" "+Y(x).toFixed(1); });
+    if(p) svg+=`<path d="${p}" fill="none" stroke="${m.c}" stroke-width="${small?1.4:1.8}" ${m.dash?`stroke-dasharray="${m.dash}"`:""}/>`; }
+  // next-stage price
+  if(nxl!=null&&opt.showNext!==false){ const yy=Y(nxl);
+    svg+=`<line x1="${W-padR-60}" x2="${W-padR}" y1="${yy}" y2="${yy}" stroke="#ff4d57" stroke-width="2" stroke-dasharray="5 3"/>`+
+    `<rect x="${W-padR+1}" y="${yy-10}" width="${padR-2}" height="19" rx="3" fill="#d9363e"/><text x="${W-padR+4}" y="${yy+5}" fill="#fff" font-size="${small?12:13}" font-weight="700">${fmtAx(nxl)}</text>`; }
+  // last price tag
+  const lc=c[take-1]; if(lc!=null){const yy=Y(lc); svg+=`<rect x="${W-padR+1}" y="${yy-10}" width="${padR-2}" height="19" rx="3" fill="#000" stroke="#fff"/><text x="${W-padR+4}" y="${yy+5}" fill="#fff" font-size="${small?12:13}" font-weight="700">${fmtAx(lc)}</text>`;}
+  // 13-week high / low marks (weekly)
+  if(!small&&d.hi13){ const hi13=sl(d.hi13), lo13=sl(d.lo13);
+    for(let i=0;i<take;i++){ if(c[i]==null) continue;
+      if(hi13[i]!=null&&c[i]>=hi13[i]) svg+=`<rect x="${X(i)-3}" y="${py+ph-3}" width="6" height="5" fill="#2ECC71"/>`;
+      if(lo13[i]!=null&&c[i]<=lo13[i]) svg+=`<rect x="${X(i)-3}" y="${py+ph-3}" width="6" height="5" fill="#FF5A5F"/>`; } }
+  // RS + score panes
+  if(!small){
+    const [ry,rh]=geo.rs, rs=sl(d.mrs); let rlo=0,rhi=0; rs.forEach(x=>{if(x!=null){rlo=Math.min(rlo,x);rhi=Math.max(rhi,x);}});
+    const rpad=(rhi-rlo)*0.1||1; rlo-=rpad; rhi+=rpad; const RY=x=>ry+6+(rhi-x)/(rhi-rlo)*(rh-10);
+    svg+=`<line x1="${padL}" x2="${W-padR}" y1="${ry}" y2="${ry}" stroke="#22355a"/><text x="${padL+4}" y="${ry+18}" fill="#B9C6DD" font-size="13">Mansfield RS vs SPY</text>`;
+    svg+=`<line x1="${padL}" x2="${W-padR}" y1="${RY(0)}" y2="${RY(0)}" stroke="#7a8aa8" stroke-dasharray="3 3"/>`;
+    let pp="",pn=""; rs.forEach((x,i)=>{ if(x==null) return; const yy=RY(x),z=RY(0);
+      const bar=`M${(X(i)-step/2).toFixed(1)} ${z.toFixed(1)}V${yy.toFixed(1)}H${(X(i)+step/2).toFixed(1)}V${z.toFixed(1)}Z`; if(x>=0) pp+=bar; else pn+=bar; });
+    svg+=`<path d="${pp}" fill="#2ECC71" opacity=".35"/><path d="${pn}" fill="#FF5A5F" opacity=".35"/>`;
+    let pl=""; rs.forEach((x,i)=>{ if(x==null) return; pl+=(pl?"L":"M")+X(i).toFixed(1)+" "+RY(x).toFixed(1); });
+    svg+=`<path d="${pl}" fill="none" stroke="#2ECC71" stroke-width="1.6"/>`;
+    const lr=rs[take-1]; if(lr!=null){const yy=RY(lr); svg+=`<rect x="${W-padR+1}" y="${yy-10}" width="${padR-2}" height="19" rx="3" fill="${lr>=0?'#178a48':'#d9363e'}"/><text x="${W-padR+4}" y="${yy+5}" fill="#fff" font-size="13" font-weight="700">${lr.toFixed(1)}</text>`;}
+    const [sy,sh]=geo.sc, sc=sl(d.sc); const SY=x=>sy+8+(10-x)/10*(sh-14);
+    svg+=`<line x1="${padL}" x2="${W-padR}" y1="${sy}" y2="${sy}" stroke="#22355a"/><text x="${padL+4}" y="${sy+18}" fill="#B9C6DD" font-size="13">Stage score 0-10</text>`;
+    svg+=`<line x1="${padL}" x2="${W-padR}" y1="${SY(6)}" y2="${SY(6)}" stroke="#2ECC71" stroke-dasharray="3 3"/><line x1="${padL}" x2="${W-padR}" y1="${SY(4)}" y2="${SY(4)}" stroke="#FF5A5F" stroke-dasharray="3 3"/>`;
+    [0,4,6,10].forEach(k=>svg+=`<text x="${W-padR+4}" y="${SY(k)+5}" fill="#B9C6DD" font-size="12">${k}</text>`);
+    let ps=""; sc.forEach((x,i)=>{ if(x==null){return;} ps+=(ps?"L":"M")+X(i).toFixed(1)+" "+SY(x).toFixed(1); });
+    svg+=`<path d="${ps}" fill="none" stroke="#e8edf5" stroke-width="1.8"/>`;
+  }
+  // date axis
+  const every=Math.max(1,Math.round(take/(small?5:9)));
+  for(let i=0;i<take;i+=every){ svg+=`<text x="${X(i)}" y="${H-6}" fill="#B9C6DD" font-size="${small?12:13}" text-anchor="middle">${axDate(ds[i],iv,small)}</text>`; }
+  svg+=`<line id="${id}x" x1="0" x2="0" y1="${padT}" y2="${H-padB}" stroke="#5AA9FF" stroke-dasharray="3 3" visibility="hidden"/>`;
+  svg+=`<rect x="${padL}" y="${padT}" width="${plotW}" height="${H-padT-padB}" fill="transparent" data-chart="${id}"/></svg>`;
+  CHARTS[id]={X,step,padL,take,o,h,l,c,v,ds,rs:sl(d.mrs),sc:sl(d.sc),st:sl(d.st||[]),iv,W};
+  return svg;
+}
+const CHARTS={};
+function fmtAx(v){const a=Math.abs(v);return a>=1000?v.toFixed(0):a>=100?v.toFixed(1):a>=10?v.toFixed(2):v.toFixed(3);}
+function axDate(s,iv,small){ if(!s) return ""; const d=new Date(s+"T12:00:00"); const m=d.toLocaleString("en-US",{month:"short"});
+  return (d.getMonth()===0&&(iv==="W"||small))?String(d.getFullYear()):(iv==="W"?m:m+" "+d.getDate()); }
+document.addEventListener("mousemove",e=>{
+  const r=e.target.closest&&e.target.closest("rect[data-chart]"); const tip=$("#tip");
+  document.querySelectorAll("line[id$='x']").forEach(x=>x.setAttribute("visibility","hidden"));
+  if(!r){tip.style.display="none";return;}
+  const C=CHARTS[r.dataset.chart]; if(!C) return; const svg=r.ownerSVGElement; const bb=svg.getBoundingClientRect();
+  const xs=(e.clientX-bb.left)*C.W/bb.width; const i=Math.max(0,Math.min(C.take-1,Math.floor((xs-C.padL)/C.step)));
+  const ln=document.getElementById(r.dataset.chart+"x"); ln.setAttribute("x1",C.X(i)); ln.setAttribute("x2",C.X(i)); ln.setAttribute("visibility","visible");
+  const ch=(C.c[i]!=null&&i>0&&C.c[i-1]!=null)?(C.c[i]/C.c[i-1]-1)*100:null;
+  tip.innerHTML=`<b>${C.iv==="W"?"Week of ":""}${C.ds[i]||""}</b><br>Open ${fmt(C.o[i])} · High ${fmt(C.h[i])}<br>Low ${fmt(C.l[i])} · Close <b>${fmt(C.c[i])}</b> <span class="${cls(ch)}">${pct(ch)}</span><br>`+
+    `Volume ${big(C.v[i])}${C.rs[i]!=null?`<br>Mansfield RS <b>${fmt(C.rs[i])}</b>`:""}${C.sc[i]!=null?`<br>Score <b>${C.sc[i]}</b> (${word(C.sc[i])})`:""}${C.st[i]?`<br>Stage <b>${esc(C.st[i])}</b>`:""}`;
+  tip.style.display="block"; const tx=e.clientX+16, ty=e.clientY+12;
+  tip.style.left=Math.min(tx,innerWidth-330)+"px"; tip.style.top=Math.min(ty,innerHeight-190)+"px";
+});
+document.addEventListener("click",e=>{ if(e.target.closest&&e.target.closest("rect[data-chart]")) $("#tip").style.display="none"; });
+
+// ---------------------------------------------------------------- filters
+function stageOk(t,f){ if(!f) return true; t=t||""; if(f==="S2") return t.startsWith("2"); if(f==="S4") return t.startsWith("4");
+  if(f==="2-") return t.startsWith("2")&&t.endsWith("-"); return t.replace("-","")===f; }
+function scoreOk(s,f){ if(!f) return true; if(s==null) return false; if(f==="le3") return s<=3; if(f==="45") return s>=4&&s<=5; return s>=+f; }
+function filtered(rows,kind){
+  const f=ST.f, q=f.q.trim().toLowerCase();
+  return rows.filter(r=>stageOk(r.stage,f.stage)&&scoreOk(r.sw,f.score)&&(!f.sector||r.sector===f.sector)
+    &&(!f.chg||(f.chg==="up"?(r.sw_chg||0)>0:(r.sw_chg||0)<0))&&(!f.rs||(f.rs==="pos"?(r.mrs||0)>0:(r.mrs||0)<0))
+    &&(kind!=="stocks"||((!f.group||r.group===f.group)&&(!f.minDv||(r.dv||0)>=+f.minDv)))
+    &&(!q||(r.name||"").toLowerCase().includes(q)||(r.sym||"").toLowerCase()===q||(r.sym||"").toLowerCase().startsWith(q)||(r.group||"").toLowerCase().includes(q)));
+}
+function sortRows(rows,kind){ const [k,dir]=ST.sort[kind];
+  return rows.slice().sort((a,b)=>{const x=a[k],y=b[k]; if(x==null&&y==null) return 0; if(x==null) return 1; if(y==null) return -1;
+    return (typeof x==="string"?x.localeCompare(y):x-y)*dir;}); }
+function opt(v,t,cur){return `<option value="${esc(v)}" ${v===cur?"selected":""}>${esc(t)}</option>`;}
+function filterBar(kind){
+  const f=ST.f, secs=[...new Set(ST.o.stocks.map(s=>s.sector).filter(Boolean))].sort();
+  let h=`<div class="filters"><label>Stage</label><select data-f="stage">${[["","All"],["S2","All Stage 2"],["2A","2A fresh uptrend"],["2","2 uptrend"],["2B","2B late uptrend"],["2-","Stage 2 dipping (-)"],["3","3 topping"],["S4","All Stage 4"],["4A","4A fresh downtrend"],["4","4 downtrend"],["4B","4B late downtrend"],["1","1 basing"],["1/3","1/3 base, side unclear"]].map(([v,t])=>opt(v,t,f.stage)).join("")}</select>`+
+  `<label>Score</label><select data-f="score">${[["","All"],["6","6+ strong"],["7","7+"],["8","8+"],["9","9+"],["10","10"],["45","4-5 neutral"],["le3","0-3 weak"]].map(([v,t])=>opt(v,t,f.score)).join("")}</select>`+
+  `<label>Score change</label><select data-f="chg">${[["","All"],["up","Up this week"],["down","Down this week"]].map(([v,t])=>opt(v,t,f.chg)).join("")}</select>`+
+  `<label>Mansfield RS</label><select data-f="rs">${[["","All"],["pos","Above 0 (beating SPY)"],["neg","Below 0"]].map(([v,t])=>opt(v,t,f.rs)).join("")}</select>`+
+  `<label>Sector</label><select data-f="sector">${opt("","All",f.sector)}${secs.map(s=>opt(s,s,f.sector)).join("")}</select>`;
+  if(kind==="stocks"){ const gs=ST.o.groups.map(g=>g.name).sort();
+    h+=`<label>Group</label><select data-f="group">${opt("","All",f.group)}${gs.map(s=>opt(s,s,f.group)).join("")}</select>`+
+       `<label>$ volume / day</label><select data-f="minDv">${[["","All"],["10000000","$10M+"],["50000000","$50M+"],["200000000","$200M+"]].map(([v,t])=>opt(v,t,f.minDv)).join("")}</select>`; }
+  h+=`<label>Search</label><input data-f="q" value="${esc(f.q)}" placeholder="${kind==="stocks"?"ticker or name":"group name"}" size="16">`+
+     `<a data-reset="1">Reset filters</a></div>`;
+  return h;
+}
+function bindFilters(){
+  document.querySelectorAll("[data-f]").forEach(el=>{ const ev=el.tagName==="INPUT"?"input":"change";
+    el.addEventListener(ev,()=>{ ST.f[el.dataset.f]=el.value; ST.page=0; render(true); }); });
+  const r=document.querySelector("[data-reset]"); if(r) r.onclick=()=>{ for(const k in ST.f) ST.f[k]=""; ST.page=0; render(); };
+}
+
+// ---------------------------------------------------------------- groups + stocks lists
+const G_COLS=[["rank","Rank","Rank by rating (score + RS + breadth)"],["name","Group","Industry group",1],["sector","Sector","",1],["n","Stocks","Liquid member stocks"],
+ ["close","Price","Group price line (starts at 100 in Jan 2023)"],["chg1","% Day","Change today"],["chgw","% Week","Change this week so far"],
+ ["stage","Stage","Weinstein stage"],["sw","Score (W)","0-10 stage score on weekly bars"],["sw_chg","± (W)","Score change vs last week"],
+ ["sd","Score (D)","Same ten checks on daily bars"],["sd_chg","± (D)","Daily score change vs yesterday"],["mrs","Mansfield RS (W)","Weekly relative strength vs SPY; above 0 = beating the market"],
+ ["mrs_chg","RS chg (W)","RS change vs last week"],["pct6","Stocks 6+","% of member stocks scoring 6 or more"],["pct_next","To stage change","% move to the price that changes the stage"]];
+const S_COLS=[["sym","Ticker","",1],["name","Name","",1],["group","Group","",1],["close","Price",""],["chg1","% Day",""],["chgw","% Week",""],
+ ["stage","Stage",""],["weeks","Weeks","Weeks in this stage"],["sw","Score (W)",""],["sw_chg","± (W)",""],["sd","Score (D)",""],["sd_chg","± (D)",""],
+ ["mrs","Mansfield RS (W)",""],["mrs_chg","RS chg (W)",""],["pct_next","To stage change",""],["dv","$ vol/day","20-day average dollar volume"]];
+function cellOf(k,r,kind){ const v=r[k];
+  if(k==="rank") return `${v??"–"}${r.rank_chg?` <span class="${cls(r.rank_chg)}" style="font-size:13px">${r.rank_chg>0?"▲":"▼"}${Math.abs(r.rank_chg)}</span>`:""}`;
+  if(k==="name"&&kind==="groups") return `<a data-g="${r.id}">${esc(v)}</a>`;
+  if(k==="sym") return `<a data-s="${esc(v)}" data-gid="${r.gid||""}"><b>${esc(v)}</b></a>`;
+  if(k==="group") return r.gid?`<a data-g="${r.gid}">${esc(v)}</a>`:esc(v||"–");
+  if(k==="name") return `<span style="max-width:260px;display:inline-block;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom">${esc(v)}</span>`;
+  if(k==="stage") return stcell(v); if(k==="sw"||k==="sd") return scell(v);
+  if(k==="sw_chg"||k==="sd_chg"||k==="rank_chg") return `<span class="${cls(v)}">${sgn(v)}</span>`;
+  if(k==="chg1"||k==="chgw") return `<span class="${cls(v)}">${pct(v)}</span>`;
+  if(k==="mrs") return `<span class="${cls(v)}">${fmt(v)}</span>`; if(k==="mrs_chg") return `<span class="${cls(v)}">${v==null?"–":(v>0?"+":"")+fmt(v)}</span>`;
+  if(k==="pct6") return v==null?"–":fmt(v,0)+"%"; if(k==="pct_next") return `<span class="${cls(v)}">${pct(v,1)}</span>`;
+  if(k==="close") return fmt(v); if(k==="dv") return big(v); return esc(v??"–"); }
+function tableHTML(rows,cols,kind){
+  const [sk,dir]=ST.sort[kind];
+  return `<div class="wrap"><table class="t"><thead><tr>${cols.map(([k,t,tt,left])=>`<th class="${left?"l":""}" data-sort="${k}" title="${esc(tt||t)}">${t}${sk===k?(dir>0?" ▲":" ▼"):""}</th>`).join("")}</tr></thead><tbody>`+
+    rows.map(r=>`<tr>${cols.map(([k,,,left])=>`<td class="${left?"l":""}">${cellOf(k,r,kind)}</td>`).join("")}</tr>`).join("")+`</tbody></table></div>`;
+}
+function bindTable(kind){ document.querySelectorAll("th[data-sort]").forEach(th=>th.onclick=()=>{ const k=th.dataset.sort;
+  const [sk,dir]=ST.sort[kind]; ST.sort[kind]=[k,sk===k?-dir:(["rank","name","sym","group","sector","pct_next"].includes(k)?1:-1)]; render(); }); }
+
+async function listView(kind,keepFocus){
+  const o=ST.o; const all=kind==="groups"?o.groups:o.stocks; let rows=sortRows(filtered(all,kind),kind);
+  const mode=ST.mode[kind]; const per=mode==="charts"?30:100; const pages=Math.max(1,Math.ceil(rows.length/per));
+  ST.page=Math.min(ST.page,pages-1); const show=rows.slice(ST.page*per,(ST.page+1)*per);
+  let h=filterBar(kind)+`<div class="bar"><span class="seg"><button data-mode="table" class="${mode==="table"?"on":""}">Table</button><button data-mode="charts" class="${mode==="charts"?"on":""}">Charts</button></span>`+
+    (mode==="charts"?`<span class="seg"><button data-iv="W" class="${ST.iv==="W"?"on":""}">W</button><button data-iv="D" class="${ST.iv==="D"?"on":""}">D</button></span>`:"")+
+    `<span class="count">Page ${ST.page+1} of ${pages} — showing ${rows.length?ST.page*per+1:0} to ${ST.page*per+show.length} of ${rows.length}</span>`+
+    `<span class="pager"><button data-pg="-1">‹ Prev</button><button data-pg="1">Next ›</button></span></div>`;
+  if(!rows.length) h+=`<div class="empty">Nothing matches these filters.</div>`;
+  else if(mode==="table") h+=tableHTML(show,kind==="groups"?G_COLS:S_COLS,kind);
+  else h+=`<div class="grid" id="grid">${show.map(r=>`<div class="card" data-card="${kind==="groups"?"g:"+r.id:"s:"+r.sym+":"+(r.gid||"")}">loading…</div>`).join("")}</div>`;
+  $("#main").innerHTML=h; bindFilters(); bindTable(kind);
+  if(keepFocus){ const q=document.querySelector("input[data-f=q]"); if(q&&document.activeElement!==q&&ST.f.q){q.focus();q.setSelectionRange(q.value.length,q.value.length);} }
+  document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{ST.mode[kind]=b.dataset.mode;ST.page=0;render();});
+  document.querySelectorAll("[data-iv]").forEach(b=>b.onclick=()=>{ST.iv=b.dataset.iv;render();});
+  document.querySelectorAll("[data-pg]").forEach(b=>b.onclick=()=>{ST.page=Math.max(0,Math.min(pages-1,ST.page+ +b.dataset.pg));render();scrollTo(0,0);});
+  if(mode==="charts") await fillCards(show,kind);
+}
+async function fillCards(rows,kind){
+  if(kind==="groups"){ await seriesFile(); }
+  for(const r of rows){ const el=document.querySelector(`[data-card="${kind==="groups"?"g:"+r.id:"s:"+r.sym+":"+(r.gid||"")}"]`); if(!el) continue;
+    let d=null, dates=null;
+    if(kind==="groups"){ const s=ST.g.series[r.id]; d=s&&s[ST.iv.toLowerCase()]; dates=ST.iv==="W"?ST.g.wdates:ST.g.ddates; }
+    else if(r.gid){ const f=await groupFile(r.gid); const s=f&&f.stocks[r.sym]; d=s&&s[ST.iv.toLowerCase()]; dates=f&&(ST.iv==="W"?f.wdates:f.ddates); }
+    const head=kind==="groups"
+      ?`<div class="ttl"><span>${esc(r.name)} <span style="font-weight:500">${fmt(r.close)} <span class="${cls(r.chgw)}">(${pct(r.chgw)})</span></span></span>${badge(r.stage)}</div><div class="sub">Rank ${r.rank??"–"} of ${r.of??"–"} · ${r.n} stocks · Score ${r.sw??"–"} · RS ${fmt(r.mrs)} · ${fmt(r.pct6,0)}% of stocks 6+</div>`
+      :`<div class="ttl"><span>${esc(r.sym)} – ${esc(r.name||"")} <span style="font-weight:500">${fmt(r.close)} <span class="${cls(r.chgw)}">(${pct(r.chgw)})</span></span></span>${badge(r.stage)}</div><div class="sub">${esc(r.group||"")} · $ vol ${big(r.dv)} · Score ${r.sw??"–"} · RS ${fmt(r.mrs)}</div>`;
+    el.innerHTML=head+(d?chartSVG(d,dates,ST.iv,{small:true,w:620,h:270,last:ST.iv==="W"?52:130}):`<div class="empty">no chart data</div>`);
+    el.onclick=ev=>{ if(ev.target.closest("a")) return; location.hash=kind==="groups"?"g="+r.id:"s="+r.sym; };
+  }
+}
+
+// ---------------------------------------------------------------- detail (group or stock)
+function scoreBox(s,title){ let row=""; for(let i=0;i<=10;i++) row+=`<span class="${i===s?"on":""}">${i}</span>`;
+  return `<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:20px">${title}</b><span class="count">${esc(word(s).toUpperCase())}</span></div><div class="scorerow">${row}</div><div class="scale"></div>`; }
+function tile(k,v,w){ const strong=/STRONG/.test(w), weak=/WEAK/.test(w);
+  return `<div class="tile" style="background:${strong?"#1b5a39":weak?"#5a1b22":"#24365e"}"><div class="k">${k}</div><div class="v">${v}</div><div class="w">${w}</div></div>`; }
+const lvl=p=>p==null?"n/a":p>=70?"VERY STRONG":p>=55?"STRONG":p>=45?"NEUTRAL":p>=30?"WEAK":"VERY WEAK";
+function histTable(rows){ return `<table class="t" style="margin-top:12px"><thead><tr><th>Week</th><th>Mansfield RS</th><th>Score</th><th>Stage</th></tr></thead><tbody>`+
+  rows.map(h=>`<tr><td>${h.wk}</td><td class="${cls(h.mrs)}">${fmt(h.mrs)}</td><td>${scell(h.sw)}</td><td>${stcell(h.stage)}</td></tr>`).join("")+`</tbody></table>`; }
+function weeksBack(d,dates,n){ const out=[]; for(let i=d.c.length-1;i>=0&&out.length<n;i--){ out.push({wk:dates[dates.length-d.c.length+i],mrs:d.mrs[i],sw:d.sc[i],stage:d.st?d.st[i]:null}); } return out; }
+function chartBlock(sw,dates,key){
+  const iv=ST.iv, d=sw[iv.toLowerCase()];
+  return `<div class="charttoggle"><span class="seg"><button data-div="W" class="${iv==="W"?"on":""}">Weekly</button><button data-div="D" class="${iv==="D"?"on":""}">Daily</button></span>
+    <span class="legend">${lines(d,iv).map(m=>`<span><svg width="26" height="8"><line x1="0" x2="26" y1="4" y2="4" stroke="${m.c}" stroke-width="2" ${m.dash?`stroke-dasharray="${m.dash}"`:""}/></svg> ${m.n}</span>`).join("")}
+    ${iv==="W"?`<span><span style="color:#ff4d57">▬ ▬</span> price that changes the stage</span><span><span style="color:#2ECC71">■</span>/<span style="color:#FF5A5F">■</span> 13-week closing high / low</span>`:""}</span></div>`+
+    chartSVG(d,iv==="W"?dates.w:dates.d,iv,{h:600,w:1100,showNext:iv==="W"});
+}
+function checksList(checks,names){ return `<ul class="checks">${names.map((n,i)=>`<li><span class="${checks&&checks[i]?"ok":"no"}">${checks&&checks[i]?"✓":"✗"}</span> ${esc(n)}</li>`).join("")}</ul>`; }
+function sentence(name,r,kind){ const s=r.sw; const ch=r.sw_chg;
+  const chg=ch==null?"":ch===0?" and was unchanged since the prior week":ch>0?` and rose ${ch} since the prior week`:` and fell ${-ch} since the prior week`;
+  const st=ST.o.stage_txt[String(r.stage_n)]||"";
+  return `<p class="para"><b>${esc(name)}</b> has a stage score of <b>${s??"n/a"} out of 10</b> on weekly bars, which is in the <b>${word(s)}</b> range${chg}. It is in <b>${esc(st)}</b>${r.weeks?` for ${r.weeks} week${r.weeks>1?"s":""}`:""}`+
+    (r.next!=null?`; a weekly close ${r.stage_n===2||r.stage_n===3?"below":"above"} about <b>${fmt(r.next)}</b> (${pct(r.pct_next,1)}) is what would change the stage.`:".")+`</p>`; }
+
+async function groupView(gid){
+  await seriesFile(); const r=ST.o.groups.find(g=>g.id===gid); const s=ST.g.series[gid];
+  if(!r||!s){ $("#main").innerHTML=`<div class="empty">Group not found. <a href="#">Back to the list</a></div>`; return; }
+  const dates={w:ST.g.wdates,d:ST.g.ddates};
+  let h=`<p><a href="#">‹ All groups</a></p><div class="detail"><div><h2 style="margin:0 0 10px;font-size:28px">${esc(r.name)}</h2><div class="box">${scoreBox(r.sw,"Stage score (weekly)")}
+    <div class="tiles">${tile("Stocks 6+",fmt(r.pct6,0)+"%",lvl(r.pct6))}${tile("Rating",fmt(r.rating,1)+"%",lvl(r.rating))}${tile("Rank",`${r.rank??"–"} | ${r.of??"–"}`,lvl(r.rank&&r.of?100*(1-(r.rank-1)/r.of):null))}</div></div>
+    ${sentence(r.name,r,"groups")}
+    <table class="kv"><tr><td>Sector</td><td>${esc(r.sector||"–")}</td></tr><tr><td>Stocks in the group</td><td>${r.n}</td></tr><tr><td>Weight</td><td>Dollar volume (20-day)</td></tr>
+    <tr><td>Daily score</td><td>${scell(r.sd)}</td></tr><tr><td>Stock $ volume / day</td><td>${big(r.dv)}</td></tr></table>
+    ${histTable(r.hist||[])}
+    <h3 style="margin:18px 0 4px">This week's ten checks</h3>${checksList(r.checks,ST.o.checks)}</div>
+    <div class="box" id="chartbox">${chartBlock(s,dates)}</div></div>
+    <div class="sub-tabs">${[["stocks","Stocks"],["breadth","Breadth charts"],["history","Stages history"]].map(([k,t])=>`<button data-sub="${k}" class="${ST.sub===k?"on":""}">${t}</button>`).join("")}</div><div id="subbox"></div>`;
+  $("#main").innerHTML=h;
+  document.querySelectorAll("[data-div]").forEach(b=>b.onclick=()=>{ST.iv=b.dataset.div; $("#chartbox").innerHTML=chartBlock(s,dates); bindDetail();});
+  function bindDetail(){ document.querySelectorAll("[data-div]").forEach(b=>b.onclick=()=>{ST.iv=b.dataset.div; $("#chartbox").innerHTML=chartBlock(s,dates); bindDetail();}); }
+  document.querySelectorAll("[data-sub]").forEach(b=>b.onclick=()=>{ST.sub=b.dataset.sub; document.querySelectorAll("[data-sub]").forEach(x=>x.classList.toggle("on",x===b)); groupSub(r,s);});
+  await groupSub(r,s);
+}
+async function groupSub(r,s){
+  const box=$("#subbox");
+  if(ST.sub==="breadth"){ box.innerHTML=`<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(480px,1fr))"><div class="box"><b>Stocks with a score of 6+ (%)</b>${lineChart(ST.g.bweeks,s.b.p6)}</div><div class="box"><b>Stocks above their 30-week line (%)</b>${lineChart(ST.g.bweeks,s.b.p30)}</div></div>
+    <p class="count">Above 70% = most of the group is healthy (late moves get crowded); below 30% = most of it is weak. Dotted lines at 70 and 30.</p>`; return; }
+  if(ST.sub==="history"){ const w=s.w, wd=ST.g.wdates.slice(ST.g.wdates.length-w.c.length); const out=[];
+    for(let i=w.c.length-1;i>=0;i--){ const ch=i>0&&w.st[i]!==w.st[i-1]; out.push(`<tr style="${ch?"background:#16305a":""}"><td>${wd[i]}</td><td>${fmt(w.c[i])}</td><td>${stcell(w.st[i])}</td><td>${scell(w.sc[i])}</td><td class="${cls(w.mrs[i])}">${fmt(w.mrs[i])}</td><td>${s.b.rank[i-(w.c.length-s.b.rank.length)]??"–"}</td><td>${ch?"stage changed":""}</td></tr>`); }
+    box.innerHTML=`<div class="wrap"><table class="t"><thead><tr><th>Week</th><th>Close</th><th>Stage</th><th>Score</th><th>Mansfield RS</th><th>Rank</th><th></th></tr></thead><tbody>${out.join("")}</tbody></table></div>`; return; }
+  const f=await groupFile(r.id); const mem=sortRows(ST.o.stocks.filter(x=>x.gid===r.id),"stocks");
+  box.innerHTML=`<div class="bar"><span class="seg"><button data-sm="charts" class="${ST.subMode==="charts"?"on":""}">Charts</button><button data-sm="table" class="${ST.subMode==="table"?"on":""}">Table</button></span>
+    <span class="seg"><button data-siv="W" class="${ST.iv==="W"?"on":""}">W</button><button data-siv="D" class="${ST.iv==="D"?"on":""}">D</button></span><span class="count">${mem.length} stocks, strongest score first</span></div>`+
+    (ST.subMode==="table"?tableHTML(mem,S_COLS,"stocks"):`<div class="grid">${mem.map(m=>{const sd=f&&f.stocks[m.sym]; const d=sd&&sd[ST.iv.toLowerCase()];
+      return `<div class="card" data-gs="${esc(m.sym)}"><div class="ttl"><span>${esc(m.sym)} – ${esc(m.name||"")} <span style="font-weight:500">${fmt(m.close)} <span class="${cls(m.chgw)}">(${pct(m.chgw)})</span></span></span>${badge(m.stage)}</div>
+      <div class="sub">$ vol ${big(m.dv)} / Score ${m.sw??"–"} / RS ${fmt(m.mrs)}</div>${d?chartSVG(d,ST.iv==="W"?f.wdates:f.ddates,ST.iv,{small:true,w:620,h:270,last:ST.iv==="W"?52:130}):""}</div>`;}).join("")}</div>`);
+  box.querySelectorAll("[data-sm]").forEach(b=>b.onclick=()=>{ST.subMode=b.dataset.sm;groupSub(r,s);});
+  box.querySelectorAll("[data-siv]").forEach(b=>b.onclick=()=>{ST.iv=b.dataset.siv;groupSub(r,s);});
+  box.querySelectorAll("[data-gs]").forEach(c=>c.onclick=()=>{location.hash="s="+c.dataset.gs;});
+  bindTable("stocks"); box.querySelectorAll("th[data-sort]").forEach(th=>th.addEventListener("click",()=>groupSub(r,s)));
+}
+async function stockView(sym){
+  const r=ST.o.stocks.find(x=>x.sym===sym);
+  if(!r){ $("#main").innerHTML=`<div class="empty">${esc(sym)} is not in tonight's scan (it needs a group, a 3-year price history, a price of $${ST.o.rules.min_price}+ and $${big(ST.o.rules.min_dv)}+ traded a day). <a href="#">Back</a></div>`; return; }
+  const f=r.gid?await groupFile(r.gid):null; const s=f&&f.stocks[sym];
+  const g=ST.o.groups.find(x=>x.id===r.gid);
+  let h=`<p><a href="#">‹ Back to the list</a>${g?` · <a data-g="${g.id}">${esc(g.name)} group</a>`:""}</p><div class="detail"><div><h2 style="margin:0 0 4px;font-size:28px">${esc(sym)}</h2><div class="count" style="font-size:17px;margin-bottom:10px">${esc(r.name||"")}</div>
+    <div class="box">${scoreBox(r.sw,"Stage score (weekly)")}<div class="tiles">${tile("Daily score",r.sd??"–",(word(r.sd)||"").toUpperCase())}${tile("Mansfield RS",fmt(r.mrs),r.mrs==null?"n/a":r.mrs>0?"BEATING SPY":"LAGGING SPY")}${tile("Stage",esc(r.stage||"–"),(ST.o.stage_txt[String(r.stage_n)]||"").split(" (")[0].toUpperCase())}</div></div>
+    ${sentence(sym,r,"stocks")}
+    <table class="kv"><tr><td>Group</td><td>${g?`<a data-g="${g.id}">${esc(g.name)}</a> (rank ${g.rank} of ${g.of}, ${esc(g.stage)})`:esc(r.group||"–")}</td></tr><tr><td>Sector</td><td>${esc(r.sector||"–")}</td></tr>
+    <tr><td>Price</td><td>${fmt(r.close)} <span class="${cls(r.chg1)}">${pct(r.chg1)}</span> today, <span class="${cls(r.chgw)}">${pct(r.chgw)}</span> this week</td></tr><tr><td>$ volume / day</td><td>${big(r.dv)}</td></tr></table>
+    ${s?histTable(weeksBack(s.w,f.wdates,5)):""}<h3 style="margin:18px 0 4px">This week's ten checks</h3>${checksList(r.checks,ST.o.checks)}</div>
+    <div class="box" id="chartbox">${s?chartBlock(s,{w:f.wdates,d:f.ddates}):`<div class="empty">No chart file for this stock.</div>`}</div></div>`;
+  $("#main").innerHTML=h;
+  const bind=()=>document.querySelectorAll("[data-div]").forEach(b=>b.onclick=()=>{ST.iv=b.dataset.div; $("#chartbox").innerHTML=chartBlock(s,{w:f.wdates,d:f.ddates}); bind();}); bind();
+}
+function lineChart(dates,vals){ const W=620,H=260,pl=8,pr=44,pt=10,pb=24; const n=vals.length; const X=i=>pl+(W-pl-pr)*i/Math.max(1,n-1), Y=v=>pt+(100-v)/100*(H-pt-pb);
+  let s=`<svg viewBox="0 0 ${W} ${H}" width="100%" style="background:#0b1730;border-radius:6px;margin-top:6px">`;
+  [0,20,40,60,80,100].forEach(v=>s+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="#1a2a4a"/><text x="${W-pr+4}" y="${Y(v)+5}" fill="#B9C6DD" font-size="13">${v}</text>`);
+  s+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(70)}" y2="${Y(70)}" stroke="#FF5A5F" stroke-dasharray="4 3"/><line x1="${pl}" x2="${W-pr}" y1="${Y(30)}" y2="${Y(30)}" stroke="#2ECC71" stroke-dasharray="4 3"/>`;
+  let p=""; vals.forEach((v,i)=>{ if(v==null) return; p+=(p?"L":"M")+X(i).toFixed(1)+" "+Y(v).toFixed(1); }); s+=`<path d="${p}" fill="none" stroke="#e8edf5" stroke-width="2"/>`;
+  const lv=vals[n-1]; if(lv!=null) s+=`<rect x="${W-pr+1}" y="${Y(lv)-10}" width="${pr-2}" height="19" rx="3" fill="#000" stroke="#fff"/><text x="${W-pr+4}" y="${Y(lv)+5}" fill="#fff" font-size="13" font-weight="700">${Math.round(lv)}</text>`;
+  let lastY=""; const every=Math.max(1,Math.round(n/7)); for(let i=0;i<n;i+=every){ const d=dates[i]||""; const yr=d.slice(0,4); const lab=yr!==lastY?yr:new Date(d+"T12:00:00").toLocaleString("en-US",{month:"short"}); lastY=yr; s+=`<text x="${X(i)}" y="${H-6}" fill="#B9C6DD" font-size="13" text-anchor="${i===0?"start":"middle"}">${lab}</text>`; }
+  return s+`</svg>`; }
+function breadthView(){
+  const m=ST.o.market; const secs=ST.o.sectors||[];
+  $("#main").innerHTML=`<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(520px,1fr))">
+    <div class="box"><b style="font-size:19px">All stocks: score 6 or more (%)</b><div class="count">${m.n[m.n.length-1]} liquid NYSE + Nasdaq stocks scored this week</div>${lineChart(m.weeks,m.p6)}</div>
+    <div class="box"><b style="font-size:19px">All stocks: above their 30-week line (%)</b>${lineChart(m.weeks,m.p30)}</div></div>
+    <div class="box" style="margin-top:14px"><b style="font-size:19px">Sector breadth – share of stocks scoring 6+</b><div class="count">White mark = 4 weeks ago</div>
+    ${secs.map(s=>`<div class="secbar"><span>${esc(s.name)} <span class="count">(${s.n})</span></span><div class="track"><div class="fill" style="width:${s.pct6||0}%;background:${(s.pct6||0)>=60?"#2ECC71":(s.pct6||0)>=40?"#5AA9FF":"#FF5A5F"}"></div>${s.pct6_4w!=null?`<div class="mark" style="left:${s.pct6_4w}%"></div>`:""}</div><b>${fmt(s.pct6,1)}%</b></div>`).join("")}</div>`;
+}
+function helpView(){
+  $("#main").innerHTML=`<div class="help"><h2>What this page is</h2><p>A Stan Weinstein stage scan, modelled on stageanalysis.net, run on our own data every evening: every liquid NYSE and Nasdaq stock (price $${ST.o.rules.min_price}+ and $${big(ST.o.rules.min_dv)}+ traded a day) and every industry group with ${ST.o.rules.min_group}+ such stocks.</p>
+  <h2>The score (0–10)</h2><p>Our own score, not stageanalysis.net's (theirs is secret). Ten yes/no checks on the weekly chart, one point each:</p><ol>${ST.o.checks.map(c=>`<li>${esc(c)}</li>`).join("")}</ol>
+  <p><b>6–10 = strong</b> (Stage 2 zone), <b>4–5 = neutral</b> (basing or topping), <b>0–3 = weak</b> (Stage 4 zone). The daily score is the same ten checks on daily bars (21-day EMA, 50-day, 200-day). A daily score running ahead of the weekly one is often the first sign of a turn.</p>
+  <h2>The stages</h2><ul><li><b>Stage 1</b> – basing after a fall. <b>1/3</b> – a base where it is not yet clear whether it follows an uptrend or a downtrend.</li>
+  <li><b>Stage 2</b> – uptrend. It starts only when the weekly close clears the last 13 weeks' highest close and the 40-week line with a score of 6+. <b>2A</b> = the first 6 weeks (fresh), <b>2B</b> = late (26+ weeks or 25%+ above the 30-week line), <b>"-"</b> = the close is under the 10-week line (a pullback).</li>
+  <li><b>Stage 3</b> – topping: the score fell to 5 or less and the close is under the 30-week line.</li>
+  <li><b>Stage 4</b> – downtrend: the close broke the last 13 weeks' lowest close and the 40-week line with a score of 3 or less. 4A fresh, 4B late.</li></ul>
+  <p><b>To stage change</b> = how far the price is from the level that would change the stage: for Stage 2 the lower of the 13-week closing low and the 40-week line (both must break), for Stages 1 / 4 the higher of the 13-week closing high and the 40-week line. It is the red dashed line on the weekly chart.</p>
+  <h2>Mansfield RS</h2><p>The price divided by SPY, compared with its own 52-week average. Above 0 = beating the market, rising = getting stronger. Weinstein's rule: buy Stage 2 with RS above 0, avoid Stage 2 breakouts with RS below 0.</p>
+  <h2>Groups</h2><p>Each group's price line is built from its stocks, weighted by how many dollars trade in each, and starts at 100 in January 2023. Groups get the same score, stage and RS. <b>Rank</b> sorts the groups by <b>Rating</b> = the average of three percentiles: weekly score, Mansfield RS, and the share of member stocks scoring 6+. Groups are FMP's industries (close to, but not the same as, GICS sub-industries).</p>
+  <h2>Breadth</h2><p>Share of stocks scoring 6+ and share above their 30-week line, for the whole market, each sector and each group. Above 70% the move is broad but crowded; below 30% most stocks are weak.</p>
+  <h2>Limits</h2><p>Descriptions, not trade signals. Stocks that left the exchange are not in the history. Weekly numbers use the week so far until Friday's close.</p></div>`;
+}
+
+// ---------------------------------------------------------------- routing
+async function render(keepFocus){
+  if(!ST.o) return; const hsh=decodeURIComponent(location.hash.slice(1));
+  document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.v===ST.view&&!/^(g|s)=/.test(hsh)));
+  if(hsh.startsWith("g=")) await groupView(hsh.slice(2));
+  else if(hsh.startsWith("s=")) await stockView(hsh.slice(2).toUpperCase());
+  else if(ST.view==="breadth") breadthView(); else if(ST.view==="help") helpView(); else await listView(ST.view,keepFocus);
+  document.querySelectorAll("a[data-g]").forEach(a=>a.onclick=e=>{e.preventDefault();location.hash="g="+a.dataset.g;});
+  document.querySelectorAll("a[data-s]").forEach(a=>a.onclick=e=>{e.preventDefault();location.hash="s="+a.dataset.s;});
+}
+document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>{ST.view=b.dataset.v;ST.page=0;if(location.hash) location.hash=""; else render();});
+addEventListener("hashchange",()=>{render();scrollTo(0,0);});
+(async()=>{
+  try{ ST.o=await getJSON("stages.json"); }catch(e){ $("#main").innerHTML=`<div class="empty">The stage scan has not run yet (stages.json missing). It is built each evening after the breadth job.</div>`; $("#asof").textContent=""; return; }
+  $("#asof").textContent=`Data as of ${ST.o.asof} close · ${ST.o.n_groups} groups · ${ST.o.n_stocks.toLocaleString()} stocks · built ${ST.o.built.replace("T"," ").slice(0,16)}`;
+  render();
+})();
+</script>
+</body>
+</html>
