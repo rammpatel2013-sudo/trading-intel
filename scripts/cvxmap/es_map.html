@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ES Map</title>
+<!-- ES Map (2026-12-03). Data: es_map.json from trading_intel/scheduler/jobs/es_map.py (Schwab ES futures-option quotes:
+     price / IV live, open interest = prior day). Gamma is OUR model (IV solved from the marks, Black-76). Not a signal. -->
+<style>
+:root{--bg:#0A1426;--panel:#101d36;--line:#22355a;--txt:#F2F6FC;--dim:#B9C6DD;--blue:#5AA9FF;--green:#7CFC00;--purple:#B266FF;--red:#FF5A5F;--amber:#FFB547;--hdr:#16264a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:17px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 20px;padding:12px 18px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+h1{font-size:24px;margin:0}h2{font-size:20px;margin:22px 0 8px}
+.asof{color:var(--dim);font-size:15px}
+main{padding:6px 18px 60px}
+.tiles{display:flex;flex-wrap:wrap;gap:12px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 16px;min-width:160px;flex:1 1 160px}
+.tile small{display:block;color:var(--dim);font-size:14px}.tile b{font-size:26px}.tile span{display:block;color:var(--dim);font-size:14px}
+.btns{display:flex;gap:8px;margin:14px 0 4px;flex-wrap:wrap}
+.btns button{background:var(--panel);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px 16px;font:inherit;cursor:pointer}
+.btns button[aria-pressed=true]{background:var(--blue);color:#06101f;font-weight:700;border-color:var(--blue)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:10px}
+.card h3{margin:0 0 4px;font-size:18px}
+svg{width:100%;height:auto;display:block}
+.pos{color:var(--green)}.neg{color:var(--purple)}.dim{color:var(--dim)}
+.key{font-size:14px;color:var(--dim);margin-top:2px}.key i{display:inline-block;width:18px;height:6px;vertical-align:middle;margin:0 4px 0 10px}
+.wrap{overflow:auto;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:16px}
+th{background:var(--hdr);padding:9px 8px;border-bottom:2px solid var(--line);white-space:nowrap;font-size:15px}
+td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:center;white-space:nowrap}
+.note{color:var(--dim);font-size:15px;margin:6px 0 0}
+#err{display:none;margin:18px;padding:14px;border:1px solid var(--amber);border-radius:10px;color:var(--amber)}
+</style>
+</head>
+<body>
+<header><h1>ES Map</h1><span class="asof" id="asof">loading...</span></header>
+<div id="err"></div>
+<main id="main" hidden>
+  <div class="tiles" id="tiles"></div>
+  <div class="btns" id="btns"></div>
+  <div class="card"><h3>Dollar gamma by strike</h3><div id="bars"></div>
+    <div class="key"><i style="background:var(--green)"></i>calls (+)<i style="background:var(--purple)"></i>puts (-)<i style="background:var(--amber)"></i>ES now</div></div>
+  <div class="card"><h3>Net gamma if ES moves (the flip is where it crosses zero)</h3><div id="curve"></div>
+    <div class="key">Above the line dealers are modelled long gamma (they sell rallies, buy dips); below it short gamma (they chase).</div></div>
+  <h2>Expiries in this map</h2>
+  <div class="wrap"><table id="exp"></table></div>
+  <p class="note" id="foot"></p>
+</main>
+<script>
+"use strict";
+let D=null, book="week";
+const $=id=>document.getElementById(id);
+const fm=v=>v==null?"-":(Math.abs(v)>=1e9?(v/1e9).toFixed(2)+"B":Math.abs(v)>=1e6?(v/1e6).toFixed(1)+"M":Math.abs(v)>=1e3?(v/1e3).toFixed(0)+"K":String(Math.round(v)));
+const n0=v=>v==null?"-":Number(v).toLocaleString(undefined,{maximumFractionDigits:2});
+function et(s){try{return new Date(s).toLocaleString("en-US",{timeZone:"America/New_York",hour:"numeric",minute:"2-digit",month:"short",day:"numeric"})+" ET";}catch(e){return s;}}
+function tiles(b){
+  const es=D.es, f=b.flip;
+  const side=f==null?"no flip in range":(es>f?"above flip: long gamma (dampening)":"below flip: short gamma (accelerating)");
+  $("tiles").innerHTML=
+   `<div class="tile"><small>ES ${D.contract}</small><b>${n0(es)}</b><span>live from Schwab</span></div>`+
+   `<div class="tile"><small>Gamma flip</small><b>${n0(f)}</b><span>${side}${f!=null?` (${f>es?"+":""}${(f-es).toFixed(0)} pts)`:""}</span></div>`+
+   `<div class="tile"><small>Call wall</small><b>${n0(b.call_wall)}</b><span>biggest call gamma above ES</span></div>`+
+   `<div class="tile"><small>Put wall</small><b>${n0(b.put_wall)}</b><span>biggest put gamma below ES</span></div>`+
+   `<div class="tile"><small>Net gamma</small><b class="${b.net_gex>=0?"pos":"neg"}">${b.net_gex>=0?"+":"-"}$${fm(Math.abs(b.net_gex))}</b><span>per 1% ES move, ${b.contracts} contracts</span></div>`;
+}
+function bars(b){
+  const rows=b.strikes; if(!rows.length){$("bars").innerHTML='<p class="dim">No contracts in this book.</p>';return;}
+  const W=1000,H=430,L=64,R=10,T=10,B=34, es=D.es;
+  const ks=rows.map(r=>r.k), kmin=Math.min(...ks), kmax=Math.max(...ks);
+  const mx=Math.max(...rows.map(r=>Math.max(r.call_gex,-r.put_gex)),1);
+  const bw=Math.max(2,(W-L-R)/((kmax-kmin)/5+1)*0.8), x=k=>L+(k-kmin)/(kmax-kmin||1)*(W-L-R-bw)+bw/2, y0=T+(H-T-B)/2, sc=(H-T-B)/2/mx;
+  let s=`<svg viewBox="0 0 ${W} ${H}"><line x1="${L}" x2="${W-R}" y1="${y0}" y2="${y0}" stroke="#4a5d86"/>`;
+  for(const f of [1,.5]) for(const sg of [1,-1]){const yy=y0-sg*f*mx*sc; s+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="#22355a"/><text x="${L-6}" y="${yy+5}" fill="#B9C6DD" font-size="14" text-anchor="end">${sg<0?"-":""}${fm(f*mx)}</text>`;}
+  for(const r of rows){
+    const xx=x(r.k)-bw/2;
+    if(r.call_gex>0) s+=`<rect x="${xx}" y="${y0-r.call_gex*sc}" width="${bw}" height="${r.call_gex*sc}" fill="#7CFC00"><title>${r.k} calls: OI ${fm(r.call_oi)}, $${fm(r.call_gex)}</title></rect>`;
+    if(r.put_gex<0) s+=`<rect x="${xx}" y="${y0}" width="${bw}" height="${-r.put_gex*sc}" fill="#B266FF"><title>${r.k} puts: OI ${fm(r.put_oi)}, $${fm(r.put_gex)}</title></rect>`;
+  }
+  let li=0; const lvl=(v,c,t)=>{ if(v==null||v<kmin||v>kmax) return ""; const ty=T+14+18*(li++); const right=x(v)>W*0.8; return `<line x1="${x(v)}" x2="${x(v)}" y1="${T}" y2="${H-B}" stroke="${c}" stroke-dasharray="5 4" stroke-width="2"/><text x="${right?x(v)-4:x(v)+4}" y="${ty}" fill="${c}" font-size="14" text-anchor="${right?"end":"start"}" stroke="#0A1426" stroke-width="3" paint-order="stroke">${t} ${v}</text>`;};
+  s+=lvl(es,"#FFB547","ES")+lvl(b.flip,"#5AA9FF","flip")+lvl(b.call_wall,"#7CFC00","call wall")+lvl(b.put_wall,"#B266FF","put wall");
+  const step=Math.ceil((kmax-kmin)/10/25)*25;
+  for(let k=Math.ceil(kmin/step)*step;k<=kmax;k+=step) s+=`<text x="${x(k)}" y="${H-10}" fill="#B9C6DD" font-size="14" text-anchor="middle">${k}</text>`;
+  $("bars").innerHTML=s+"</svg>";
+}
+function curve(b){
+  const c=b.curve; if(!c||!c.length){$("curve").innerHTML="";return;}
+  const W=1000,H=260,L=64,R=10,T=10,B=30, smin=c[0].s, smax=c[c.length-1].s;
+  const mx=Math.max(...c.map(p=>Math.abs(p.net)),1), x=v=>L+(v-smin)/(smax-smin)*(W-L-R), y=v=>T+(H-T-B)/2-v/mx*(H-T-B)/2;
+  let s=`<svg viewBox="0 0 ${W} ${H}"><line x1="${L}" x2="${W-R}" y1="${y(0)}" y2="${y(0)}" stroke="#4a5d86"/>`;
+  s+=`<text x="${L-6}" y="${T+10}" fill="#B9C6DD" font-size="14" text-anchor="end">+${fm(mx)}</text><text x="${L-6}" y="${H-B}" fill="#B9C6DD" font-size="14" text-anchor="end">-${fm(mx)}</text>`;
+  s+=`<polyline fill="none" stroke="#5AA9FF" stroke-width="3" points="${c.map(p=>x(p.s)+","+y(p.net)).join(" ")}"/>`;
+  s+=`<line x1="${x(D.es)}" x2="${x(D.es)}" y1="${T}" y2="${H-B}" stroke="#FFB547" stroke-dasharray="5 4" stroke-width="2"/>`;
+  if(b.flip!=null&&b.flip>=smin&&b.flip<=smax) s+=`<circle cx="${x(b.flip)}" cy="${y(0)}" r="7" fill="#5AA9FF"/><text x="${x(b.flip)+10}" y="${y(0)-10}" fill="#5AA9FF" font-size="15">flip ${b.flip}</text>`;
+  for(let i=0;i<=6;i++){const v=smin+(smax-smin)*i/6; s+=`<text x="${x(v)}" y="${H-8}" fill="#B9C6DD" font-size="14" text-anchor="${i==6?"end":i==0?"start":"middle"}">${Math.round(v)}</text>`;}
+  $("curve").innerHTML=s+"</svg>";
+}
+function exps(){
+  $("exp").innerHTML='<tr><th>Expiry</th><th>Date</th><th>Days</th><th>Contracts used</th><th>Open interest</th><th>ATM IV</th></tr>'+
+   D.expiries.map(e=>`<tr><td>${e.root}</td><td>${e.date}</td><td>${e.dte}</td><td>${e.contracts}</td><td>${e.oi.toLocaleString()}</td><td>${e.atm_iv==null?"-":e.atm_iv+"%"}</td></tr>`).join("");
+}
+function draw(){
+  const b=D.books[book]; tiles(b); bars(b); curve(b);
+  document.querySelectorAll("#btns button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.b===book));
+}
+async function load(){
+  try{
+    const r=await fetch("es_map.json?"+Date.now(),{cache:"no-store"}); if(!r.ok) throw new Error(r.status);
+    D=await r.json();
+  }catch(e){ $("err").style.display="block"; $("err").textContent="No ES map data yet - run: run_job es_map (needs the Schwab login)."; $("asof").textContent=""; return; }
+  $("err").style.display="none"; $("main").hidden=false;
+  $("asof").textContent="updated "+et(D.asof)+" - open interest is the prior day's";
+  $("btns").innerHTML=[["0dte","Today (0DTE)"],["week","Next 7 days"],["all","All expiries"]].map(([k,t])=>`<button data-b="${k}">${t}</button>`).join("");
+  document.querySelectorAll("#btns button").forEach(x=>x.onclick=()=>{book=x.dataset.b;draw();});
+  exps(); draw();
+  $("foot").textContent=`${D.quotes} option quotes read; ${D.skipped_no_iv} contracts skipped (no usable price for IV). Gamma = OUR model: IV solved from bid/ask, calls +, puts - (dealers assumed long customer-sold calls, short customer puts), $ delta change per 1% ES move. Open interest updates overnight, so today's new positions are not in it. Not a signal.`;
+}
+load(); setInterval(load,120000);
+</script>
+</body>
+</html>
