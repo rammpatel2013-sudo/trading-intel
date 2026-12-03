@@ -23,6 +23,7 @@ html,body{margin:0;background:var(--night);color:var(--ink);font-family:var(--fo
 button,select{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--r4);outline-offset:2px}
 .app{display:grid;grid-template-rows:auto auto 1fr;height:100vh;min-height:900px}   /* short windows / browser zoom: scroll instead of squashing the charts */
+.app>main.tab{grid-row:-2/-1}   /* 2026-12-03: tab panes always sit in the last (1fr) row - with the top bar shrunk (hmin hides section.read) they slid into an auto row and iframe tabs (Stages, Compass, Risk) collapsed to 150px */
 
 /* header */
 header{display:flex;flex-wrap:wrap;align-items:center;gap:22px;row-gap:6px;padding:10px 16px 8px;border-bottom:1px solid var(--rule)}   /* 2026-11-09: wraps to a second row instead of scrolling sideways (the tab row alone was ~1870 px) */
