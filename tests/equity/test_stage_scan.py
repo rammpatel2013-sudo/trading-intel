@@ -236,3 +236,21 @@ def test_intraday_etf_bar_is_not_stored_and_lone_spy_bar_is_ignored(session, tmp
     assert got["etf_history_filled"] == ["IBB"] and src.asked["IBB"] == stage_etfs.HISTORY_START.isoformat()
     assert src.asked["SPY"] == (days[-1] - timedelta(days=stage_etfs.OVERLAP_DAYS)).isoformat()
     assert session.execute(select(EquityBar).where(EquityBar.date == extra)).first() is None
+
+
+def test_daily_score_is_fast_and_momentum_led():
+    """2026-12-03: the daily score uses 10 EMA / 20 / 50-day, MACD histogram, 63-day RS, 20-day high - so a sharp
+    bounce out of a long decline shows up within days (the old 21 EMA / 50 / 200 set stayed near 0)."""
+    n = 400
+    t = np.arange(n, dtype=float)
+    down = 100 * np.exp(-0.002 * t[:380])
+    up = down[-1] * np.exp(0.008 * np.arange(1, 21))
+    c = np.r_[down, up][:, None]
+    bench = np.full(n, 100.0)
+    d = S.score(c, c * 1.005, np.full(c.shape, 1e6), bench, daily=True)
+    ck = d["checks"][:, -1, 0]
+    assert len(S.CHECKS_D) == 10
+    assert ck[0] and ck[2] and ck[4]                     # above 20-day, 10 EMA > 20-day, MACD histogram > 0
+    assert d["score"][-1, 0] >= 5
+    w = S.score(c, c * 1.005, np.full(c.shape, 1e6), bench, daily=False)
+    assert w["checks"].shape[0] == 10                     # weekly keeps its ten checks (close > 40-week as #5)

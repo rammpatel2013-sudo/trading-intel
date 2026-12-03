@@ -11,8 +11,14 @@ Weekly checks (week close = last session of the ISO week; the current week = "so
     3 10-week average above the 30-week         8 close at / above the prior 13-week closing high (breakout)
     4 10-week average higher than 2 weeks ago   9 up-week volume > down-week volume over 10 weeks
     5 close above the 40-week average          10 close within 15% of the 52-week high
-Daily checks are the same ten on daily bars: 50-day for the 30-week, 21-day EMA for the 10-week, 200-day for the
-40-week, 252-day Mansfield RS, 65-session closing high, 50-session volume, 252-session high.
+Daily checks (2026-12-03, calibrated to stageanalysis.net's daily SATA on their 11/30 table: MAE 3.1 -> 1.1 points,
+23 names; the slow 21 EMA / 50 / 200-day set missed the bounce): fast and momentum-led -
+    1 close above the 20-day                     6 Mansfield RS (63-day) above 0
+    2 20-day higher than 5 days ago              7 RS higher than 5 days ago
+    3 10-day EMA above the 20-day                8 close at / above the prior 20-day closing high
+    4 10-day EMA higher than 2 days ago          9 up-day volume > down-day volume over 20 days
+    5 MACD histogram (12/26/9) above 0          10 close within 15% of the 52-week (252-day) high
+The weekly score is unchanged (on the matching week it was already +0.5 vs theirs, MAE 0.8).
 
 Stage (weekly, a state machine, so a stage only changes when its trigger fires):
     -> 2  close > prior 13-week closing high AND close > 40-week average AND score >= 6
@@ -42,6 +48,9 @@ from trading_intel.equity.stages import sma
 CHECKS_W = ("Close above 30-week", "30-week rising", "10-week above 30-week", "10-week rising",
             "Close above 40-week", "Beating SPY (RS > 0)", "RS rising", "13-week closing high",
             "Up-week volume wins", "Within 15% of 52-week high")
+CHECKS_D = ("Close above 20-day", "20-day rising", "10-day EMA above 20-day", "10-day EMA rising",
+            "MACD histogram above 0", "Beating SPY (63-day RS > 0)", "RS rising", "20-day closing high",
+            "Up-day volume wins", "Within 15% of 52-week high")
 MIN_PRICE, MIN_DV = 2.0, 2_000_000.0
 LIQ_W, WEIGHT_W = 50, 20
 EARLY_WEEKS, LATE_WEEKS, LATE_EXT = 6, 26, 0.25
@@ -115,8 +124,8 @@ def to_weekly(dates: list[date], o: np.ndarray, h: np.ndarray, lo: np.ndarray, c
 def score(c: np.ndarray, h: np.ndarray, v: np.ndarray, bench: np.ndarray, *, daily: bool) -> dict[str, np.ndarray]:
     """The ten checks + score (-1 = not enough history) for weekly (daily=False) or daily bars, time x sym."""
     if daily:
-        fast, slow, long_, f_lag, s_lag, rs_n, rs_lag, hi_n, vol_n, yr_n = (ema(c, 21), sma(c, 50), sma(c, 200),
-                                                                          5, 20, 252, 20, 65, 50, 252)
+        fast, slow, long_, f_lag, s_lag, rs_n, rs_lag, hi_n, vol_n, yr_n = (ema(c, 10), sma(c, 20), sma(c, 50),
+                                                                          2, 5, 63, 5, 20, 20, 252)
     else:
         fast, slow, long_, f_lag, s_lag, rs_n, rs_lag, hi_n, vol_n, yr_n = (sma(c, 10), sma(c, 30), sma(c, 40),
                                                                           2, 4, 52, 4, 13, 10, 52)
@@ -127,8 +136,14 @@ def score(c: np.ndarray, h: np.ndarray, v: np.ndarray, bench: np.ndarray, *, dai
     hi_prior = roll(c, hi_n, "max", prior=True)
     yr_hi = roll(np.fmax(h, c), yr_n, "max")
     with np.errstate(invalid="ignore"):
+        if daily:                                       # momentum: MACD histogram (12/26/9) above 0
+            macd = ema(c, 12) - ema(c, 26)
+            hist = macd - ema(macd, 9)
+            fifth = np.isfinite(hist) & (hist > 0)
+        else:
+            fifth = c > long_
         checks = np.stack([
-            c > slow, slow > lag(slow, s_lag), fast > slow, fast > lag(fast, f_lag), c > long_,
+            c > slow, slow > lag(slow, s_lag), fast > slow, fast > lag(fast, f_lag), fifth,
             mrs > 0, mrs > lag(mrs, rs_lag), c >= hi_prior, up_v > dn_v, c >= 0.85 * yr_hi,
         ])
     ok = np.isfinite(c) & np.isfinite(long_) & np.isfinite(mrs) & np.isfinite(lag(mrs, rs_lag))
