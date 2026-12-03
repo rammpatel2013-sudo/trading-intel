@@ -98,12 +98,16 @@ def test_stage_cards_render(tmp_path):
     for name, obj in (("risktab.json", _risk()), ("zonecards.json", _zones()), ("stagetab.json", st)):
         (tmp_path / name).write_text(json.dumps(obj), encoding="utf-8")
     rp.write(tmp_path)
-    page = (tmp_path / "risk.html").read_text(encoding="utf-8")
-    for want in ("Where stocks are in their cycle", "Stocks in a rising stage", "Which sectors are leading",
-                 "Sectors by stage", "Broke out into a rising stage: 1 stocks", "The long-term picture (weekly)",
-                 "Started a long-term uptrend and beating the market: 1 stocks", "Industry groups: strongest and weakest",
-                 "Semiconductors"):
+    risk = (tmp_path / "risk.html").read_text(encoding="utf-8")
+    assert "Where stocks are in their cycle" not in risk and "How many stocks are joining in?" not in risk
+    page = (tmp_path / "breadth.html").read_text(encoding="utf-8")         # 2026-12-03: breadth cards moved
+    assert "How many stocks are joining in?" in page and "Chance the S&amp;P 500 falls" not in page
+    for want in ("Where stocks are in their cycle", "Stocks in a rising stage", "Broke out into a rising stage: 1 stocks",
+                 "The long-term picture (weekly)", "Started a long-term uptrend and beating the market: 1 stocks"):
         assert want in page
+    for want in ("Which sectors are leading", "Sectors by stage", "Industry groups: strongest and weakest",
+                 "Semiconductors"):                                       # appetite group stays on the Risk page
+        assert want in risk
     assert page.count("<script") == 1
 
 

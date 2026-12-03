@@ -390,3 +390,28 @@ def page(o: dict) -> str:
             f'Every card&rsquo;s &ldquo;what usually came next&rdquo; counts the same event: the S&amp;P 500 closing 3% or more below the day&rsquo;s close '
             f'at some point in the next 5 trading days. Built {esc(o.get("built"))}.</p>{JS}</body></html>')
 
+
+
+def breadth_page(o: dict, gids: tuple[str, ...] = ("breadth",)) -> str:
+    """breadth.html (2026-12-03): the Risk page's breadth cards on their own, shown inside the Stages page
+    "Market breadth" tab (Mithil: breadth in one place). Same cards, CSS and click-to-enlarge as risk.html."""
+    secs = []
+    for gid, q, about in o.get("groups") or []:
+        if gid not in gids:
+            continue
+        cs = [c for c in o["cards"] if c["group"] == gid]
+        if not cs:
+            continue
+        hot = sum(1 for c in cs if (c.get("rank") or 0) >= 0.9)
+        cnt = f"{hot} of {len(cs)} at a 1-year extreme" if hot else "none at a 1-year extreme"
+        secs.append(f'<div class="grp"><h3>{esc(q)}<span class="cnt{"" if hot else " ok"}">{cnt}</span></h3><p>{esc(about)}</p></div>'
+                    f'<main>{"".join(card_html(c) for c in cs)}</main>')
+    asof = o.get("asof_stage") or o.get("asof_risk") or ""
+    body = "".join(secs) or '<p class="intro">No breadth cards tonight (stagetab.json / risktab.json missing).</p>'
+    return (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+            f'<title>Breadth cards</title><!-- breadth.html - written by scripts/risk_page.py ({esc(o.get("built"))}); '
+            f'shown in the Stages page Market breadth tab; display only (rule 4). -->'
+            f'<style>{CSS}{_stage_css()}</style></head><body><header><h1>Breadth cards</h1><span class="asof">closing data of {esc(asof)}</span></header>'
+            f'<p class="intro">Each card: where the reading sits in its own past year, its trend, what it means, and how often a 3%+ '
+            f'S&amp;P 500 drop followed within 5 sessions. Click a card to make it big.</p>{body}'
+            f'<p class="foot">Built {esc(o.get("built"))} with the Risk page (scripts/risk_page.py).</p>{JS}</body></html>')

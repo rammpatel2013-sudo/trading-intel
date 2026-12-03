@@ -117,7 +117,7 @@ def test_job_end_to_end(session, tmp_path, monkeypatch):
     days = _days(800)
     client = _world(session, days)
     monkeypatch.setattr(stage_scan, "PAGE_SRC", tmp_path / "nope.html")
-    out = stage_scan.run(session, day=days[-1], client=client, out_dir=tmp_path)
+    out = stage_scan.run(session, day=days[-1], client=client, out_dir=tmp_path, etfs=False)
     assert out["groups"] == 3 and out["stocks"] == 24 and out["db_rows"] == 24
     p = session.get(EquityProfile, "S01")
     assert p.name == "Old Name" and p.sector == "Healthcare"               # blanks filled, nothing overwritten
@@ -134,5 +134,65 @@ def test_job_end_to_end(session, tmp_path, monkeypatch):
     rows = session.execute(select(CompassDaily).where(CompassDaily.date == days[-1])).scalars().all()
     assert {r.symbol for r in rows} == {f"S{i:02d}" for i in range(1, 25)}
     assert all(r.sa_w is not None and r.sa_stage for r in rows)
-    again = stage_scan.run(session, day=days[-1], client=client, out_dir=tmp_path, history=True)
+    again = stage_scan.run(session, day=days[-1], client=client, out_dir=tmp_path, history=True, etfs=False)
     assert again["db_rows"] > 24 * 50                                     # week-end rows too, idempotent upsert
+
+
+class _EtfSrc:
+    """Fake EquityDataSource: holdings for XBI / KRE, no new bars (they are pre-loaded), records bar requests."""
+
+    def __init__(self, hold):
+        self.hold, self.asked = hold, {}
+
+    def bars(self, sym, start):
+        self.asked[sym] = start
+        return []
+
+    def etf_holdings(self, etf):
+        return self.hold.get(etf, [])
+
+
+def test_etfs_tab_scores_funds_and_holdings_breadth(session, tmp_path, monkeypatch):
+    from trading_intel.equity import stage_etfs
+    from trading_intel.memory.models_etf import EtfHolding
+
+    EtfHolding.__table__.create(session.get_bind())
+    days = _days(800)
+    client = _world(session, days)
+    t = np.arange(len(days))
+    rows = []
+    for sym, drift in (("XBI", 0.0015), ("KRE", -0.0010), ("LABU", 0.0045)):
+        px = 80 * np.exp(drift * t)
+        rows += [{"symbol": sym, "date": d, "open": x, "high": x * 1.01, "low": x * 0.99, "close": x, "volume": 3e6}
+                 for d, x in zip(days, px)]
+    session.execute(EquityBar.__table__.insert(), rows)
+    session.commit()
+    hold = {"XBI": [{"asset": f"S{i:02d}", "weightPercentage": 12.0} for i in range(1, 9)]
+                   + [{"asset": "ABC.TO", "weightPercentage": 4.0}],
+            "KRE": [{"asset": f"S{i:02d}", "weightPercentage": 12.5} for i in range(9, 17)]}
+    src = _EtfSrc(hold)
+    monkeypatch.setattr(stage_scan, "PAGE_SRC", tmp_path / "nope.html")
+    out = stage_scan.run(session, day=days[-1], client=client, out_dir=tmp_path, etf_src=src)
+    assert out["etfs"] == 4 and out["etf_pull"]["holdings_rows"] == 17       # XBI, KRE, LABU + SPY (benchmark bars)
+    assert src.asked["XBI"] == (days[-1] - timedelta(days=stage_etfs.OVERLAP_DAYS)).isoformat()
+    assert src.asked["TQQQ"] == stage_etfs.HISTORY_START.isoformat()          # never stored -> 3-year pull
+    o = json.loads((tmp_path / "stages.json").read_text(encoding="utf-8"))
+    e = {r["sym"]: r for r in o["etfs"]}
+    xbi, kre, labu = e["XBI"], e["KRE"], e["LABU"]
+    assert xbi["cat"] == "Health" and xbi["rank"] == 1 and xbi["of"] == 3 and kre["rank"] == 3
+    assert e["SPY"]["file"] is None and e["SPY"]["cover"] is None and e["SPY"]["pct6"] is None   # no holdings pulled
+    assert xbi["sw"] >= 7 and xbi["stage"].startswith("2") and kre["sw"] <= 3
+    assert xbi["nh"] == 8 and xbi["cover"] == pytest.approx(96.0)          # the foreign listing is not covered
+    assert xbi["pct6"] > kre["pct6"] and xbi["pct6w"] is not None
+    assert labu["lev"] == 3 and labu["under"] == "XBI" and labu["rank"] is None and labu["pct6"] == xbi["pct6"]
+    assert labu["file"] == xbi["file"] == "etf-xbi" and [c["name"] for c in o["etf_cats"]][-1] == "Leveraged"
+    assert [s for s, _ in o["etf_hold"]["XBI"]] == [f"S{i:02d}" for i in range(1, 9)]
+    es = json.loads((tmp_path / "stages_e.json").read_text(encoding="utf-8"))
+    assert len(es["series"]["XBI"]["w"]["c"]) == 156 and len(es["series"]["XBI"]["d"]["vpad"]) == 49
+    assert len(es["series"]["XBI"]["b"]["p6"]) == len(es["bweeks"])
+    mem = json.loads((tmp_path / "stages" / "etf-xbi.json").read_text(encoding="utf-8"))
+    assert set(mem["stocks"]) == {f"S{i:02d}" for i in range(1, 9)} and mem["w"]["S01"] == 12.0
+    sa = {r.symbol: r for r in session.execute(select(CompassDaily).where(CompassDaily.date == days[-1])).scalars()}
+    assert sa["XBI"].sa_w == xbi["sw"] and sa["LABU"].sa_stage
+    again = stage_scan.run(session, day=days[-1], client=client, out_dir=tmp_path, etf_src=src)
+    assert again["etf_pull"]["holdings_rows"] == 0                          # weekly snapshot is fresh

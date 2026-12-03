@@ -5,7 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stage Scan</title>
 <!-- Stage scan page (2026-12-02). Data: stages.json / stages_g.json / stages/<group>.json written nightly by
-     trading_intel/scheduler/jobs/stage_scan.py (maths: trading_intel/equity/sata.py). Copied to data/ by that job. -->
+     trading_intel/scheduler/jobs/stage_scan.py (maths: trading_intel/equity/sata.py). Copied to data/ by that job.
+     2026-12-03: ETFs tab (stages_e.json, stages/etf-<fund>.json; list in trading_intel/equity/stage_etfs.py),
+     volume average line, Risk page breadth cards (breadth.html from scripts/risk_page.py) in Market breadth. -->
 <style>
 :root{--bg:#0A1426;--panel:#101d36;--line:#22355a;--txt:#F2F6FC;--dim:#B9C6DD;--blue:#5AA9FF;--green:#2ECC71;
 --red:#FF5A5F;--amber:#FFB547;--hdr:#16264a}
@@ -77,13 +79,18 @@ font-size:15px;z-index:20;display:none;max-width:320px}
 .secbar .fill{position:absolute;left:0;top:0;bottom:0;border-radius:5px}
 .secbar .mark{position:absolute;top:-3px;bottom:-3px;width:3px;background:#fff}
 .empty{padding:30px;color:var(--dim);font-size:18px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.chips button{background:var(--panel);color:var(--txt);border:1px solid var(--line);border-radius:18px;padding:7px 14px;font-size:16px;cursor:pointer}
+.chips button.on{background:#1f4f9a;border-color:#3a78d6}.chips button .n{color:var(--dim);font-size:14px;margin-left:4px}
+.lev{display:inline-block;border-radius:4px;padding:0 5px;margin-left:5px;font-size:13px;font-weight:800;background:#FFB547;color:#2a1800}
+iframe.bc{width:100%;border:0;border-radius:10px;margin-top:14px;background:#F3F4F6;min-height:600px}
 </style>
 </head>
 <body>
 <header>
   <h1>Stage Scan</h1>
   <div class="tabs" id="tabs">
-    <button data-v="groups" class="on">Groups</button><button data-v="stocks">Stocks</button>
+    <button data-v="groups" class="on">Groups</button><button data-v="etfs">ETFs</button><button data-v="stocks">Stocks</button>
     <button data-v="breadth">Market breadth</button><button data-v="help">How to read</button>
   </div>
   <span class="asof" id="asof">loading…</span>
@@ -93,9 +100,9 @@ font-size:15px;z-index:20;display:none;max-width:320px}
 <script>
 "use strict";
 const $=s=>document.querySelector(s);
-const ST={o:null,g:null,files:{},view:"groups",page:0,sort:{groups:["rank",1],stocks:["sw",-1]},
-  f:{stage:"",score:"",sector:"",chg:"",rs:"",q:"",group:"",minDv:""},mode:{groups:"table",stocks:"table"},iv:"W",
-  sub:"stocks",subMode:"charts"};
+const ST={o:null,g:null,e:null,files:{},view:"groups",page:0,sort:{groups:["rank",1],stocks:["sw",-1],etfs:["rank",1],hold:["w",-1]},
+  f:{stage:"",score:"",sector:"",chg:"",rs:"",q:"",group:"",minDv:""},mode:{groups:"table",stocks:"table",etfs:"table"},iv:"W",
+  sub:"stocks",subMode:"charts",cat:"",esub:"hold"};
 const fmt=(x,n=2)=>x==null?"–":Number(x).toLocaleString(undefined,{minimumFractionDigits:n,maximumFractionDigits:n});
 const pct=(x,n=2)=>x==null?"–":(x>0?"+":"")+fmt(x,n)+"%";
 const sgn=x=>x==null?"–":(x>0?"+":"")+x;
@@ -117,6 +124,7 @@ const word=s=>s==null?"n/a":s>=6?"strong":s>=4?"neutral":"weak";
 async function getJSON(u){ const r=await fetch(u,{cache:"no-cache"}); if(!r.ok) throw new Error(u+" "+r.status); return r.json(); }
 async function groupFile(gid){ if(!ST.files[gid]) ST.files[gid]=getJSON("stages/"+gid+".json").catch(()=>null); return ST.files[gid]; }
 async function seriesFile(){ if(!ST.gP) ST.gP=getJSON("stages_g.json").then(x=>ST.g=x); return ST.gP; }
+async function etfFile(){ if(!ST.eP) ST.eP=getJSON("stages_e.json").then(x=>ST.e=x).catch(()=>ST.e={series:{},wdates:[],ddates:[],bweeks:[]}); return ST.eP; }
 
 // ---------------------------------------------------------------- chart maths
 function sma(a,n){const o=new Array(a.length).fill(null);let s=0,k=0;const q=[];
@@ -130,6 +138,9 @@ function lines(d,iv){ const full=(d.pad||[]).concat(d.c); const k=(d.pad||[]).le
                    {a:cut(sma(full,40)),c:"#ef4444",n:"40-week"}]
                  :[{a:cut(ema(full,21)),c:"#9aa7bd",dash:"4 4",n:"21-day EMA"},{a:cut(sma(full,50)),c:"#3b82f6",n:"50-day"},
                    {a:cut(sma(full,200)),c:"#ef4444",n:"200-day"}]; }
+
+const VMA={W:10,D:50};
+function volMA(d,iv){ const pad=d.vpad||[]; return sma(pad.concat(d.v),VMA[iv]).slice(pad.length); }
 
 // ---------------------------------------------------------------- SVG chart
 let CH=0;
@@ -162,6 +173,9 @@ function chartSVG(d,dates,iv,opt){
   let vmax=0; v.forEach(x=>{if(x!=null&&x>vmax)vmax=x;});
   for(let i=0;i<take;i++){ if(v[i]==null||!vmax) continue; const vh=volH*v[i]/vmax;
     svg+=`<rect x="${X(i)-bw/2}" y="${py+ph-vh}" width="${bw}" height="${vh}" fill="#2e6b4f" opacity=".45"/>`; }
+  // volume average line (10-week / 50-day), same scale as the bars
+  if(vmax){ let pv=""; volMA(d,iv).slice(s0).forEach((x,i)=>{ if(x==null) return; const yy=py+ph-Math.min(volH,volH*x/vmax);
+    pv+=(pv?"L":"M")+X(i).toFixed(1)+" "+yy.toFixed(1); }); if(pv) svg+=`<path d="${pv}" fill="none" stroke="#FFB547" stroke-width="${small?1.2:1.6}"/>`; }
   // candles
   for(let i=0;i<take;i++){ if(c[i]==null) continue; const op=o[i]??c[i]; const up=c[i]>=op; const col=up?"#e8edf5":"#e5484d";
     svg+=`<line x1="${X(i)}" x2="${X(i)}" y1="${Y(h[i]??c[i])}" y2="${Y(l[i]??c[i])}" stroke="${up?'#c9d3e3':col}"/>`;
@@ -206,7 +220,7 @@ function chartSVG(d,dates,iv,opt){
   for(let i=0;i<take;i+=every){ svg+=`<text x="${X(i)}" y="${H-6}" fill="#B9C6DD" font-size="${small?12:13}" text-anchor="middle">${axDate(ds[i],iv,small)}</text>`; }
   svg+=`<line id="${id}x" x1="0" x2="0" y1="${padT}" y2="${H-padB}" stroke="#5AA9FF" stroke-dasharray="3 3" visibility="hidden"/>`;
   svg+=`<rect x="${padL}" y="${padT}" width="${plotW}" height="${H-padT-padB}" fill="transparent" data-chart="${id}"/></svg>`;
-  CHARTS[id]={X,step,padL,take,o,h,l,c,v,ds,rs:sl(d.mrs),sc:sl(d.sc),st:sl(d.st||[]),iv,W};
+  CHARTS[id]={X,step,padL,take,o,h,l,c,v,ds,rs:sl(d.mrs),sc:sl(d.sc),st:sl(d.st||[]),iv,W,vm:volMA(d,iv).slice(s0)};
   return svg;
 }
 const CHARTS={};
@@ -222,7 +236,7 @@ document.addEventListener("mousemove",e=>{
   const ln=document.getElementById(r.dataset.chart+"x"); ln.setAttribute("x1",C.X(i)); ln.setAttribute("x2",C.X(i)); ln.setAttribute("visibility","visible");
   const ch=(C.c[i]!=null&&i>0&&C.c[i-1]!=null)?(C.c[i]/C.c[i-1]-1)*100:null;
   tip.innerHTML=`<b>${C.iv==="W"?"Week of ":""}${C.ds[i]||""}</b><br>Open ${fmt(C.o[i])} · High ${fmt(C.h[i])}<br>Low ${fmt(C.l[i])} · Close <b>${fmt(C.c[i])}</b> <span class="${cls(ch)}">${pct(ch)}</span><br>`+
-    `Volume ${big(C.v[i])}${C.rs[i]!=null?`<br>Mansfield RS <b>${fmt(C.rs[i])}</b>`:""}${C.sc[i]!=null?`<br>Score <b>${C.sc[i]}</b> (${word(C.sc[i])})`:""}${C.st[i]?`<br>Stage <b>${esc(C.st[i])}</b>`:""}`;
+    `Volume ${big(C.v[i])}${C.vm&&C.vm[i]!=null?` (avg ${big(C.vm[i])})`:""}${C.rs[i]!=null?`<br>Mansfield RS <b>${fmt(C.rs[i])}</b>`:""}${C.sc[i]!=null?`<br>Score <b>${C.sc[i]}</b> (${word(C.sc[i])})`:""}${C.st[i]?`<br>Stage <b>${esc(C.st[i])}</b>`:""}`;
   tip.style.display="block"; const tx=e.clientX+16, ty=e.clientY+12;
   tip.style.left=Math.min(tx,innerWidth-330)+"px"; tip.style.top=Math.min(ty,innerHeight-190)+"px";
 });
@@ -234,10 +248,11 @@ function stageOk(t,f){ if(!f) return true; t=t||""; if(f==="S2") return t.starts
 function scoreOk(s,f){ if(!f) return true; if(s==null) return false; if(f==="le3") return s<=3; if(f==="45") return s>=4&&s<=5; return s>=+f; }
 function filtered(rows,kind){
   const f=ST.f, q=f.q.trim().toLowerCase();
-  return rows.filter(r=>stageOk(r.stage,f.stage)&&scoreOk(r.sw,f.score)&&(!f.sector||r.sector===f.sector)
+  return rows.filter(r=>stageOk(r.stage,f.stage)&&scoreOk(r.sw,f.score)&&(kind==="etfs"||!f.sector||r.sector===f.sector)
+    &&(kind!=="etfs"||!ST.cat||r.cat===ST.cat)
     &&(!f.chg||(f.chg==="up"?(r.sw_chg||0)>0:(r.sw_chg||0)<0))&&(!f.rs||(f.rs==="pos"?(r.mrs||0)>0:(r.mrs||0)<0))
     &&(kind!=="stocks"||((!f.group||r.group===f.group)&&(!f.minDv||(r.dv||0)>=+f.minDv)))
-    &&(!q||(r.name||"").toLowerCase().includes(q)||(r.sym||"").toLowerCase()===q||(r.sym||"").toLowerCase().startsWith(q)||(r.group||"").toLowerCase().includes(q)));
+    &&(!q||(r.name||"").toLowerCase().includes(q)||(r.sym||"").toLowerCase()===q||(r.sym||"").toLowerCase().startsWith(q)||(r.group||"").toLowerCase().includes(q)||(r.cat||"").toLowerCase()===q));
 }
 function sortRows(rows,kind){ const [k,dir]=ST.sort[kind];
   return rows.slice().sort((a,b)=>{const x=a[k],y=b[k]; if(x==null&&y==null) return 0; if(x==null) return 1; if(y==null) return -1;
@@ -249,11 +264,11 @@ function filterBar(kind){
   `<label>Score</label><select data-f="score">${[["","All"],["6","6+ strong"],["7","7+"],["8","8+"],["9","9+"],["10","10"],["45","4-5 neutral"],["le3","0-3 weak"]].map(([v,t])=>opt(v,t,f.score)).join("")}</select>`+
   `<label>Score change</label><select data-f="chg">${[["","All"],["up","Up this week"],["down","Down this week"]].map(([v,t])=>opt(v,t,f.chg)).join("")}</select>`+
   `<label>Mansfield RS</label><select data-f="rs">${[["","All"],["pos","Above 0 (beating SPY)"],["neg","Below 0"]].map(([v,t])=>opt(v,t,f.rs)).join("")}</select>`+
-  `<label>Sector</label><select data-f="sector">${opt("","All",f.sector)}${secs.map(s=>opt(s,s,f.sector)).join("")}</select>`;
+  (kind==="etfs"?"":`<label>Sector</label><select data-f="sector">${opt("","All",f.sector)}${secs.map(s=>opt(s,s,f.sector)).join("")}</select>`);
   if(kind==="stocks"){ const gs=ST.o.groups.map(g=>g.name).sort();
     h+=`<label>Group</label><select data-f="group">${opt("","All",f.group)}${gs.map(s=>opt(s,s,f.group)).join("")}</select>`+
        `<label>$ volume / day</label><select data-f="minDv">${[["","All"],["10000000","$10M+"],["50000000","$50M+"],["200000000","$200M+"]].map(([v,t])=>opt(v,t,f.minDv)).join("")}</select>`; }
-  h+=`<label>Search</label><input data-f="q" value="${esc(f.q)}" placeholder="${kind==="stocks"?"ticker or name":"group name"}" size="16">`+
+  h+=`<label>Search</label><input data-f="q" value="${esc(f.q)}" placeholder="${kind==="stocks"?"ticker or name":kind==="etfs"?"ETF or name":"group name"}" size="16">`+
      `<a data-reset="1">Reset filters</a></div>`;
   return h;
 }
@@ -272,7 +287,19 @@ const G_COLS=[["rank","Rank","Rank by rating (score + RS + breadth)"],["name","G
 const S_COLS=[["sym","Ticker","",1],["name","Name","",1],["group","Group","",1],["close","Price",""],["chg1","% Day",""],["chgw","% Week",""],
  ["stage","Stage",""],["weeks","Weeks","Weeks in this stage"],["sw","Score (W)",""],["sw_chg","± (W)",""],["sd","Score (D)",""],["sd_chg","± (D)",""],
  ["mrs","Mansfield RS (W)",""],["mrs_chg","RS chg (W)",""],["pct_next","To stage change",""],["dv","$ vol/day","20-day average dollar volume"]];
+const E_COLS=[["rank","Rank","Rank among the unlevered ETFs by rating (score + RS + holdings 6+)"],["sym","ETF","",1],["name","What it holds","",1],["cat","Category","",1],
+ ["close","Price",""],["chg1","% Day",""],["chgw","% Week",""],["stage","Stage",""],["weeks","Weeks","Weeks in this stage"],["sw","Score (W)",""],["sw_chg","± (W)",""],
+ ["sd","Score (D)",""],["sd_chg","± (D)",""],["mrs","Mansfield RS (W)",""],["mrs_chg","RS chg (W)",""],
+ ["pct6","Holdings 6+","% of the stocks it holds scoring 6+ (each stock counts once)"],["pct6w","6+ by weight","% of the fund's weight in stocks scoring 6+"],
+ ["pct30","Above 30W","% of its stocks above their 30-week line"],["cover","Covered","% of the fund (by weight) in stocks our scan scores"],
+ ["pct_next","To stage change",""],["dv","$ vol/day","20-day average dollar volume of the ETF"]];
+const H_COLS=[["w","Weight","% of the fund"],...S_COLS];
+const levTag=r=>r&&r.lev>1?`<span class="lev" title="${r.lev}x leveraged; breadth from ${esc(r.under)}">${r.lev}x</span>`:"";
 function cellOf(k,r,kind){ const v=r[k];
+  if(kind==="etfs"){ if(k==="sym") return `<a data-e="${esc(v)}"><b>${esc(v)}</b></a>${levTag(r)}`;
+    if(k==="rank"&&r.lev>1) return `<span class="count" title="leveraged funds are not ranked">–</span>`;
+    if(k==="cat") return esc(v||"–"); if(k==="pct6w"||k==="pct30"||k==="cover") return v==null?"–":fmt(v,0)+"%"; }
+  if(k==="w") return v==null?"–":fmt(v,2)+"%";
   if(k==="rank") return `${v??"–"}${r.rank_chg?` <span class="${cls(r.rank_chg)}" style="font-size:13px">${r.rank_chg>0?"▲":"▼"}${Math.abs(r.rank_chg)}</span>`:""}`;
   if(k==="name"&&kind==="groups") return `<a data-g="${r.id}">${esc(v)}</a>`;
   if(k==="sym") return `<a data-s="${esc(v)}" data-gid="${r.gid||""}"><b>${esc(v)}</b></a>`;
@@ -290,37 +317,44 @@ function tableHTML(rows,cols,kind){
     rows.map(r=>`<tr>${cols.map(([k,,,left])=>`<td class="${left?"l":""}">${cellOf(k,r,kind)}</td>`).join("")}</tr>`).join("")+`</tbody></table></div>`;
 }
 function bindTable(kind){ document.querySelectorAll("th[data-sort]").forEach(th=>th.onclick=()=>{ const k=th.dataset.sort;
-  const [sk,dir]=ST.sort[kind]; ST.sort[kind]=[k,sk===k?-dir:(["rank","name","sym","group","sector","pct_next"].includes(k)?1:-1)]; render(); }); }
+  const [sk,dir]=ST.sort[kind]; ST.sort[kind]=[k,sk===k?-dir:(["rank","name","sym","group","sector","pct_next","cat"].includes(k)?1:-1)]; render(); }); }
 
 async function listView(kind,keepFocus){
-  const o=ST.o; const all=kind==="groups"?o.groups:o.stocks; let rows=sortRows(filtered(all,kind),kind);
+  const o=ST.o; const all=kind==="groups"?o.groups:kind==="etfs"?(o.etfs||[]):o.stocks; let rows=sortRows(filtered(all,kind),kind);
   const mode=ST.mode[kind]; const per=mode==="charts"?30:100; const pages=Math.max(1,Math.ceil(rows.length/per));
   ST.page=Math.min(ST.page,pages-1); const show=rows.slice(ST.page*per,(ST.page+1)*per);
-  let h=filterBar(kind)+`<div class="bar"><span class="seg"><button data-mode="table" class="${mode==="table"?"on":""}">Table</button><button data-mode="charts" class="${mode==="charts"?"on":""}">Charts</button></span>`+
+  let h=(kind==="etfs"?catChips():"")+filterBar(kind)+`<div class="bar"><span class="seg"><button data-mode="table" class="${mode==="table"?"on":""}">Table</button><button data-mode="charts" class="${mode==="charts"?"on":""}">Charts</button></span>`+
     (mode==="charts"?`<span class="seg"><button data-iv="W" class="${ST.iv==="W"?"on":""}">W</button><button data-iv="D" class="${ST.iv==="D"?"on":""}">D</button></span>`:"")+
     `<span class="count">Page ${ST.page+1} of ${pages} — showing ${rows.length?ST.page*per+1:0} to ${ST.page*per+show.length} of ${rows.length}</span>`+
     `<span class="pager"><button data-pg="-1">‹ Prev</button><button data-pg="1">Next ›</button></span></div>`;
   if(!rows.length) h+=`<div class="empty">Nothing matches these filters.</div>`;
-  else if(mode==="table") h+=tableHTML(show,kind==="groups"?G_COLS:S_COLS,kind);
-  else h+=`<div class="grid" id="grid">${show.map(r=>`<div class="card" data-card="${kind==="groups"?"g:"+r.id:"s:"+r.sym+":"+(r.gid||"")}">loading…</div>`).join("")}</div>`;
+  else if(mode==="table") h+=tableHTML(show,kind==="groups"?G_COLS:kind==="etfs"?E_COLS:S_COLS,kind);
+  else h+=`<div class="grid" id="grid">${show.map(r=>`<div class="card" data-card="${cardKey(r,kind)}">loading…</div>`).join("")}</div>`;
   $("#main").innerHTML=h; bindFilters(); bindTable(kind);
+  document.querySelectorAll("[data-cat]").forEach(b=>b.onclick=()=>{ST.cat=b.dataset.cat;ST.page=0;render();});
   if(keepFocus){ const q=document.querySelector("input[data-f=q]"); if(q&&document.activeElement!==q&&ST.f.q){q.focus();q.setSelectionRange(q.value.length,q.value.length);} }
   document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{ST.mode[kind]=b.dataset.mode;ST.page=0;render();});
   document.querySelectorAll("[data-iv]").forEach(b=>b.onclick=()=>{ST.iv=b.dataset.iv;render();});
   document.querySelectorAll("[data-pg]").forEach(b=>b.onclick=()=>{ST.page=Math.max(0,Math.min(pages-1,ST.page+ +b.dataset.pg));render();scrollTo(0,0);});
   if(mode==="charts") await fillCards(show,kind);
 }
+const cardKey=(r,kind)=>kind==="groups"?"g:"+r.id:kind==="etfs"?"e:"+r.sym:"s:"+r.sym+":"+(r.gid||"");
+function catChips(){ const es=ST.o.etfs||[]; const cats=(ST.o.etf_cats||[]).filter(c=>c.syms&&c.syms.length);
+  return `<div class="chips"><button data-cat="" class="${ST.cat?"":"on"}">All<span class="n">${es.length}</span></button>${cats.map(c=>`<button data-cat="${esc(c.name)}" class="${ST.cat===c.name?"on":""}">${esc(c.name)}<span class="n">${c.syms.length}</span></button>`).join("")}</div>`; }
 async function fillCards(rows,kind){
-  if(kind==="groups"){ await seriesFile(); }
-  for(const r of rows){ const el=document.querySelector(`[data-card="${kind==="groups"?"g:"+r.id:"s:"+r.sym+":"+(r.gid||"")}"]`); if(!el) continue;
+  if(kind==="groups"){ await seriesFile(); } if(kind==="etfs"){ await etfFile(); }
+  for(const r of rows){ const el=document.querySelector(`[data-card="${cardKey(r,kind)}"]`); if(!el) continue;
     let d=null, dates=null;
     if(kind==="groups"){ const s=ST.g.series[r.id]; d=s&&s[ST.iv.toLowerCase()]; dates=ST.iv==="W"?ST.g.wdates:ST.g.ddates; }
+    else if(kind==="etfs"){ const s=ST.e.series[r.sym]; d=s&&s[ST.iv.toLowerCase()]; dates=ST.iv==="W"?ST.e.wdates:ST.e.ddates; }
     else if(r.gid){ const f=await groupFile(r.gid); const s=f&&f.stocks[r.sym]; d=s&&s[ST.iv.toLowerCase()]; dates=f&&(ST.iv==="W"?f.wdates:f.ddates); }
-    const head=kind==="groups"
+    const head=kind==="etfs"
+      ?`<div class="ttl"><span>${esc(r.sym)}${levTag(r)} – ${esc(r.name||"")} <span style="font-weight:500">${fmt(r.close)} <span class="${cls(r.chgw)}">(${pct(r.chgw)})</span></span></span>${badge(r.stage)}</div><div class="sub">${esc(r.cat)}${r.lev>1?"":` · Rank ${r.rank??"–"} of ${r.of??"–"}`} · Score ${r.sw??"–"} · RS ${fmt(r.mrs)} · ${r.pct6==null?"no holdings":fmt(r.pct6,0)+"% of holdings 6+"}</div>`
+      :kind==="groups"
       ?`<div class="ttl"><span>${esc(r.name)} <span style="font-weight:500">${fmt(r.close)} <span class="${cls(r.chgw)}">(${pct(r.chgw)})</span></span></span>${badge(r.stage)}</div><div class="sub">Rank ${r.rank??"–"} of ${r.of??"–"} · ${r.n} stocks · Score ${r.sw??"–"} · RS ${fmt(r.mrs)} · ${fmt(r.pct6,0)}% of stocks 6+</div>`
       :`<div class="ttl"><span>${esc(r.sym)} – ${esc(r.name||"")} <span style="font-weight:500">${fmt(r.close)} <span class="${cls(r.chgw)}">(${pct(r.chgw)})</span></span></span>${badge(r.stage)}</div><div class="sub">${esc(r.group||"")} · $ vol ${big(r.dv)} · Score ${r.sw??"–"} · RS ${fmt(r.mrs)}</div>`;
     el.innerHTML=head+(d?chartSVG(d,dates,ST.iv,{small:true,w:620,h:270,last:ST.iv==="W"?52:130}):`<div class="empty">no chart data</div>`);
-    el.onclick=ev=>{ if(ev.target.closest("a")) return; location.hash=kind==="groups"?"g="+r.id:"s="+r.sym; };
+    el.onclick=ev=>{ if(ev.target.closest("a")) return; location.hash=kind==="groups"?"g="+r.id:kind==="etfs"?"e="+r.sym:"s="+r.sym; };
   }
 }
 
@@ -337,6 +371,7 @@ function chartBlock(sw,dates,key){
   const iv=ST.iv, d=sw[iv.toLowerCase()];
   return `<div class="charttoggle"><span class="seg"><button data-div="W" class="${iv==="W"?"on":""}">Weekly</button><button data-div="D" class="${iv==="D"?"on":""}">Daily</button></span>
     <span class="legend">${lines(d,iv).map(m=>`<span><svg width="26" height="8"><line x1="0" x2="26" y1="4" y2="4" stroke="${m.c}" stroke-width="2" ${m.dash?`stroke-dasharray="${m.dash}"`:""}/></svg> ${m.n}</span>`).join("")}
+    <span><svg width="26" height="8"><line x1="0" x2="26" y1="4" y2="4" stroke="#FFB547" stroke-width="2"/></svg> volume, ${VMA[iv]}-${iv==="W"?"week":"day"} average</span>
     ${iv==="W"?`<span><span style="color:#ff4d57">▬ ▬</span> price that changes the stage</span><span><span style="color:#2ECC71">■</span>/<span style="color:#FF5A5F">■</span> 13-week closing high / low</span>`:""}</span></div>`+
     chartSVG(d,iv==="W"?dates.w:dates.d,iv,{h:600,w:1100,showNext:iv==="W"});
 }
@@ -384,6 +419,59 @@ async function groupSub(r,s){
   box.querySelectorAll("[data-gs]").forEach(c=>c.onclick=()=>{location.hash="s="+c.dataset.gs;});
   bindTable("stocks"); box.querySelectorAll("th[data-sort]").forEach(th=>th.addEventListener("click",()=>groupSub(r,s)));
 }
+// ---------------------------------------------------------------- ETF page
+async function etfView(sym){
+  await etfFile(); const r=(ST.o.etfs||[]).find(x=>x.sym===sym); const s=ST.e.series[sym];
+  if(!r||!s){ $("#main").innerHTML=`<div class="empty">${esc(sym)} is not in tonight's ETF list. <a href="#">Back to the list</a></div>`; return; }
+  const dates={w:ST.e.wdates,d:ST.e.ddates}; const lev=r.lev>1; const und=(ST.o.etfs||[]).find(x=>x.sym===r.under);
+  const t1=tile("Holdings 6+",r.pct6==null?"–":fmt(r.pct6,0)+"%",lvl(r.pct6));
+  const t2=lev?tile("Leverage",r.lev+"x","DAILY RESET"):tile("Rating",fmt(r.rating,1)+"%",lvl(r.rating));
+  const t3=lev?tile("Breadth from",`<a data-e="${esc(r.under)}" style="color:#fff">${esc(r.under)}</a>`,und?("RANK "+(und.rank??"–")):""):tile("Rank",`${r.rank??"–"} | ${r.of??"–"}`,lvl(r.rank&&r.of?100*(1-(r.rank-1)/r.of):null));
+  let h=`<p><a href="#">‹ All ETFs</a>${lev&&und?` · <a data-e="${esc(r.under)}">${esc(r.under)} (what it tracks)</a>`:""}</p><div class="detail"><div><h2 style="margin:0 0 4px;font-size:28px">${esc(sym)}${levTag(r)}</h2><div class="count" style="font-size:17px;margin-bottom:10px">${esc(r.name)} · ${esc(r.cat)}</div>
+    <div class="box">${scoreBox(r.sw,"Stage score (weekly)")}<div class="tiles">${t1}${t2}${t3}</div></div>
+    ${sentence(sym,r,"etfs")}
+    <table class="kv"><tr><td>Price</td><td>${fmt(r.close)} <span class="${cls(r.chg1)}">${pct(r.chg1)}</span> today, <span class="${cls(r.chgw)}">${pct(r.chgw)}</span> this week</td></tr>
+    <tr><td>Daily score</td><td>${scell(r.sd)}</td></tr><tr><td>Mansfield RS</td><td class="${cls(r.mrs)}">${fmt(r.mrs)} (${r.mrs_chg==null?"–":(r.mrs_chg>0?"+":"")+fmt(r.mrs_chg)} this week)</td></tr>
+    <tr><td>Holdings scored${lev?` (${esc(r.under)})`:""}</td><td>${r.nh??0} stocks = ${r.cover==null?"no holdings file yet":fmt(r.cover,0)+"% of the fund"}</td></tr>
+    <tr><td>Holdings 6+ by weight</td><td>${r.pct6w==null?"–":fmt(r.pct6w,0)+"%"}</td></tr><tr><td>Holdings above 30-week</td><td>${r.pct30==null?"–":fmt(r.pct30,0)+"%"}</td></tr>
+    <tr><td>ETF $ volume / day</td><td>${big(r.dv)}</td></tr></table>
+    ${histTable(r.hist||[])}
+    <h3 style="margin:18px 0 4px">This week's ten checks</h3>${checksList(r.checks,ST.o.checks)}</div>
+    <div class="box" id="chartbox">${chartBlock(s,dates)}</div></div>
+    <div class="sub-tabs">${[["hold","Holdings"],["breadth","Breadth charts"],["history","Stages history"]].map(([k,t])=>`<button data-esub="${k}" class="${ST.esub===k?"on":""}">${t}</button>`).join("")}</div><div id="subbox"></div>`;
+  $("#main").innerHTML=h;
+  const bind=()=>document.querySelectorAll("[data-div]").forEach(b=>b.onclick=()=>{ST.iv=b.dataset.div; $("#chartbox").innerHTML=chartBlock(s,dates); bind();}); bind();
+  document.querySelectorAll("[data-esub]").forEach(b=>b.onclick=()=>{ST.esub=b.dataset.esub; document.querySelectorAll("[data-esub]").forEach(x=>x.classList.toggle("on",x===b)); etfSub(r,s);});
+  await etfSub(r,s);
+}
+async function etfSub(r,s){
+  const box=$("#subbox"); const lev=r.lev>1;
+  if(ST.esub==="breadth"){ const b=s.b||{};
+    box.innerHTML=(lev?`<p class="count">Breadth of ${esc(r.under)}'s holdings (a ${r.lev}x fund holds swaps, not stocks). Today's holdings are applied to past weeks.</p>`:`<p class="count">Today's holdings applied to past weeks.</p>`)+
+    `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(480px,1fr))"><div class="box"><b>Holdings scoring 6+ (% of stocks)</b>${lineChart(ST.e.bweeks,b.p6||[])}</div><div class="box"><b>Holdings scoring 6+ (% of fund weight)</b>${lineChart(ST.e.bweeks,b.p6w||[])}</div><div class="box"><b>Holdings above their 30-week line (%)</b>${lineChart(ST.e.bweeks,b.p30||[])}</div></div>
+    <p class="count">By count, every stock counts once; by weight, the fund's biggest names count most. When the weight line is well above the count line, a few big names carry the fund.</p>`; return; }
+  if(ST.esub==="history"){ const w=s.w, wd=ST.e.wdates.slice(ST.e.wdates.length-w.c.length); const rk=(s.b&&s.b.rank)||[]; const out=[];
+    for(let i=w.c.length-1;i>=0;i--){ const ch=i>0&&w.st[i]!==w.st[i-1]; out.push(`<tr style="${ch?"background:#16305a":""}"><td>${wd[i]}</td><td>${fmt(w.c[i])}</td><td>${stcell(w.st[i])}</td><td>${scell(w.sc[i])}</td><td class="${cls(w.mrs[i])}">${fmt(w.mrs[i])}</td><td>${rk[i-(w.c.length-rk.length)]??"–"}</td><td>${ch?"stage changed":""}</td></tr>`); }
+    box.innerHTML=`<div class="wrap"><table class="t"><thead><tr><th>Week</th><th>Close</th><th>Stage</th><th>Score</th><th>Mansfield RS</th><th>Rank</th><th></th></tr></thead><tbody>${out.join("")}</tbody></table></div>`; return; }
+  const hold=(ST.o.etf_hold||{})[r.under]||[]; const by={}; ST.o.stocks.forEach(x=>by[x.sym]=x);
+  const mem=sortRows(hold.map(([sym,w])=>by[sym]?{...by[sym],w}:null).filter(Boolean),"hold");
+  if(!mem.length){ box.innerHTML=`<div class="empty">No holdings file for ${esc(r.under)} yet (pulled weekly), or none of its holdings are in our stock scan.</div>`; return; }
+  const f=r.file?await groupFile(r.file):null; const nch=f?Object.keys(f.stocks).length:0;
+  box.innerHTML=`<div class="bar"><span class="seg"><button data-sm="charts" class="${ST.subMode==="charts"?"on":""}">Charts</button><button data-sm="table" class="${ST.subMode==="table"?"on":""}">Table</button></span>
+    <span class="seg"><button data-siv="W" class="${ST.iv==="W"?"on":""}">W</button><button data-siv="D" class="${ST.iv==="D"?"on":""}">D</button></span><span class="count">${mem.length} holdings in our scan${lev?` (from ${esc(r.under)})`:""}, ${fmt(r.cover,0)}% of the fund${ST.subMode==="charts"?` · charts for the ${nch} biggest`:""}</span></div>`+
+    (ST.subMode==="table"?tableHTML(mem,H_COLS,"hold"):`<div class="grid">${mem.filter(m=>f&&f.stocks[m.sym]).map(m=>{const sd=f.stocks[m.sym]; const d=sd&&sd[ST.iv.toLowerCase()];
+      return `<div class="card" data-gs="${esc(m.sym)}"><div class="ttl"><span>${esc(m.sym)} – ${esc(m.name||"")} <span style="font-weight:500">${fmt(m.close)} <span class="${cls(m.chgw)}">(${pct(m.chgw)})</span></span></span>${badge(m.stage)}</div>
+      <div class="sub">Weight ${fmt(m.w,2)}% · ${esc(m.group||"")} · Score ${m.sw??"–"} · RS ${fmt(m.mrs)}</div>${d?chartSVG(d,ST.iv==="W"?f.wdates:f.ddates,ST.iv,{small:true,w:620,h:270,last:ST.iv==="W"?52:130}):""}</div>`;}).join("")}</div>`);
+  box.querySelectorAll("[data-sm]").forEach(b=>b.onclick=()=>{ST.subMode=b.dataset.sm;etfSub(r,s);});
+  box.querySelectorAll("[data-siv]").forEach(b=>b.onclick=()=>{ST.iv=b.dataset.siv;etfSub(r,s);});
+  box.querySelectorAll("[data-gs]").forEach(c=>c.onclick=()=>{location.hash="s="+c.dataset.gs;});
+  bindTable("hold"); box.querySelectorAll("th[data-sort]").forEach(th=>th.addEventListener("click",()=>etfSub(r,s)));
+  bindLinks();
+}
+function heldBy(sym){ const out=[]; const es=ST.o.etfs||[]; const h=ST.o.etf_hold||{};
+  for(const e of es){ if(e.lev>1) continue; const x=(h[e.sym]||[]).find(p=>p[0]===sym); if(x) out.push([e.sym,x[1]]); }
+  return out.sort((a,b)=>b[1]-a[1]); }
+
 async function stockView(sym){
   const r=ST.o.stocks.find(x=>x.sym===sym);
   if(!r){ $("#main").innerHTML=`<div class="empty">${esc(sym)} is not in tonight's scan (it needs a group, a 3-year price history, a price of $${ST.o.rules.min_price}+ and $${big(ST.o.rules.min_dv)}+ traded a day). <a href="#">Back</a></div>`; return; }
@@ -393,7 +481,8 @@ async function stockView(sym){
     <div class="box">${scoreBox(r.sw,"Stage score (weekly)")}<div class="tiles">${tile("Daily score",r.sd??"–",(word(r.sd)||"").toUpperCase())}${tile("Mansfield RS",fmt(r.mrs),r.mrs==null?"n/a":r.mrs>0?"BEATING SPY":"LAGGING SPY")}${tile("Stage",esc(r.stage||"–"),(ST.o.stage_txt[String(r.stage_n)]||"").split(" (")[0].toUpperCase())}</div></div>
     ${sentence(sym,r,"stocks")}
     <table class="kv"><tr><td>Group</td><td>${g?`<a data-g="${g.id}">${esc(g.name)}</a> (rank ${g.rank} of ${g.of}, ${esc(g.stage)})`:esc(r.group||"–")}</td></tr><tr><td>Sector</td><td>${esc(r.sector||"–")}</td></tr>
-    <tr><td>Price</td><td>${fmt(r.close)} <span class="${cls(r.chg1)}">${pct(r.chg1)}</span> today, <span class="${cls(r.chgw)}">${pct(r.chgw)}</span> this week</td></tr><tr><td>$ volume / day</td><td>${big(r.dv)}</td></tr></table>
+    <tr><td>Price</td><td>${fmt(r.close)} <span class="${cls(r.chg1)}">${pct(r.chg1)}</span> today, <span class="${cls(r.chgw)}">${pct(r.chgw)}</span> this week</td></tr><tr><td>$ volume / day</td><td>${big(r.dv)}</td></tr>
+    <tr><td>In our ETFs</td><td>${heldBy(sym).slice(0,8).map(([e,w])=>`<a data-e="${esc(e)}">${esc(e)}</a> ${fmt(w,1)}%`).join(" · ")||"–"}</td></tr></table>
     ${s?histTable(weeksBack(s.w,f.wdates,5)):""}<h3 style="margin:18px 0 4px">This week's ten checks</h3>${checksList(r.checks,ST.o.checks)}</div>
     <div class="box" id="chartbox">${s?chartBlock(s,{w:f.wdates,d:f.ddates}):`<div class="empty">No chart file for this stock.</div>`}</div></div>`;
   $("#main").innerHTML=h;
@@ -413,7 +502,11 @@ function breadthView(){
     <div class="box"><b style="font-size:19px">All stocks: score 6 or more (%)</b><div class="count">${m.n[m.n.length-1]} liquid NYSE + Nasdaq stocks scored this week</div>${lineChart(m.weeks,m.p6)}</div>
     <div class="box"><b style="font-size:19px">All stocks: above their 30-week line (%)</b>${lineChart(m.weeks,m.p30)}</div></div>
     <div class="box" style="margin-top:14px"><b style="font-size:19px">Sector breadth – share of stocks scoring 6+</b><div class="count">White mark = 4 weeks ago</div>
-    ${secs.map(s=>`<div class="secbar"><span>${esc(s.name)} <span class="count">(${s.n})</span></span><div class="track"><div class="fill" style="width:${s.pct6||0}%;background:${(s.pct6||0)>=60?"#2ECC71":(s.pct6||0)>=40?"#5AA9FF":"#FF5A5F"}"></div>${s.pct6_4w!=null?`<div class="mark" style="left:${s.pct6_4w}%"></div>`:""}</div><b>${fmt(s.pct6,1)}%</b></div>`).join("")}</div>`;
+    ${secs.map(s=>`<div class="secbar"><span>${esc(s.name)} <span class="count">(${s.n})</span></span><div class="track"><div class="fill" style="width:${s.pct6||0}%;background:${(s.pct6||0)>=60?"#2ECC71":(s.pct6||0)>=40?"#5AA9FF":"#FF5A5F"}"></div>${s.pct6_4w!=null?`<div class="mark" style="left:${s.pct6_4w}%"></div>`:""}</div><b>${fmt(s.pct6,1)}%</b></div>`).join("")}</div>
+    <div class="box" style="margin-top:14px"><b style="font-size:19px">Breadth cards</b><div class="count">Moved here from the Risk page (2026-12-03). Each card: where the reading sits in its own past year, its trend, and how often a 3%+ S&amp;P 500 drop followed. Click a card to make it big. <a href="breadth.html" target="_blank" rel="noopener">Open on its own</a></div>
+    <iframe class="bc" id="bcframe" src="breadth.html" title="Breadth cards"></iframe></div>`;
+  const fr=$("#bcframe"); if(fr){ const fit=()=>{ try{ const d=fr.contentDocument; if(d&&d.body) fr.style.height=(d.documentElement.scrollHeight+20)+"px"; }catch(e){} };
+    fr.addEventListener("load",()=>{ fit(); try{ new ResizeObserver(fit).observe(fr.contentDocument.body); }catch(e){} }); }
 }
 function helpView(){
   $("#main").innerHTML=`<div class="help"><h2>What this page is</h2><p>A Stan Weinstein stage scan, modelled on stageanalysis.net, run on our own data every evening: every liquid NYSE and Nasdaq stock (price $${ST.o.rules.min_price}+ and $${big(ST.o.rules.min_dv)}+ traded a day) and every industry group with ${ST.o.rules.min_group}+ such stocks.</p>
@@ -426,25 +519,33 @@ function helpView(){
   <p><b>To stage change</b> = how far the price is from the level that would change the stage: for Stage 2 the lower of the 13-week closing low and the 40-week line (both must break), for Stages 1 / 4 the higher of the 13-week closing high and the 40-week line. It is the red dashed line on the weekly chart.</p>
   <h2>Mansfield RS</h2><p>The price divided by SPY, compared with its own 52-week average. Above 0 = beating the market, rising = getting stronger. Weinstein's rule: buy Stage 2 with RS above 0, avoid Stage 2 breakouts with RS below 0.</p>
   <h2>Groups</h2><p>Each group's price line is built from its stocks, weighted by how many dollars trade in each, and starts at 100 in January 2023. Groups get the same score, stage and RS. <b>Rank</b> sorts the groups by <b>Rating</b> = the average of three percentiles: weekly score, Mansfield RS, and the share of member stocks scoring 6+. Groups are FMP's industries (close to, but not the same as, GICS sub-industries).</p>
-  <h2>Breadth</h2><p>Share of stocks scoring 6+ and share above their 30-week line, for the whole market, each sector and each group. Above 70% the move is broad but crowded; below 30% most stocks are weak.</p>
+  <h2>ETFs</h2><p>About 85 ETFs in categories (Sectors, Broad, Tech, Health, Financials, Energy, Materials, Industrials, Consumer, Other, Leveraged); the chips at the top switch category. Each ETF gets the same score, stage, Mansfield RS and stage-change price as a stock, on its <b>own</b> price bars. Its holdings (refreshed weekly) give the breadth: <b>Holdings 6+</b> = share of the stocks it holds that score 6+ (each counts once), <b>6+ by weight</b> = the same by fund weight (a few mega-caps can carry a fund while most of its stocks are weak), <b>Above 30W</b>, and <b>Covered</b> = how much of the fund is stocks our scan scores (foreign listings, cash, futures and very thin stocks are not, so gold and uranium miners show low cover). <b>Rank</b> uses the same rating as groups, among the unlevered ETFs.</p>
+  <p><b>Leveraged</b> (2x / 3x, orange tag) are scored on their own bars, but their breadth is the fund they track (shown on their page) and they are not ranked: the leverage inflates RS, and daily resets make them drift below 3x the fund over time. Click an ETF for its chart, its holdings as charts or a table (with weights), breadth charts and stage history. A stock's page lists the ETFs that hold it.</p>
+  <h2>Volume line</h2><p>The orange line on the volume bars is the 50-day average (daily charts) or the 10-week average (weekly). A breakout on volume well above the line is the kind Weinstein wanted.</p>
+  <h2>Breadth</h2><p>Share of stocks scoring 6+ and share above their 30-week line, for the whole market, each sector and each group. Above 70% the move is broad but crowded; below 30% most stocks are weak. The <b>Breadth cards</b> under them moved here from the Risk page: stage mix, advance-decline bands, stocks above their 20/50/200-day lines, new highs vs lows, McClellan and more, each against its own past year with what usually came next.</p>
   <h2>Limits</h2><p>Descriptions, not trade signals. Stocks that left the exchange are not in the history. Weekly numbers use the week so far until Friday's close.</p></div>`;
 }
 
 // ---------------------------------------------------------------- routing
 async function render(keepFocus){
   if(!ST.o) return; const hsh=decodeURIComponent(location.hash.slice(1));
-  document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.v===ST.view&&!/^(g|s)=/.test(hsh)));
+  document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.v===ST.view&&!/^(g|s|e)=/.test(hsh)));
   if(hsh.startsWith("g=")) await groupView(hsh.slice(2));
+  else if(hsh.startsWith("e=")) await etfView(hsh.slice(2).toUpperCase());
   else if(hsh.startsWith("s=")) await stockView(hsh.slice(2).toUpperCase());
   else if(ST.view==="breadth") breadthView(); else if(ST.view==="help") helpView(); else await listView(ST.view,keepFocus);
+  bindLinks();
+}
+function bindLinks(){
   document.querySelectorAll("a[data-g]").forEach(a=>a.onclick=e=>{e.preventDefault();location.hash="g="+a.dataset.g;});
   document.querySelectorAll("a[data-s]").forEach(a=>a.onclick=e=>{e.preventDefault();location.hash="s="+a.dataset.s;});
+  document.querySelectorAll("a[data-e]").forEach(a=>a.onclick=e=>{e.preventDefault();e.stopPropagation();location.hash="e="+a.dataset.e;});
 }
 document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>{ST.view=b.dataset.v;ST.page=0;if(location.hash) location.hash=""; else render();});
 addEventListener("hashchange",()=>{render();scrollTo(0,0);});
 (async()=>{
   try{ ST.o=await getJSON("stages.json"); }catch(e){ $("#main").innerHTML=`<div class="empty">The stage scan has not run yet (stages.json missing). It is built each evening after the breadth job.</div>`; $("#asof").textContent=""; return; }
-  $("#asof").textContent=`Data as of ${ST.o.asof} close · ${ST.o.n_groups} groups · ${ST.o.n_stocks.toLocaleString()} stocks · built ${ST.o.built.replace("T"," ").slice(0,16)}`;
+  $("#asof").textContent=`Data as of ${ST.o.asof} close · ${ST.o.n_groups} groups · ${(ST.o.etfs||[]).length} ETFs · ${ST.o.n_stocks.toLocaleString()} stocks · built ${ST.o.built.replace("T"," ").slice(0,16)}`;
   render();
 })();
 </script>

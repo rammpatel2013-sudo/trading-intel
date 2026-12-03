@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """risk_page.py - created 2026-11-22. The merged Risk page -> scripts/cvxmap/data/risk.html (shown in the cockpit Risk tab).
+2026-12-03: the breadth group's cards moved to data/breadth.html, shown in the Stages page Market breadth tab.
 
 One page instead of three (Mithil 2026-11-22: Risk tab + Fuse tab + zone cards merged, "for not technical people"):
   top     the verdict: chance of a 3%+ S&P 500 drop within a week (risk_tab.py score, tested 2010-2026), the
@@ -27,6 +28,10 @@ from datetime import datetime
 from pathlib import Path
 
 DATA_DIR = Path(__file__).resolve().parent / "cvxmap" / "data"
+
+# Groups shown on breadth.html (the Stages page Market breadth tab) instead of risk.html - 2026-12-03, Mithil: "move
+# breadth card from risk page", breadth in one place. The cards are still built here (same data, same tests).
+MOVED = ("breadth",)
 
 # Groups in reading order: id, plain question, one-line explanation
 GROUPS = [
@@ -296,7 +301,7 @@ def build(risk: dict, fuse: dict, zones: dict, stage: dict | None = None, convex
 
 def write(data_dir: Path = DATA_DIR) -> dict:
     """Build risk.html in data_dir from the evening files there. Atomic writes."""
-    from risk_page_html import page  # same folder (scripts/)
+    from risk_page_html import breadth_page, page  # same folder (scripts/)
 
     risk, fuse, zones, stage = load(data_dir)
     try:
@@ -311,9 +316,12 @@ def write(data_dir: Path = DATA_DIR) -> dict:
     except (OSError, ValueError):
         flow = {}
     o = build(risk, fuse, zones, stage, convex, levels, flow)
-    tmp = data_dir / "risk.html.tmp"
-    tmp.write_text(page(o), encoding="utf-8", newline="\n")
-    tmp.replace(data_dir / "risk.html")
+    on_risk = {**o, "groups": [g for g in o["groups"] if g[0] not in MOVED],
+               "cards": [c for c in o["cards"] if c["group"] not in MOVED]}
+    for name, html in (("risk.html", page(on_risk)), ("breadth.html", breadth_page(o, MOVED))):
+        tmp = data_dir / (name + ".tmp")
+        tmp.write_text(html, encoding="utf-8", newline="\n")
+        tmp.replace(data_dir / name)
     return o
 
 

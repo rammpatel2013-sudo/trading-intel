@@ -8,6 +8,11 @@ O = {"asof": "2026-12-02", "checks": ["a", "b"],
      "stocks": [{"sym": "ARGX", "group": "Biotechnology", "stage": "2A", "sw": 9, "mrs": 31.9, "checks": [True, False]},
                 {"sym": "AMGN", "group": "Biotechnology", "stage": "2B", "sw": 10, "mrs": 28.2, "checks": [True, True]},
                 {"sym": "JPM", "group": "Banks", "stage": "4", "sw": 1, "mrs": -5.0, "checks": [False, False]}],
+     "etfs": [{"sym": "XBI", "cat": "Health", "rank": 1, "sw": 9, "under": "XBI", "checks": [True, True]},
+              {"sym": "KRE", "cat": "Financials", "rank": 2, "sw": 2, "under": "KRE"},
+              {"sym": "LABU", "cat": "Leveraged", "rank": None, "sw": 9, "lev": 3, "under": "XBI"}],
+     "etf_cats": [{"name": "Health"}, {"name": "Financials"}, {"name": "Leveraged"}],
+     "etf_hold": {"XBI": [["ARGX", 3.1], ["AMGN", 2.0]]},
      "market": {"weeks": ["2026-11-27"], "p6": [40.0], "p30": [55.0], "n": [3000]}}
 
 
@@ -24,3 +29,12 @@ def test_name_lookup_group_and_stock():
     s = T.scan(O, name="argx")
     assert s["stock"]["checks_passed"] == ["a"] and s["group"]["name"] == "Biotechnology"
     assert "error" in T.scan(O, name="zzz")
+
+
+def test_etfs_view_category_and_lookup():
+    r = T.scan(O, view="etfs")
+    assert [x["sym"] for x in r["rows"]] == ["XBI", "KRE", "LABU"] and r["categories"][-1] == "Leveraged"
+    assert [x["sym"] for x in T.scan(O, view="etfs", category="leveraged")["rows"]] == ["LABU"]
+    e = T.scan(O, name="labu")
+    assert e["etf"]["lev"] == 3 and [h["sym"] for h in e["holdings"]] == ["ARGX", "AMGN"]
+    assert e["holdings"][0]["weight"] == 3.1 and e["holdings"][0]["sw"] == 9

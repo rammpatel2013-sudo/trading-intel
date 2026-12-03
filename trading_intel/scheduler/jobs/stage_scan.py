@@ -11,9 +11,12 @@ stage-change price; groups get a dollar-volume-weighted price line, a rank and b
    job writes only those columns). ``--history`` also writes every past week's last session (final values).
 4. scripts/cvxmap/data/stages.json (groups + stocks tables, market + sector breadth), stages_g.json (group price
    lines), stages/<group>.json (member charts), stages.html.
+5. ETFs tab (2026-12-03): before step 2 the ETF list's bars (3 years, then a week's overlap) and weekly holdings are
+   pulled (equity/stage_etfs.py, ~85 + ~65 CVForge calls); after step 3 each ETF is scored on its own bars with its
+   holdings' breadth (stage_scan_etf.py) -> stages.json "etfs", stages_e.json, stages/etf-<fund>.json, sa_* rows.
 
 DSM: chain on the 18:xx "breadth" task after exchange_breadth + tech_study:  ... ; bash .../run_job.sh stage_scan
-Manual: python -m trading_intel.scheduler.jobs.stage_scan [--day YYYY-MM-DD] [--history] [--no-profiles]
+Manual: python -m trading_intel.scheduler.jobs.stage_scan [--day YYYY-MM-DD] [--history] [--no-profiles] [--no-etfs]
 Descriptive only (rule 4) - nothing here writes ``signals``.
 """
 
@@ -47,6 +50,7 @@ BENCH = "SPY"
 MIN_GROUP = 4                       # liquid members a group needs on the last day
 W_SHOW, D_SHOW = 156, 130           # weeks / sessions of chart data sent to the page
 W_PAD, D_PAD = 40, 200              # extra closes so the page can draw the 10/30/40-week and 21/50/200-day lines
+VMA_W, VMA_D = 10, 50               # volume average lines on the volume bars (2026-12-03): 10-week, 50-day
 CHUNK = 600
 STAGE_TXT = {1: "Stage 1 (basing)", 2: "Stage 2 (uptrend)", 3: "Stage 3 (topping)", 4: "Stage 4 (downtrend)",
              13: "Base (1 or 3)", 0: "n/a"}
@@ -120,24 +124,11 @@ def fill_profiles(session: Session, client: Any, day: date) -> dict:  # noqa: AN
     return {"screener": len(rows), "inserted": n, "filled": filled}
 
 
-# ---------------------------------------------------------------- step 2: the panel
-def load(session: Session, day: date) -> dict | None:
-    from trading_intel.memory.models_equity import EquityBar, EquityProfile
+def panel(session: Session, syms: list[str], dates: list[date]) -> dict[str, np.ndarray]:
+    """o/h/l/c/v arrays (sessions x syms) from equity_bars on the given session dates; bad closes -> NaN."""
+    from trading_intel.memory.models_equity import EquityBar
 
-    profs = {p.symbol: p for p in session.execute(select(EquityProfile)).scalars()
-             if p.industry and not p.is_etf}
-    spy = session.execute(select(EquityBar.date, EquityBar.close).where(
-        EquityBar.symbol == BENCH, EquityBar.date >= HISTORY_START, EquityBar.date <= day)
-        .order_by(EquityBar.date)).all()
-    if len(spy) < 300:
-        return None
-    dates = [d for d, _ in spy]
     pos = {d: i for i, d in enumerate(dates)}
-    with_bar = {s for (s,) in session.execute(select(EquityBar.symbol).where(EquityBar.date == dates[-1])
-                                              .distinct()).all()}
-    syms = sorted(s for s in profs if s in with_bar and s != BENCH)
-    if not syms:
-        return None
     col = {s: j for j, s in enumerate(syms)}
     shp = (len(dates), len(syms))
     arr = {k: np.full(shp, np.nan) for k in ("o", "h", "l", "c", "v")}
@@ -145,7 +136,7 @@ def load(session: Session, day: date) -> dict | None:
         part = syms[i:i + CHUNK]
         res = session.execute(select(EquityBar.symbol, EquityBar.date, EquityBar.open, EquityBar.high,
                                      EquityBar.low, EquityBar.close, EquityBar.volume)
-                              .where(EquityBar.symbol.in_(part), EquityBar.date >= HISTORY_START,
+                              .where(EquityBar.symbol.in_(part), EquityBar.date >= dates[0],
                                      EquityBar.date <= dates[-1])).all()
         if not res:
             continue
@@ -160,6 +151,27 @@ def load(session: Session, day: date) -> dict | None:
         bad = ~(arr["c"] > 0)
     for k in arr:
         arr[k][bad] = np.nan
+    return arr
+
+
+# ---------------------------------------------------------------- step 2: the panel
+def load(session: Session, day: date) -> dict | None:
+    from trading_intel.memory.models_equity import EquityBar, EquityProfile
+
+    profs = {p.symbol: p for p in session.execute(select(EquityProfile)).scalars()
+             if p.industry and not p.is_etf}
+    spy = session.execute(select(EquityBar.date, EquityBar.close).where(
+        EquityBar.symbol == BENCH, EquityBar.date >= HISTORY_START, EquityBar.date <= day)
+        .order_by(EquityBar.date)).all()
+    if len(spy) < 300:
+        return None
+    dates = [d for d, _ in spy]
+    with_bar = {s for (s,) in session.execute(select(EquityBar.symbol).where(EquityBar.date == dates[-1])
+                                              .distinct()).all()}
+    syms = sorted(s for s in profs if s in with_bar and s != BENCH)
+    if not syms:
+        return None
+    arr = panel(session, syms, dates)
     return {"dates": dates, "syms": syms, "bench": np.array([c for _, c in spy], dtype=float),
             "name": [profs[s].name for s in syms], "sector": [profs[s].sector for s in syms],
             "industry": [profs[s].industry for s in syms], **arr}
@@ -200,7 +212,8 @@ def _row_now(a: dict, j: int, c: np.ndarray) -> dict:
 
 
 def _series(a: dict, j: int, dates: list[date], o, h, lo, c, v) -> dict:  # noqa: ANN001
-    """Chart data for one column: weekly (last W_SHOW + W_PAD closes) and daily (last D_SHOW + D_PAD closes)."""
+    """Chart data for one column: weekly (last W_SHOW + W_PAD closes) and daily (last D_SHOW + D_PAD closes);
+    vpad = the volumes just before the window so the 10-week / 50-day volume average starts on the first bar."""
     w, sw, st, sd = a["w"], a["sw"], a["st"], a["sd"]
     nw, nd = len(a["wd"]), len(dates)
     w0, d0 = max(0, nw - W_SHOW), max(0, nd - D_SHOW)
@@ -208,18 +221,21 @@ def _series(a: dict, j: int, dates: list[date], o, h, lo, c, v) -> dict:  # noqa
     return {
         "w": {"o": _arr(w["o"][w0:, j]), "h": _arr(w["h"][w0:, j]), "l": _arr(w["l"][w0:, j]),
               "c": _arr(w["c"][w0:, j]), "v": _arr(w["v"][w0:, j], 0), "pad": _arr(w["c"][wp:w0, j]),
+              "vpad": _arr(w["v"][max(0, w0 - VMA_W + 1):w0, j], 0),
               "mrs": _arr(sw["mrs"][w0:, j], 2), "sc": _iarr(sw["score"][w0:, j]),
               "st": [x or "" for x in st["label"][w0:, j]], "nx": _arr(st["next"][w0:, j]),
               "hi13": _arr(sw["hi13"][w0:, j]), "lo13": _arr(sw["lo13"][w0:, j])},
         "d": {"o": _arr(o[d0:, j]), "h": _arr(h[d0:, j]), "l": _arr(lo[d0:, j]), "c": _arr(c[d0:, j]),
-              "v": _arr(v[d0:, j], 0), "pad": _arr(c[dp:d0, j]), "mrs": _arr(sd["mrs"][d0:, j], 2),
+              "v": _arr(v[d0:, j], 0), "pad": _arr(c[dp:d0, j]), "vpad": _arr(v[max(0, d0 - VMA_D + 1):d0, j], 0),
+              "mrs": _arr(sd["mrs"][d0:, j], 2),
               "sc": _iarr(sd["score"][d0:, j])},
     }
 
 
 # ---------------------------------------------------------------- the run
 def run(session: Session, settings: Any = None, *, day: date | None = None, client: Any = None,  # noqa: ANN401, C901, PLR0912, PLR0915
-        profiles: bool = True, history: bool = False, out_dir: Path | None = None) -> dict:
+        profiles: bool = True, history: bool = False, out_dir: Path | None = None, etfs: bool = True,
+        etf_src: Any = None) -> dict:
     from trading_intel.memory.models_compass import CompassDaily
 
     bound = log.bind(correlation_id=uuid.uuid4().hex, job="stage_scan")
@@ -227,19 +243,37 @@ def run(session: Session, settings: Any = None, *, day: date | None = None, clie
     if not is_trading_session(day) and not history:
         bound.info("stage_scan.skip_non_session", day=str(day))
         return {"skipped": True}
-    prof = None
+    prof, etf_pull = None, None
+
+    def _client() -> Any:  # noqa: ANN401
+        nonlocal client
+        if client is None:
+            from trading_intel.clients.cvforge import CVForgeClient
+            from trading_intel.config import get_settings
+
+            client = CVForgeClient(settings or get_settings(), timeout=60.0)
+        return client
+
     if profiles:
         try:
-            if client is None:
-                from trading_intel.clients.cvforge import CVForgeClient
-                from trading_intel.config import get_settings
-
-                client = CVForgeClient(settings or get_settings(), timeout=60.0)
-            prof = fill_profiles(session, client, day)
+            prof = fill_profiles(session, _client(), day)
         except Exception as exc:  # noqa: BLE001 - names / groups already stored still work
             session.rollback()
             prof = {"error": str(exc)[:160]}
             bound.warning("stage_scan.profiles_failed", error=str(exc)[:200])
+    if etfs:                                         # ETF bars + weekly holdings (equity/stage_etfs.py)
+        from trading_intel.equity import stage_etfs
+
+        try:
+            if etf_src is None:
+                from trading_intel.clients.equity_data import EquityDataSource
+
+                etf_src = EquityDataSource(_client())
+            etf_pull = stage_etfs.collect(session, etf_src, day)
+        except Exception as exc:  # noqa: BLE001 - stored ETF bars still work
+            session.rollback()
+            etf_pull = {"error": str(exc)[:160]}
+            bound.warning("stage_scan.etf_pull_failed", error=str(exc)[:200])
     p = load(session, day)
     if p is None:
         return {"skipped": "no_bars"}
@@ -297,26 +331,7 @@ def run(session: Session, settings: Any = None, *, day: date | None = None, clie
         gn = np.zeros((len(wd), len(names)))
         for k, g in enumerate(names):
             g6[:, k], g30[:, k], gn[:, k] = share(members[g])
-        rating_w = np.full((len(wd), len(names)), np.nan)
-        rank_w = np.full((len(wd), len(names)), np.nan)
-        for t in range(len(wd)):
-            scv = gsw["score"][t].astype(float)
-            scv[scv < 0] = np.nan
-            parts = [S.pct_rank(scv + np.nan_to_num(gsw["mrs"][t]) / 1000), S.pct_rank(gsw["mrs"][t]),
-                     S.pct_rank(g6[t])]
-            with np.errstate(all="ignore"):
-                import warnings
-
-                with warnings.catch_warnings():
-                    warnings.simplefilter("ignore", RuntimeWarning)
-                    rt = np.nanmean(np.vstack(parts), axis=0)
-            rt[~np.isfinite(scv)] = np.nan
-            rating_w[t] = rt
-            fin = np.isfinite(rt)
-            order = np.argsort(-np.where(fin, rt, -1e9))
-            rk = np.full(len(names), np.nan)
-            rk[order[:fin.sum()]] = np.arange(1, fin.sum() + 1)
-            rank_w[t] = rk
+        rating_w, rank_w = S.rate_rank(gsw["score"], gsw["mrs"], g6)
         n_ranked = int(np.isfinite(rank_w[-1]).sum())
         for k, g in enumerate(names):
             r = _row_now(gan, k, ga["c"])
@@ -363,6 +378,21 @@ def run(session: Session, settings: Any = None, *, day: date | None = None, clie
                             "pct6_4w": _r(s6[-5], 1) if len(s6) > 4 else None})
     sectors.sort(key=lambda r: -(r["pct6"] or 0))
 
+    # ---- ETFs tab (scheduler/jobs/stage_scan_etf.py)
+    etf = {"rows": [], "cats": [], "hold": {}, "series": {}, "files": {}, "db_rows": []}
+    if etfs:
+        from trading_intel.scheduler.jobs import stage_scan_etf
+
+        try:
+            etf = stage_scan_etf.build(session, day, {
+                "dates": dates, "wd": wd, "ends": ends, "first_w": first_w, "bench": bench, "wbench": wbench,
+                "syms": syms, "a": a, "valid": valid, "good6": good6, "above30": above30, "ok_now": ok_now,
+                "o": o, "h": h, "l": lo, "c": c, "v": v}, history=history)
+        except Exception as exc:  # noqa: BLE001 - the stock / group scan still ships
+            session.rollback()
+            bound.warning("stage_scan.etf_build_failed", error=str(exc)[:200])
+            etf["error"] = str(exc)[:160]
+
     # ---- compass_daily (today's row; --history: every past week's last session too)
     want = [len(dates) - 1]
     if history:
@@ -376,6 +406,7 @@ def run(session: Session, settings: Any = None, *, day: date | None = None, clie
                             "sa_d": int(a["sd"]["score"][t, j]) if a["sd"]["score"][t, j] >= 0 else None,
                             "sa_stage": a["st"]["label"][wt, j] or None, "sa_mrs": _r(a["sw"]["mrs"][wt, j], 2),
                             "sa_next": _r(a["st"]["next"][wt, j])})
+    db_rows += etf["db_rows"]
     n_db = store.upsert(session, CompassDaily, db_rows, ["symbol", "date"], commit=False, chunk=1000)
     session.commit()
 
@@ -390,12 +421,21 @@ def run(session: Session, settings: Any = None, *, day: date | None = None, clie
     main = {**head, "n_stocks": len(s_rows), "n_groups": len(g_rows), "profiles": prof,
             "market": {"weeks": wk_dates[first_w:], "p6": _arr(m6[first_w:], 1), "p30": _arr(m30[first_w:], 1),
                        "n": [int(x) for x in mn[first_w:]]},
-            "sectors": sectors, "groups": g_rows, "stocks": s_rows}
+            "sectors": sectors, "groups": g_rows, "stocks": s_rows,
+            "etfs": etf["rows"], "etf_cats": etf["cats"], "etf_hold": etf["hold"], "etf_pull": etf_pull,
+            "etf_error": etf.get("error"), "etf_no_holdings": etf.get("no_holdings")}
     gser = {**head, "wdates": wk_dates[-W_SHOW:], "ddates": [d.isoformat() for d in dates[-D_SHOW:]],
             "bweeks": wk_dates[first_w:], "series": g_series}
     _dump(folder / "stages.json", main)
     _dump(folder / "stages_g.json", gser)
+    eser = {**head, "wdates": wk_dates[-W_SHOW:], "ddates": [d.isoformat() for d in dates[-D_SHOW:]],
+            "bweeks": wk_dates[first_w:], "series": etf["series"]}
+    _dump(folder / "stages_e.json", eser)
     keep = set()
+    for fid, payload in etf["files"].items():
+        _dump(folder / "stages" / f"{fid}.json", {**head, "wdates": wk_dates[-W_SHOW:],
+                                                   "ddates": [d.isoformat() for d in dates[-D_SHOW:]], **payload})
+        keep.add(f"{fid}.json")
     for gid, cols in member_rows.items():
         payload = {**head, "wdates": wk_dates[-W_SHOW:], "ddates": [d.isoformat() for d in dates[-D_SHOW:]],
                    "stocks": {syms[j]: _series(a, j, dates, o, h, lo, c, v) for j in cols}}
@@ -407,7 +447,7 @@ def run(session: Session, settings: Any = None, *, day: date | None = None, clie
     if PAGE_SRC.exists():
         shutil.copyfile(PAGE_SRC, folder / "stages.html")
     res = {"asof": dates[-1].isoformat(), "stocks": len(s_rows), "groups": len(g_rows), "db_rows": n_db,
-           "profiles": prof, "top": [g["name"] for g in g_rows[:5]]}
+           "profiles": prof, "top": [g["name"] for g in g_rows[:5]], "etfs": len(etf["rows"]), "etf_pull": etf_pull}
     bound.info("stage_scan.done", **res)
     return res
 
@@ -426,10 +466,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--day", type=lambda s: datetime.strptime(s, "%Y-%m-%d").date())
     ap.add_argument("--history", action="store_true", help="also write every past week's last session to compass_daily")
     ap.add_argument("--no-profiles", action="store_true", help="skip the FMP screener call (names / groups)")
+    ap.add_argument("--no-etfs", action="store_true", help="skip the ETF bars / holdings pull and the ETFs tab")
     a = ap.parse_args(argv)
     s = get_settings()
     with make_session_factory(s)() as session:
-        print(run(session, s, day=a.day, profiles=not a.no_profiles, history=a.history))
+        print(run(session, s, day=a.day, profiles=not a.no_profiles, history=a.history, etfs=not a.no_etfs))
     return 0
 
 

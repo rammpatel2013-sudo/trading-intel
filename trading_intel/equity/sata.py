@@ -253,3 +253,27 @@ def pct_rank(x: np.ndarray) -> np.ndarray:
         order[k] = order[k].mean()
     out[m] = 100.0 * order / max(1, m.sum() - 1)
     return out
+
+
+def rate_rank(score_w: np.ndarray, mrs_w: np.ndarray, p6_w: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Per week (rows) across groups / ETFs (columns): Rating = mean percentile of (weekly score, Mansfield RS,
+    share of members scoring 6+); Rank 1 = best rating. Score ties are split by RS. Columns with no score -> NaN."""
+    import warnings
+
+    rating = np.full(score_w.shape, np.nan)
+    rank = np.full(score_w.shape, np.nan)
+    for t in range(score_w.shape[0]):
+        scv = score_w[t].astype(float)
+        scv[scv < 0] = np.nan
+        parts = [pct_rank(scv + np.nan_to_num(mrs_w[t]) / 1000), pct_rank(mrs_w[t]), pct_rank(p6_w[t])]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            rt = np.nanmean(np.vstack(parts), axis=0)
+        rt[~np.isfinite(scv)] = np.nan
+        rating[t] = rt
+        fin = np.isfinite(rt)
+        order = np.argsort(-np.where(fin, rt, -1e9))
+        rk = np.full(score_w.shape[1], np.nan)
+        rk[order[:fin.sum()]] = np.arange(1, fin.sum() + 1)
+        rank[t] = rk
+    return rating, rank

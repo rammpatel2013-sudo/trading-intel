@@ -53,4 +53,5 @@ def test_risk_cards(tmp_path):
     _files(tmp_path, _o())
     rp.write(tmp_path)
     h = (tmp_path / "risk.html").read_text(encoding="utf-8")
-    assert "Is market breadth washed out?" in h and "Big volume and price shelves" in h and "levels.html" in h
+    b = (tmp_path / "breadth.html").read_text(encoding="utf-8")               # 2026-12-03: breadth cards moved
+    assert "Is market breadth washed out?" in b and "Big volume and price shelves" in h and "levels.html" in h
