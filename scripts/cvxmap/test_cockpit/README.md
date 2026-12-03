@@ -65,6 +65,13 @@ Mithil 11/13 22:59: "use this range as an inner strike to sell credit spread and
 - Tests: `tests/strike.js` (OFF = old test page identical: buildMap + read 28/28, Map canvases, read-out, legend; ON = draws on both canvases, no map number changes, 0 JS errors; page marker = `rail_score.marks()` on the same minute: 16/16 on the 11/13 and 11/06 files), `tests/cvxmap/test_rail_score.py`, `tests/cvxmap/test_am_feed_own.py`.
 - Same ship (production, am_feed.py re-locked): our morning rails are now **STR** (= the straddle, about 0.8σ) and **1σ = 1.25 x STR** (it used to show spot ± straddle as "1σ"); the 1σ edges are drawn as rail levels and never used as road-map targets.
 
+## GB1 Building strike (rule gb1-v0), added 2026-12-02 (night)
+Mithil 12/02 after TholviGex screenshots: "max change GEX" + build / unwind on our cockpit, and a zero-gamma line he can see. Replay 12/01-12/02 (project doc `claude/gexchg-test-20261202.md`): the strike where new 0DTE contracts pile up was reached more often and held more often than other strikes at the same distance; most of a volume book's "unwinding" is price moving away, not closing.
+- **Button** "Building" on the Map tab (next to Fast spot), **OFF by default**, display only, SPX only: orange trail = building strike (most new contracts in 5 min, within +-25 pts), dashed line + tag now; bold amber = zero gamma (naive OI book, get_cockpit_live maths); card under the map with 1/5/15/30-min bars split new contracts vs re-pricing, a plain-English read line and the nightly score.
+- **Feed**: `gexchg.py`, a thread in `serve_cvx_test.py`, reads `live.json` every 20 s 09:30-16:01 ET -> `data/test/gexchg_live.json` + `gexchg_YYYYMMDD.ndjson`. History lives in memory: a container restart mid-day restarts the trails (the 5-min window needs 5 minutes).
+- **Score** (17:25 ET) -> `data/test/scores/gb1_scoreboard.json`: reach within 15 min (3-15 pts) and hold after the touch (<= 5 pts past) vs every other strike 3-25 pts away. Day passes = reach >= 10 pts and hold >= 8 pts better. Alerts only if 7 of the first 10 scored days pass.
+- Tests: `tests/cvxmap/test_gexchg.py`.
+
 ## What gets recorded (`scripts/cvxmap/data/test/`, git-ignored)
 - `notes_YYYYMMDD.jsonl`: each "My read" note and each toggle change, with the time, the toggles, spot, Smile and basis.
 - `readouts_YYYYMMDD.jsonl`: **scoring v1** read-outs, one per 15-minute slot from 09:45 to 15:45 ET, **taken only while the test page is open**. Each holds production maths plus each maths toggle on its own (B2 16:00, B2 16:15, A5, B3, B6, B5, E2, D1, C2), each with Smile off and on. All use basis OI+vol, ledger off and the All book. Each read-out records:

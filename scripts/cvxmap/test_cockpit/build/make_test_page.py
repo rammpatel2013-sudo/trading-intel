@@ -46,7 +46,8 @@ OP = open(os.path.join(HERE, "tg_orbsplus.js"), encoding="utf-8").read()   # 202
 BK = open(os.path.join(HERE, "tg_books.js"), encoding="utf-8").read()   # 2026-11-25 Books 30d (MAP +-300, Week 1-7, All to 31 days)
 FS = open(os.path.join(HERE, "tg_spot.js"), encoding="utf-8").read()   # 2026-12-01 Fast spot v2 (display only)
 DT = open(os.path.join(HERE, "tg_dtrade.js"), encoding="utf-8").read()   # 2026-12-02 Day trade tab (top 5, live price)
-MOD = MOD.replace("__TG_PAGE_V__", "test-" + hashlib.sha256((MOD + UI + DL + LN + PF + CO + SM + VS + FP + OP + BK + FS + DT).encode("utf-8")).hexdigest()[:12])
+GB = open(os.path.join(HERE, "tg_gb1.js"), encoding="utf-8").read()   # 2026-12-02 GB1 building strike + zero gamma (display only)
+MOD = MOD.replace("__TG_PAGE_V__", "test-" + hashlib.sha256((MOD + UI + DL + LN + PF + CO + SM + VS + FP + OP + BK + FS + DT + GB).encode("utf-8")).hexdigest()[:12])
 H = P
 def rep(old, new, count=1):
     global H
@@ -105,7 +106,7 @@ rep("let MAP_T1 = 16*60; const MAP_T0 = 8*60, MAP_STEP = 2, MAP_SUB = 2, MAP_OPE
     "let MAP_T1 = 16*60; const MAP_T0 = 8*60, MAP_STEP = 2, MAP_SUB = 2, MAP_OPEN = 9*60+30;   // TEST: MAP_T1 is let (A5)")
 # 3. module after PHI
 anchor = "const PHI = x => Math.exp(-x*x/2)*0.398942280401433;\n"
-rep(anchor, anchor + MOD + "\n" + DL + "\n" + LN + "\n" + PF + "\n" + CO + "\n" + SM + "\n" + VS + "\n" + FP + "\n" + OP + "\n" + BK + "\n" + FS + "\n" + DT + "\n")
+rep(anchor, anchor + MOD + "\n" + DL + "\n" + LN + "\n" + PF + "\n" + CO + "\n" + SM + "\n" + VS + "\n" + FP + "\n" + OP + "\n" + BK + "\n" + FS + "\n" + DT + "\n" + GB + "\n")
 # 4. E2 inside smileBeta
 rep("function smileBeta(k,S,dte){ if(!SB) return null; ",
     "function smileBeta(k,S,dte){ if(!SB) return null; if(TG.e2){ const bs=tgBetaSmooth(k,S,dte); if(bs!=null) return bs; } ")
@@ -283,6 +284,13 @@ rep('document.getElementById("tabFocus").hidden=st.tab!=="focus";',
     'document.getElementById("tabFocus").hidden=st.tab!=="focus"; document.getElementById("tabDtrade").hidden=st.tab!=="dtrade";   /* TEST DT */')
 rep('  else if(st.tab==="focus"){ try{ renderFocusTab(se,d); }catch(e){ console.error(e); } }\n',
     '  else if(st.tab==="dtrade"){ try{ if(!TG_DT.d) tgDtTick(); tgDtRender(); }catch(e){ console.error(e); } }   // TEST DT\n  else if(st.tab==="focus"){ try{ renderFocusTab(se,d); }catch(e){ console.error(e); } }\n')
+# 26. (2026-12-02) GB1 BUILDING STRIKE (tg_gb1.js): Map tab button "Building", OFF by default, display only. Orange trail =
+#     0DTE strike with the most new contracts (5 min), bold amber = zero gamma, card under the map (new vs re-pricing).
+#     Feed: data/test/gexchg_live.json from gexchg.py (thread in serve_cvx_test.py, reads live.json; 0 vendor calls).
+rep('<button class="btn" id="tgFsBtn" ', '<button class="btn" id="tgGbBtn" aria-pressed="false" title="TEST GB1 Building strike (off by default): orange = the 0DTE strike where new contracts piled up in the last 5 minutes, bold amber = zero gamma, and a card under the map splitting each change into new contracts vs re-pricing. Display only.">Building</button><button class="btn" id="tgFsBtn" ')
+rep('<canvas id="tgFsO" style="pointer-events:none"></canvas>', '<canvas id="tgFsO" style="pointer-events:none"></canvas><canvas id="tgGbO" style="pointer-events:none"></canvas>')
+rep('      <div class="tip" id="mapTip"></div>\n', '      <div id="tgGbCard" hidden></div>\n      <div class="tip" id="mapTip"></div>\n')
+rep('  try{ tgFsPaint(); }catch(e){ console.error(e); }   // TEST FS\n', '  try{ tgFsPaint(); }catch(e){ console.error(e); }   // TEST FS\n  try{ tgGbPaint(); }catch(e){ console.error(e); }   // TEST GB1\n')
 # 12. UI script before </body>
 rep("\n})();\n</script>\n</body>", "\n" + UI + "\n})();\n</script>\n</body>")
 open(out, "w", encoding="utf-8", newline="\n").write(H)

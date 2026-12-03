@@ -61,5 +61,6 @@ setInterval(readout,20000); setTimeout(readout,5000);
 try{ tgDlHover(); }catch(e){}   // 2026-11-13 Delta map hover / tap card
 try{ tgSlInit(); tgZeroSync(); }catch(e){}   // 2026-11-13 Strike lines + Zero line buttons
 try{ tgFsInit(); }catch(e){}   // 2026-12-01 Fast spot v2
+try{ tgGbInit(); }catch(e){}   // 2026-12-02 GB1 building strike
 try{ tgDtInit(); }catch(e){}   // 2026-12-02 Day trade tab
 })();

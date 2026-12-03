@@ -184,6 +184,25 @@ def archiver():
         time.sleep(60)
 
 
+def gb1_loop():
+    """2026-12-02 TEST GB1 (gexchg.py): building strike + zero gamma from live.json; writes data/test/ only."""
+    import gexchg
+    eng, scored = gexchg.GB1(), None
+    while True:
+        try:
+            n = now_et()
+            mm = n.hour * 60 + n.minute
+            if n.weekday() < 5 and 9 * 60 + 30 <= mm <= 16 * 60 + 1:
+                gexchg.step(eng, DATA, OUT)
+            if mm >= 17 * 60 + 25 and scored != n.strftime("%Y%m%d"):
+                scored = n.strftime("%Y%m%d")
+                b = gexchg.write_scoreboard(OUT)
+                print("gb1 scored %d day(s), verdict %s" % (b["scored"], b["verdict"]), flush=True)
+        except Exception as e:
+            print("gb1 error:", e, flush=True)
+        time.sleep(20)
+
+
 class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
     allow_reuse_address = True
@@ -192,6 +211,7 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     threading.Thread(target=archiver, daemon=True).start()
+    threading.Thread(target=gb1_loop, daemon=True).start()   # 2026-12-02 TEST GB1 building strike
     # 2026-11-09: the vol-regime poller moved to its own container (cvxmap-volx, scripts/nas/run_volx.sh) and now
     # feeds the MAIN cockpit's Density / VIX options; this server only serves its files from data/.
     print("TEST cockpit  http://0.0.0.0:%d/cvx_cockpit_test.html  (production stays on 8899)" % PORT, flush=True)
