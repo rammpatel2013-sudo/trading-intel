@@ -1999,3 +1999,37 @@ class FinraDixDaily(Base):
     total_dollars: Mapped[float | None] = mapped_column(Float)
     n_symbols: Mapped[int | None] = mapped_column(Integer)
 
+
+
+class JaguarTrade(Base):
+    """One Jaguar (Fahad Khalid) trade = one position, written from the daily email read.
+
+    Facts only: date, symbol, structure, price paid (``entry_price_source`` = stated | day_close | estimated | na),
+    stock price at entry. Current option price, grade and stock 1d/1w/1m change are computed on read from
+    oi_chain_eod + equity_bars (hard rule 8 - no copies). Idempotent upsert on (trade_date, symbol, structure)
+    via ``scripts/jaguar_trades_load.py``. Descriptive only (rule 4)."""
+
+    __tablename__ = "jaguar_trades"
+    __table_args__ = (UniqueConstraint("trade_date", "symbol", "structure", name="uq_jaguar_trade"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    trade_date: Mapped[date] = mapped_column(Date)
+    entry_time: Mapped[str | None] = mapped_column(String(8))  # ET "07:30" when stated
+    symbol: Mapped[str] = mapped_column(String(12), index=True)
+    structure: Mapped[str] = mapped_column(String(80))  # "CALL 270 2026-12-04"
+    kind: Mapped[str] = mapped_column(String(14))  # call | put | call_spread | put_spread | stock | other
+    source_kind: Mapped[str] = mapped_column(String(6), default="live")  # mpt (official tracker) | live (live room)
+    legs: Mapped[Any | None] = mapped_column(JSON)  # [{cp, strike, expiry, qty}]
+    contracts: Mapped[int | None] = mapped_column(Integer)
+    entry_price: Mapped[float | None] = mapped_column(Float)  # per share (option premium)
+    entry_price_source: Mapped[str] = mapped_column(String(12), default="na")  # stated|day_close|estimated|na
+    entry_stock_price: Mapped[float | None] = mapped_column(Float)
+    entry_stock_source: Mapped[str] = mapped_column(String(12), default="na")  # stated|day_close|na
+    status: Mapped[str] = mapped_column(String(8), default="open")  # open | closed
+    exit_date: Mapped[date | None] = mapped_column(Date)
+    exit_price: Mapped[float | None] = mapped_column(Float)
+    exit_price_source: Mapped[str | None] = mapped_column(String(12))
+    stated_level: Mapped[float | None] = mapped_column(Float)  # his target/line, e.g. 275
+    thesis: Mapped[str | None] = mapped_column(String(240))  # own words, short
+    source_msg_id: Mapped[str | None] = mapped_column(String(32))
+    ingested_at: Mapped[datetime | None] = mapped_column(DateTime)

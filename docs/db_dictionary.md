@@ -173,6 +173,7 @@ aware UTC instant. `themes.scope` is VARCHAR in the DB, Enum in the ORM.
 | `am_summaries` | one day: AM summary | date | `date` | none (retired 2026-11-19) | Ollama | retired |
 | `newsletter_levels` | source × day × level | source+as_of+name | `as_of` | letters_fetch | Gmail + Ollama | LLM |
 | `newsletter_scenarios` | source × day × scenario | source+as_of+idx | `as_of` | letters_fetch | Gmail + Ollama | LLM |
+| `jaguar_trades` | one Jaguar trade (position) | trade_date+symbol+structure | `trade_date` | letters_fetch (jaguar/trade_store.py); scripts/jaguar_trades_load.py (JSON from the daily email read) | Gmail: Jaguar MPT + JaguarLive emails, rule-based parse | manual |
 | `documents` | one ingested document | sha256 | `ingested_at` timestamptz | pdf_pipeline, filings_fetch | PDFs, EDGAR | raw |
 | `chunks` | one text chunk + embedding | document_id+chunk_idx | `date` | pdf_pipeline, sync_knowledge | documents | derived |
 | `watchlist_entries` | symbol per source doc | symbol+source_doc_id (NULLS NOT DISTINCT) | — | research ingest | PDFs + Ollama | LLM |

@@ -290,6 +290,15 @@ def run(
         bound.error("letters_fetch.notes_failed", err=str(exc), exc_info=True)
         notes = 0
 
+    # Jaguar's own trades (MPT lines + live-room "I bought ...") -> jaguar_trades. Rule-based, no LLM (2026-12-03).
+    try:
+        from trading_intel.jaguar.trade_store import log_trades
+
+        bound.info("letters_fetch.jaguar_trades", **log_trades(session, root))
+    except Exception as exc:  # noqa: BLE001 — a trade-log miss must never abort the letters run
+        session.rollback()
+        bound.warning("letters_fetch.jaguar_trades_failed", err=str(exc), exc_info=True)
+
     result: dict = {"ingested": 0, "skipped": 0, "new_symbols": 0}
     if llm is None:
         bound.info("letters_fetch.llm_skipped", reason="letters only (model legs: letters_tag)")
