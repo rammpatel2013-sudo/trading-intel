@@ -196,3 +196,28 @@ def test_etfs_tab_scores_funds_and_holdings_breadth(session, tmp_path, monkeypat
     assert sa["XBI"].sa_w == xbi["sw"] and sa["LABU"].sa_stage
     again = stage_scan.run(session, day=days[-1], client=client, out_dir=tmp_path, etf_src=src)
     assert again["etf_pull"]["holdings_rows"] == 0                          # weekly snapshot is fresh
+
+
+def test_intraday_etf_bar_is_not_stored_and_lone_spy_bar_is_ignored(session, tmp_path, monkeypatch):
+    """2026-12-03 11:05: the ETF pull stored SPY's half-day bar, the scan took that day as its last date, found no
+    stock bars on it and stopped with no_bars."""
+    from datetime import datetime
+
+    from trading_intel.equity import stage_etfs
+
+    d = date(2026, 12, 3)
+    assert stage_etfs.last_closed(d, datetime(2026, 12, 3, 11, 5)) == date(2026, 12, 2)
+    assert stage_etfs.last_closed(d, datetime(2026, 12, 3, 18, 40)) == d
+    assert stage_etfs.last_closed(d, datetime(2026, 12, 4, 7, 0)) == d
+    days = _days(800)
+    client = _world(session, days)
+    extra = days[-1] + timedelta(days=1)
+    session.execute(EquityBar.__table__.insert(), [{"symbol": "SPY", "date": extra, "open": 1.0, "high": 1.0,
+                                                    "low": 1.0, "close": 1.0, "volume": 1e7}])
+    session.commit()
+    monkeypatch.setattr(stage_scan, "PAGE_SRC", tmp_path / "nope.html")
+    out = stage_scan.run(session, day=extra, client=client, out_dir=tmp_path, etfs=False, history=True)
+    assert out["stocks"] == 24 and out["asof"] == days[-1].isoformat()
+    got = stage_etfs.pull_bars(session, _EtfSrc({}), extra, now=datetime(2026, 12, 3, 11, 5))
+    assert got["etf_partial_bars_removed"] == 1                         # the half-day SPY bar is gone
+    assert session.execute(select(EquityBar).where(EquityBar.date == extra)).first() is None

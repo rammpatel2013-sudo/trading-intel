@@ -34,7 +34,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import structlog
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from trading_intel.equity import sata as S
@@ -165,6 +165,14 @@ def load(session: Session, day: date) -> dict | None:
         .order_by(EquityBar.date)).all()
     if len(spy) < 300:
         return None
+    # 2026-12-03: the last date must be one most stocks have - a lone SPY bar (intraday pull, early ETF row) would
+    # make every stock look stale. Trailing dates with < half the best day's bar count are dropped.
+    cnt = dict(session.execute(select(EquityBar.date, func.count()).where(EquityBar.date >= spy[-6][0],
+                                                                         EquityBar.date <= day)
+                               .group_by(EquityBar.date)).all())
+    top = max(cnt.values()) if cnt else 0
+    while len(spy) > 300 and cnt.get(spy[-1][0], 0) < 0.5 * top:
+        spy = spy[:-1]
     dates = [d for d, _ in spy]
     with_bar = {s for (s,) in session.execute(select(EquityBar.symbol).where(EquityBar.date == dates[-1])
                                               .distinct()).all()}

@@ -28,6 +28,7 @@ log = structlog.get_logger(__name__)
 
 HISTORY_START = date(2023, 1, 1)
 OVERLAP_DAYS = 7          # re-pull the last week of a stored ETF (vendor corrections, a missed night)
+CLOSE_DONE = (16, 30)     # ET: before this, today's bar is still moving - never stored (2026-12-03 11:05 fix)
 HOLDINGS_EVERY_DAYS = 7   # holdings snapshot age before a new pull
 
 # category -> [(symbol, short name)] in display order
@@ -101,11 +102,29 @@ def norm_symbol(s: str) -> str:
 
 
 # ---------------------------------------------------------------- nightly pull
-def pull_bars(session: Session, src: Any, day: date) -> dict:  # noqa: ANN401
-    """ETF daily bars -> equity_bars (upsert open/high/low/close/volume; market_cap never touched)."""
+def last_closed(day: date, now: Any = None) -> date:  # noqa: ANN401
+    """Newest bar date we may store: ``day`` once its session is over (after 16:30 ET or a later calendar day),
+    else the day before. 2026-12-03: a run at 11:05 stored SPY's half-day 12/03 bar, the scan then picked 12/03
+    as its last date, found no stock bars on it and stopped with no_bars."""
+    from trading_intel.timeutils import eastern_now
+
+    now = now or eastern_now()
+    if now.date() > day or (now.hour, now.minute) >= CLOSE_DONE:
+        return day
+    return day - timedelta(days=1)
+
+
+def pull_bars(session: Session, src: Any, day: date, now: Any = None) -> dict:  # noqa: ANN401
+    """ETF daily bars -> equity_bars (upsert open/high/low/close/volume; market_cap never touched); only
+    finished sessions (``last_closed``)."""
     from trading_intel.memory.models_equity import EquityBar
 
+    from sqlalchemy import delete
+
+    day = last_closed(day, now)
     syms = symbols()
+    # a bar dated after the last finished session is a half-day bar from an intraday run - remove it
+    gone = session.execute(delete(EquityBar).where(EquityBar.symbol.in_(syms), EquityBar.date > day)).rowcount or 0
     last = dict(session.execute(select(EquityBar.symbol, func.max(EquityBar.date))
                                 .where(EquityBar.symbol.in_(syms)).group_by(EquityBar.symbol)).all())
     rows, failed = 0, []
@@ -126,7 +145,7 @@ def pull_bars(session: Session, src: Any, day: date) -> dict:  # noqa: ANN401
             continue
         rows += store.upsert(session, EquityBar, got, ["symbol", "date"], commit=False, chunk=2000)
     session.commit()
-    return {"etf_bar_rows": rows, "etf_bars_failed": failed}
+    return {"etf_bar_rows": rows, "etf_bars_failed": failed, "etf_partial_bars_removed": gone}
 
 
 def pull_holdings(session: Session, src: Any, day: date) -> dict:  # noqa: ANN401
