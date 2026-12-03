@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Norseman</title>
+<!-- Norseman tab (2026-12-03). Data: norseman.json written by trading_intel/scheduler/jobs/norseman_tab.py (our end-of-day
+     bars; his rules measured on our data). His words come from his letters and Discord #daily-updates (read 12/1-12/3).
+     Nothing here is a signal. -->
+<style>
+:root{--bg:#0A1426;--panel:#101d36;--line:#22355a;--txt:#F2F6FC;--dim:#B9C6DD;--blue:#5AA9FF;--green:#2ECC71;--red:#FF5A5F;--amber:#FFB547;--hdr:#16264a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:17px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 20px;padding:12px 18px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+h1{font-size:24px;margin:0}h2{font-size:20px;margin:22px 0 8px}
+.asof{color:var(--dim);font-size:15px}
+main{padding:6px 18px 60px}
+.tiles{display:flex;flex-wrap:wrap;gap:12px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 16px;min-width:170px;flex:1 1 170px}
+.tile small{display:block;color:var(--dim);font-size:14px}.tile b{font-size:26px}.tile span{display:block;color:var(--dim);font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.card h3{margin:0;font-size:18px;display:flex;justify-content:space-between;gap:8px}
+.role{color:var(--dim);font-size:14px;margin:2px 0 4px}
+.chg{display:flex;gap:14px;font-size:15px;margin-bottom:2px;flex-wrap:wrap}
+svg{width:100%;height:auto;display:block}
+.pos{color:var(--green)}.neg{color:var(--red)}.dim{color:var(--dim)}
+.key{font-size:13px;color:var(--dim);margin-top:2px}.key i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin:0 4px 0 10px}
+.strip{display:flex;gap:3px;align-items:flex-end;height:90px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px}
+.strip div{flex:1;min-width:6px;border-radius:2px 2px 0 0}
+.wrap{overflow:auto;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:16px}
+th{background:var(--hdr);padding:9px 8px;border-bottom:2px solid var(--line);white-space:nowrap;font-size:15px}
+td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:center;white-space:nowrap}
+td.l,th.l{text-align:left}
+details{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 16px}
+summary{cursor:pointer;font-weight:700}
+dl{margin:8px 0}dt{font-weight:700;margin-top:10px}dd{margin:2px 0 0 0;color:var(--dim)}
+.note{color:var(--dim);font-size:15px;margin:4px 0 0}
+@media(max-width:700px){body{font-size:16px}.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><h1>Norseman Market Timing</h1><span class="asof" id="asof">loading...</span>
+<span class="asof">what he follows, drawn on OUR end-of-day data &middot; his rules measured, not his opinions copied</span></header>
+<main>
+<div class="tiles" id="tiles"></div>
+<h2>The Timer: S&amp;P 500 against his levels <span class="dim" style="font-size:15px" id="tsub"></span></h2><div class="card" id="timer"></div><div class="grid" id="tboxes" style="margin-top:12px"></div>
+<h2>Divergence: where the index peaked vs where the A-D line peaked</h2>
+<div id="divtab"></div><div id="divcharts" class="grid" style="margin-top:12px"></div>
+<details style="margin-top:18px"><summary>More breadth charts (gaps to highs, rebased indexes, ratios, A-D cards, NYSE tape)</summary>
+<h2 style="font-size:18px">Breadth detail</h2>
+<p class="note" style="margin-top:0">He wants the average stock, the NYSE and the small caps to confirm each new S&amp;P high. A rail that peaked 5+ sessions before the price high and is still below that peak is a divergence (his "A-D lines fail first"). Our data: NYSE, Nasdaq and S&amp;P 500 A-D lines, NYSE up-volume share, equal-weight vs cap-weight.</p>
+<div class="grid" id="bgap"></div>
+<h2 style="font-size:18px">Every index rebased to 100 at the S&amp;P high (10/6)</h2><div class="card" id="brel"></div>
+<div class="grid" id="bratio" style="margin-top:12px"></div>
+<h2 style="font-size:18px">A-D lines (cumulative advancers minus decliners)</h2><div class="grid" id="bad"></div>
+<h2 style="font-size:18px">NYSE tape: up-volume share and our McClellan</h2><div class="grid" id="btape"></div>
+</details>
+<h2>Indexes he follows</h2><div class="grid" id="idx"></div>
+<h2>Nasdaq: distribution days and the rally count <span class="dim" style="font-size:15px">(QQQ stands in for the Nasdaq)</span></h2>
+<div id="nas"></div>
+<h2>Leveraged ETFs he trades</h2><div class="wrap" id="letf"></div>
+<details open><summary>How he reads the market (his words, from his letters and Discord, 12/1 to 12/3)</summary>
+<dl>
+<dt>The Bull/Bear Line (B/BL) is the one exit</dt><dd>0.90 &times; the all-time intraday high of the S&amp;P 500. It rises with every new high, is published before the fact, and is graded on a <b>weekly close</b>, not a print. "A drawdown is a quote. A sale is a bill." One weekly close under it can be survived; two in the same bull is terminal. It does not depend on your entry price.</dd>
+<dt>The weekly rule level</dt><dd>On 12/2 he posted: low of the week 7,304.94 is above the "Week 3 rule/level" of 7,297.49. He wants the week to close above it Friday.</dd>
+<dt>Three styles, one cycle</dt><dd><b>Munnin</b> catches the meat of the cycle in one trade. <b>Huginn</b> swings with S&amp;P products (VOO, UPRO, SPXL, SPXS). <b>Berserker</b> trades indexes and individual stocks (about 1% each, size is the stop). All three let the cycle play out.</dd>
+<dt>Distribution day and follow-through day (Nasdaq)</dt><dd>A distribution day is the Nasdaq down 0.20% or more on volume above the day before. Days 1 and 2 of a rally attempt are the "95% odds window" where it fails; slipping out of it with no distribution day (12/2) is good. His Nasdaq follow-through day was 11/30 (day 5 of the rally from the 11/20 low, +1.45% on volume above Wednesday's); his "Day 1 / Day 2 / Day 3" are the days AFTER it (12/1, 12/2, 12/3), the 95%-fail window. Our QQQ stand-in rose only +1.10% that day, so our own FTD flag misses it. A follow-through day needs a big up day on rising volume from day 4 on.</dd>
+<dt>The tape numbers he posts all day</dt><dd><b>ADD</b> = NYSE advancers minus decliners (+849 was a strong high of day on 12/2; &minus;1,389 off the open on 12/3 was weak). <b>UVOL / DVOL</b> = share of volume in rising / falling stocks (about 60% either way is a lean). <b>HOD</b> = high of day. <b>TICK</b> = the NYSE uptick-minus-downtick reading. He waits for volume to settle by about 4:20pm before ruling on a distribution day.</dd>
+<dt>Breadth must confirm</dt><dd>RSP (equal-weight S&amp;P, "the average stock") and the NYSE should make new highs with the S&amp;P. RSP was 1.41% under its 11/4 high on 12/2 and the NYSE 3% under; he expects a mix of bullish and bearish divergences when they do. A-D lines fail first; the B/BL is the guardrail for the 5 times in the record they did not.</dd>
+<dt>ZBT window</dt><dd>A Zweig Breadth Thrust is a rare very strong breadth burst. His window runs to 12/7 from the 11/20 low; on 12/2 he said the chances were "slipping away".</dd>
+<dt>5-day average</dt><dd>He quotes 5dma levels (SPX 7,305; the "foxy" 5dma 7,364 on 12/3). The charts above draw our own 5-day (amber) and 50-day (blue) averages.</dd>
+<dt>Sentiment is a condition</dt><dd>53.3% bears on the 9/17 print, neutral at a 7th-lowest-in-76-weeks: a base that grinds and does not collapse. A decline trends; a base does not. Headlines have no level; "not one of them has a level, except your stops". He keeps news in its own channel.</dd>
+<dt>What the method keeps you from</dt><dd>Chasing your own P&amp;L, attaching to a high-water mark, overtrading a base, and trading the news.</dd>
+</dl>
+<p class="note">Our numbers can differ from his: ours are QQQ closes and volume with the 0.20% rule, his are on the cash Nasdaq. Where they disagree, his words win.</p>
+</details>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const f=(x,n=2)=>x==null?"-":Number(x).toLocaleString(undefined,{minimumFractionDigits:n,maximumFractionDigits:n});
+const pc=x=>x==null?'<span class="dim">-</span>':`<span class="${x>=0?"pos":"neg"}">${x>0?"+":""}${f(x)}%</span>`;
+function chart(s,bbl){
+  const W=520,H=200,P=6,pts=s.pts,n=pts.length;
+  let vals=[];pts.forEach(p=>{vals.push(p.c);if(p.m5)vals.push(p.m5);if(p.m50)vals.push(p.m50)});
+  if(bbl&&bbl.length){bbl.forEach(b=>{vals.push(b.line);vals.push(b.ath)})}
+  const lo=Math.min(...vals),hi=Math.max(...vals),X=i=>P+i*(W-2*P)/(n-1),Y=v=>H-P-(v-lo)/(hi-lo||1)*(H-2*P);
+  const path=(arr,key)=>{let d="",on=false;arr.forEach((p,i)=>{const v=p[key];if(v==null){on=false;return}d+=(on?"L":"M")+X(i).toFixed(1)+" "+Y(v).toFixed(1);on=true});return d};
+  let g=`<path d="${path(pts,"m50")}" stroke="#5AA9FF" fill="none" stroke-width="1.6"/><path d="${path(pts,"m5")}" stroke="#FFB547" fill="none" stroke-width="1.6"/><path d="${path(pts,"c")}" stroke="#F2F6FC" fill="none" stroke-width="2"/>`;
+  let key='<i style="background:#F2F6FC"></i>close<i style="background:#FFB547"></i>5-day<i style="background:#5AA9FF"></i>50-day';
+  if(bbl&&bbl.length){const m={};bbl.forEach(b=>m[b.d]=b);const ar=pts.map(p=>m[p.d]||{});
+    g+=`<path d="${path(ar,"line")}" stroke="#FF5A5F" fill="none" stroke-width="1.8" stroke-dasharray="6 4"/><path d="${path(ar,"ath")}" stroke="#2ECC71" fill="none" stroke-width="1.2" stroke-dasharray="2 4"/>`;
+    key+='<i style="background:#FF5A5F"></i>Bull/Bear Line<i style="background:#2ECC71"></i>all-time high'}
+  const grid=[0,.5,1].map(t=>{const v=lo+(hi-lo)*t;return `<line x1="0" x2="${W}" y1="${Y(v)}" y2="${Y(v)}" stroke="#22355a"/><text x="${W-4}" y="${Y(v)-3}" fill="#B9C6DD" font-size="11" text-anchor="end">${f(v,v<100?2:0)}</text>`}).join("");
+  return `<svg viewBox="0 0 ${W} ${H}">${grid}${g}</svg><div class="key">${key} &middot; ${n} sessions</div>`}
+function spark(s){const p=s.pts,n=p.length,W=140,H=34,v=p.map(x=>x.c),lo=Math.min(...v),hi=Math.max(...v);
+  const d=v.map((y,i)=>(i?"L":"M")+(i*(W/(n-1))).toFixed(1)+" "+(H-2-(y-lo)/(hi-lo||1)*(H-4)).toFixed(1)).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:140px;height:34px"><path d="${d}" stroke="${v[n-1]>=v[0]?"#2ECC71":"#FF5A5F"}" fill="none" stroke-width="1.8"/></svg>`}
+
+function timerChart(t){
+  const W=1300,H=440,L=24,R=520,T=14,B=26,pts=t.pts,d0=new Date(pts[0].d+"T12:00:00Z").getTime(),d1=new Date("2026-12-15T12:00:00Z").getTime();
+  const lv=t.levels.map(x=>x.p),all=pts.flatMap(p=>[p.h,p.l]).concat(lv),lo=Math.min(...all)-40,hi=Math.max(...all)+60;
+  const X=ds=>L+(new Date(ds+"T12:00:00Z").getTime()-d0)/(d1-d0)*(W-L-R),Y=v=>H-B-(v-lo)/(hi-lo)*(H-B-T);
+  const col={goal:"#2ECC71",hold:"#FFB547",warn:"#E0A030",line:"#FF5A5F",stop:"#FF5A5F",fail:"#B03A3E"};
+  let g="";
+  t.weeks.forEach(w=>{g+=`<rect x="${X(w[1])}" y="${T}" width="${X(w[2])-X(w[1])+8}" height="${H-B-T}" fill="#5AA9FF" opacity=".13"/><text x="${X(w[1])+4}" y="${T+13}" fill="#9CC8FF" font-size="12">${w[0]}</text>`});
+  [..."1234"].forEach((_,i)=>{});
+  t.levels.forEach(l=>{const y=Y(l.p),c=col[l.k]||"#B9C6DD";g+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="${c}" stroke-width="${l.k==="line"?2:1.2}" stroke-dasharray="${l.k==="line"?"":"6 4"}"/><text x="${W-R+6}" y="${y+4}" fill="${c}" font-size="13.5">${f(l.p,2)}  ${l.t}</text>`});
+  let d="";pts.forEach((p,i)=>{d+=(i?"L":"M")+X(p.d).toFixed(1)+" "+Y(p.c).toFixed(1)});
+  g+=`<path d="${d}" stroke="#F2F6FC" fill="none" stroke-width="2.4"/>`;
+  const last=pts[pts.length-1];g+=`<circle cx="${X(last.d)}" cy="${Y(last.c)}" r="5" fill="#F2F6FC"/><text x="${X(last.d)-6}" y="${Y(last.c)-10}" fill="#F2F6FC" font-size="14" font-weight="700" text-anchor="end">${f(last.c)} (${last.d.slice(5)})</text>`;
+  if(t.paths){const pp=(a,c,da)=>{let q="";a.forEach((x,i)=>{q+=(i?"L":"M")+X(x[0]).toFixed(1)+" "+Y(x[1]).toFixed(1)});return `<path d="${q}" stroke="${c}" fill="none" stroke-width="2.6" stroke-dasharray="${da}"/>`};
+    g+=pp(t.paths.holds,"#2ECC71","9 5")+pp(t.paths.breaks,"#FF5A5F","2 5");
+    const h=t.paths.holds[t.paths.holds.length-1],b=t.paths.breaks[t.paths.breaks.length-1];
+    g+=`<text x="${X(h[0])-4}" y="${Y(h[1])-8}" fill="#2ECC71" font-size="14" font-weight="700" text-anchor="end">HOLDS</text><text x="${X(b[0])-4}" y="${Y(b[1])+16}" fill="#FF5A5F" font-size="14" font-weight="700" text-anchor="end">BREAKS</text>`}
+  const ticks=["2026-10-01","2026-10-15","2026-11-01","2026-11-15","2026-12-01","2026-12-15"];
+  ticks.forEach(x=>{g+=`<text x="${X(x)}" y="${H-6}" fill="#B9C6DD" font-size="12" text-anchor="middle">${x.slice(5)}</text>`});
+  return `<svg viewBox="0 0 ${W} ${H}">${g}</svg>`}
+
+function lc(series,o){o=o||{};const W=o.w||460,H=o.h||230,L=6,R=o.r||70,T=10,B=22;
+  const all=series.flatMap(s=>s.pts.map(p=>p.v)).concat(o.hl||[]);const lo=Math.min(...all),hi=Math.max(...all),pad=(hi-lo)*.06||1;
+  const ds=[...new Set(series.flatMap(s=>s.pts.map(p=>p.d)))].sort(),n=ds.length,ix={};ds.forEach((d,i)=>ix[d]=i);
+  const X=d=>L+ix[d]*(W-L-R)/Math.max(1,n-1),Y=v=>H-B-(v-(lo-pad))/((hi+pad)-(lo-pad))*(H-B-T);
+  let g="";(o.hl||[]).forEach(v=>{g+=`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#B9C6DD" stroke-dasharray="4 4" opacity=".6"/><text x="${W-R+4}" y="${Y(v)+4}" fill="#B9C6DD" font-size="11">${o.hlt?o.hlt(v):v}</text>`});
+  [lo,(lo+hi)/2,hi].forEach(v=>{g+=`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#22355a"/>`});
+  series.forEach(s=>{let d="";s.pts.forEach((p,i)=>{d+=(i?"L":"M")+X(p.d).toFixed(1)+" "+Y(p.v).toFixed(1)});
+    g+=`<path d="${d}" stroke="${s.color||"#F2F6FC"}" fill="none" stroke-width="${s.w||2}"/>`;
+    const e=s.pts[s.pts.length-1];g+=`<text x="${X(e.d)+5}" y="${Y(e.v)+4}" fill="${s.color||"#F2F6FC"}" font-size="12" font-weight="700">${(o.fmt||f)(e.v,o.nd==null?1:o.nd)}</text>`});
+  (o.marks||[]).forEach(m=>{if(ix[m.d]==null)return;g+=`<circle cx="${X(m.d)}" cy="${Y(m.v)}" r="5" fill="none" stroke="${m.c||"#FFB547"}" stroke-width="2"/><text x="${X(m.d)}" y="${Y(m.v)-9}" fill="${m.c||"#FFB547"}" font-size="12" text-anchor="middle">${m.t}</text>`});
+  [0,Math.floor(n/2),n-1].forEach(i=>{g+=`<text x="${L+i*(W-L-R)/Math.max(1,n-1)}" y="${H-6}" fill="#B9C6DD" font-size="11" text-anchor="${i==0?"start":i==n-1?"end":"middle"}">${ds[i].slice(5)}</text>`});
+  return `<svg viewBox="0 0 ${W} ${H}">${g}</svg>`}
+function sessionsBetween(pts,a,b){const i=pts.findIndex(p=>p.d>=a),j=pts.findIndex(p=>p.d>=b);return i<0||j<0?null:j-i}
+function breadthSection(o){const b=o.breadth;if(!b)return;
+  const ph=(o.regime&&o.regime.ath_date)||"2026-10-06";
+  $("bgap").innerHTML=`<div class="card" style="grid-column:1/-1"><h3>How far each index is below its own 52-week closing high</h3>`+b.gaps.map(x=>{const w=Math.min(100,Math.abs(x.off_high)*6);return `<div style="display:flex;align-items:center;gap:10px;margin:5px 0;font-size:15px"><div style="width:190px">${x.label}</div><div style="flex:1;background:#0c1830;border-radius:4px"><div style="width:${w}%;background:${x.off_high>-3?"#2ECC71":x.off_high>-8?"#FFB547":"#FF5A5F"};height:14px;border-radius:4px"></div></div><div style="width:150px;text-align:right">${pc(x.off_high)} <span class="dim">(high ${x.high_d.slice(5)})</span></div></div>`}).join("")+`<p class="note">His 12/2 read: RSP 1.41% under its 11/4 high, NYSE about 3% under. A bigger gap than the S&amp;P's means the average stock is not confirming.</p></div>`;
+  $("brel").innerHTML=lc(b.rel.map(s=>({pts:s.pts,color:s.color,w:s.sym==="SPX"?3:2})),{w:1000,h:300,r:90,fmt:f,nd:1,hl:[100]})+`<div class="key">${b.rel.map(s=>`<i style="background:${s.color}"></i>${s.label}`).join("")}</div><p class="note">All lines start at 100 on the S&amp;P's high day. The gap between the white line and the others is the divergence he talks about.</p>`;
+  $("bratio").innerHTML=b.ratios.map(r=>`<div class="card"><h3>${r.label}</h3>${lc([{pts:r.pts,color:"#2ECC71"}],{nd:2,hl:[100],h:180})}<p class="note">Rising = the average stock is leading the index. Falling = a few large stocks are carrying it.</p></div>`).join("");
+  $("bad").innerHTML=b.ad.map(a=>{const gap=sessionsBetween(a.pts,a.peak_d,ph),div=gap!=null&&gap>0&&a.off_peak<0?gap:0;
+    return `<div class="card"><h3><span>${a.label}</span><span>${f(a.last,0)}</span></h3><div class="role">peak ${a.peak_d.slice(5)} at ${f(a.peak,0)}; now ${f(a.off_peak,0)} from it; ${a.since_peak} sessions since the peak</div>
+    ${lc([{pts:a.pts.map(p=>({d:p.d,v:p.v})),color:"#5AA9FF"}],{nd:0,marks:[{d:a.peak_d,v:a.peak,t:"peak"}],h:200})}
+    <p class="note">${div>=5?`<span class="neg">Diverging:</span> peaked ${div} sessions before the S&amp;P high (${ph.slice(5)}) and is still below that peak.`:`<span class="pos">Confirming:</span> peaked within 5 sessions of the S&amp;P high, or after it.`}</p></div>`}).join("");
+  const t=b.tape;if(t&&t.length){const bars=(arr,fn)=>`<div class="strip" style="height:120px">${arr.map(x=>{const v=fn(x);return `<div title="${x.d}  ${v.l}" style="height:${v.h}px;background:${v.c}"></div>`}).join("")}</div>`;
+   $("btape").innerHTML=`<div class="card"><h3>NYSE up-volume share (last ${t.length} sessions)</h3>${bars(t,x=>({h:Math.max(4,(x.uvol||0)*1.0),c:x.uvol>=90?"#2ECC71":x.uvol>=80?"#7BE0A2":x.uvol<=20?"#FF5A5F":x.uvol<=50?"#FFB547":"#5AA9FF",l:f(x.uvol,1)+"% up volume"}))}<p class="note">80%+ and 90%+ up-volume days are his "Demand". Today's close: ${f(t[t.length-1].uvol,1)}%. (End-of-day; his 56UVOL calls are intraday.)</p></div>
+   <div class="card"><h3>NYSE net advancers (ADD) and our McClellan</h3>${lc([{pts:t.map(x=>({d:x.d,v:x.mc})),color:"#FFB547"}],{nd:1,hl:[0],h:180})}<p class="note">Amber = our McClellan (19/39-day average of net advancers); his NYMO uses a different scale, so a +165 on his chart is not comparable. Last NYSE net advancers: ${t[t.length-1].add>0?"+":""}${t[t.length-1].add}.</p></div>`}
+}
+
+function divSection(o){const d=o.divergence;if(!d||!d.length)return;
+  $("divtab").innerHTML=`<p class="note" style="margin-top:0">His test: a breadth line that peaked <b>5+ sessions before</b> the index peak and is <b>still under its peak</b> is a divergence ("A-D lines fail first"). Peaks are closing peaks over our last ~250 sessions. <b>Gap</b> = sessions between the two peaks.</p>
+  <div class="wrap"><table><tr><th class="l">Index vs breadth line</th><th>Index peak</th><th>Index now vs peak</th><th>A-D peak</th><th>A-D now vs peak</th><th>Gap (sessions)</th><th>Verdict</th></tr>`+d.map(x=>`<tr><td class="l"><b>${x.plabel}</b> vs ${x.alabel}</td><td>${x.p_peak_d.slice(5)}</td><td>${pc(x.p_off_pct)}</td><td>${x.a_peak_d.slice(5)}${x.a_peak_at_start?" <span class='dim'>(start of data)</span>":""}</td><td>${f(x.a_off,0)}</td><td><b>${x.gap>0?x.gap+" earlier":x.gap<0?(-x.gap)+" later":"same day"}</b></td><td>${x.diverging?'<span class="neg"><b>DIVERGING</b></span>':'<span class="pos"><b>confirming</b></span>'}</td></tr>`).join("")+`</table></div>`;
+  $("divcharts").innerHTML=d.map(x=>{const W=620,H1=150,H2=150,L=6,R=60,T=8,n=x.pts.length,X=i=>L+i*(W-L-R)/(n-1);
+    const pane=(key,top,h,col,pi,lab,fmt)=>{const v=x.pts.map(p=>p[key]),lo=Math.min(...v),hi=Math.max(...v),Y=y=>top+h-(y-lo)/((hi-lo)||1)*(h-12)-4;
+      let g=`<path d="${v.map((y,i)=>(i?"L":"M")+X(i).toFixed(1)+" "+Y(y).toFixed(1)).join("")}" stroke="${col}" fill="none" stroke-width="2"/>`;
+      g+=`<circle cx="${X(pi)}" cy="${Y(v[pi])}" r="5" fill="none" stroke="#FFB547" stroke-width="2.4"/><text x="${X(pi)+(pi>n*0.8?-8:8)}" y="${Y(v[pi])-7}" fill="#FFB547" font-size="12" text-anchor="${pi>n*0.8?"end":"start"}">${lab} peak ${x.pts[pi].d.slice(5)}</text>`;
+      g+=`<text x="${W-R+4}" y="${Y(v[n-1])+4}" fill="${col}" font-size="12" font-weight="700">${fmt(v[n-1])}</text>`;return g};
+    const pi=x.pts.findIndex(p=>p.d===x.p_peak_d),ai=x.pts.findIndex(p=>p.d===x.a_peak_d);
+    let g=`<line x1="${X(pi)}" x2="${X(pi)}" y1="${T}" y2="${H1+H2}" stroke="#FFB547" stroke-dasharray="4 4" opacity=".7"/><line x1="${X(ai)}" x2="${X(ai)}" y1="${T}" y2="${H1+H2}" stroke="#5AA9FF" stroke-dasharray="4 4" opacity=".7"/>`;
+    g+=pane("p",T,H1,"#F2F6FC",pi,"index",v=>f(v,0))+pane("a",H1+10,H2,"#5AA9FF",ai,"A-D",v=>f(v,0));
+    const mid=(X(pi)+X(ai))/2;g+=`<text x="${mid}" y="${H1+H2+16}" fill="#FFB547" font-size="13" text-anchor="middle" font-weight="700">${Math.abs(x.gap)} sessions ${x.gap>0?"(A-D peaked first)":"apart"}</text>`;
+    return `<div class="card"><h3><span>${x.plabel} vs ${x.alabel}</span><span class="${x.diverging?"neg":"pos"}">${x.diverging?"DIVERGING":"confirming"}</span></h3><div class="role">index ${pc(x.p_off_pct)} from its peak; A-D line ${f(x.a_off,0)} from its peak</div><svg viewBox="0 0 ${W} ${H1+H2+22}">${g}<text x="${L}" y="${H1+H2+16}" fill="#B9C6DD" font-size="11">${x.pts[0].d.slice(5)}</text><text x="${W-R}" y="${H1+H2+16}" fill="#B9C6DD" font-size="11" text-anchor="end">${x.pts[n-1].d.slice(5)}</text></svg></div>`}).join("")}
+fetch("data/norseman.json?"+Date.now()).then(r=>r.json()).then(o=>{
+  $("asof").textContent="as of close "+o.asof;
+  const r=o.regime,t=[];
+  if(r){t.push(`<div class="tile"><small>S&amp;P 500 close</small><b>${f(r.spx_close)}</b><span>${f(r.dist_to_line!=null?r.dist_to_line*100:null,1)}% above the line</span></div>`,
+   `<div class="tile"><small>Bull/Bear Line</small><b>${f(r.line)}</b><span>0.90 &times; high ${f(r.ath)} (${r.ath_date})</span></div>`,
+   `<div class="tile"><small>Weekly closes under the line</small><b>${(r.violations||[]).length}</b><span>${(r.violations||[]).map(v=>v[0]).join(", ")||"none"}; two = terminal</span></div>`);
+   const dv=(r.dials&&r.dials.rails||[]).filter(x=>x.diverging).length;t.push(`<div class="tile"><small>Breadth rails diverging</small><b>${dv} of ${(r.dials&&r.dials.rails||[]).length}</b><span>${(r.dials&&r.dials.rails||[]).filter(x=>x.diverging).map(x=>x.name).join("; ")||"none"}</span></div>`)}
+  const n=o.nasdaq;
+  t.push(`<div class="tile"><small>Nasdaq distribution days (25 sessions)</small><b>${n.dist_count}</b><span>down 0.20%+ on higher volume</span></div>`);
+  if(n.rally)t.push(`<div class="tile"><small>Rally attempt from ${n.rally.low_date} low</small><b>day ${n.rally.day}</b><span>${n.ftd?"follow-through "+n.ftd.date+" (day "+n.ftd.day+", +"+n.ftd.gain+"%)":"ours: no FTD flag; his: FTD 11/30"}</span></div>`);
+  $("tiles").innerHTML=t.join("");
+  $("idx").innerHTML=o.indexes.map(s=>`<div class="card"><h3><span>${s.label}</span><span>${f(s.last)}</span></h3><div class="role">${s.role}</div>
+   <div class="chg"><span>1d ${pc(s.d1)}</span><span>1w ${pc(s.d5)}</span><span>1m ${pc(s.d21)}</span><span>vs 52-wk high ${pc(s.off_high)}</span></div>${chart(s,s.sym==="SPX"?o.bbl:null)}</div>`).join("");
+  if(o.timer&&o.timer.pts.length){const t=o.timer;$("tsub").textContent="his levels as published "+t.asof_author+"; the line is our close";
+   $("timer").innerHTML=timerChart(t)+`<p class="note">Dashed lines are <b>his</b> levels (red = Bull/Bear Line and Rule 1, amber = holds, green = goal). Blue bands are his Week 3 and Week 4. The green dashed and red dotted paths are his "Two Lines. Two Paths." sketch (read off his image by eye, so approximate, cut at 12/15): hold 7,297.49 and the path runs up; lose it and it heads for the Bull/Bear Line and below. The white line is our S&amp;P close. Levels go stale when he republishes.</p>`;
+   const ck=t.checks.map(c=>`<div>${c.ok?'<span class="pos">&#10003;</span>':'<span class="neg">&#10007;</span>'} ${c.t} <span class="dim">(${c.v==null?"-":f(c.v)}${c.note?"; "+c.note:""})</span></div>`).join("");
+   $("tboxes").innerHTML=`<div class="card"><h3>Checked on our data</h3><div style="font-size:15px;margin-top:6px">${ck}</div></div>`+Object.entries(t.boxes).map(([k,v])=>`<div class="card"><h3>${k}</h3><ul style="margin:6px 0 0 18px;padding:0;font-size:15px;color:var(--dim)">${v.map(x=>"<li>"+x+"</li>").join("")}</ul></div>`).join("")}
+  try{divSection(o)}catch(e){console.error(e)}
+  try{breadthSection(o)}catch(e){console.error(e)}
+  const ds=n.dist_days||[];
+  $("nas").innerHTML=`<div class="strip">${ds.map(x=>{const h=Math.min(80,Math.max(6,Math.abs(x.chg)*14));const c=x.dist?"#FF5A5F":(x.chg<0?"#FFB547":"#2ECC71");return `<div title="${x.d}  ${x.chg}%  ${x.vol_up?"volume up":"volume down"}${x.dist?"  DISTRIBUTION":""}" style="height:${h}px;background:${c}"></div>`}).join("")}</div>
+   <p class="note"><span class="neg">Red</span> = distribution day (down 0.20%+ on higher volume). <span style="color:#FFB547">Amber</span> = down on lighter volume (not distribution). <span class="pos">Green</span> = up. Last ${ds.length} sessions, hover for the date. On 12/2 QQQ fell on lighter volume, so no distribution day, which matches his call.</p>`;
+  $("letf").innerHTML=`<table><tr><th class="l">ETF</th><th class="l">What it is</th><th>Close</th><th>1d</th><th>1w</th><th>1m</th><th>60 sessions</th></tr>${o.letfs.map(s=>`<tr><td class="l"><b>${s.label}</b></td><td class="l dim">${s.what}</td><td>${f(s.last)}</td><td>${pc(s.d1)}</td><td>${pc(s.d5)}</td><td>${pc(s.d21)}</td><td>${spark(s)}</td></tr>`).join("")}</table>`;
+}).catch(e=>{$("asof").textContent="no data yet - run: run_job.sh norseman_tab"});
+</script>
+</body></html>

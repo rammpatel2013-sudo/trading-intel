@@ -299,9 +299,16 @@ def run(
         from trading_intel.scheduler.jobs.jaguar_tab import run as jaguar_tab_run
 
         bound.info("letters_fetch.jaguar_tab", **jaguar_tab_run(session))
-    except Exception as exc:  # noqa: BLE001 — a trade-log miss must never abort the letters run
+    except Exception as exc:  # noqa: BLE001 — a trade-log / tab miss must never abort the letters run
         session.rollback()
         bound.warning("letters_fetch.jaguar_trades_failed", err=str(exc), exc_info=True)
+    try:
+        from trading_intel.scheduler.jobs.norseman_tab import run as norseman_tab_run
+
+        bound.info("letters_fetch.norseman_tab", **norseman_tab_run(session))
+    except Exception as exc:  # noqa: BLE001 — a tab miss must never abort the letters run
+        session.rollback()
+        bound.warning("letters_fetch.norseman_tab_failed", err=str(exc), exc_info=True)
 
     result: dict = {"ingested": 0, "skipped": 0, "new_symbols": 0}
     if llm is None:
