@@ -44,8 +44,7 @@ details.card summary{cursor:pointer;font-weight:700}
   <div class="card"><h3>Map: price up the side, time across</h3><div id="map"></div>
     <div class="key"><i style="background:var(--green)"></i>long gamma (calls)<i style="background:var(--purple)"></i>short gamma (puts)<i style="background:var(--amber)"></i>ES live<i style="background:var(--blue)"></i>gamma flip<i style="background:#FF8AD8"></i>vanna flip<i style="background:#fff"></i>call / put wall. Faded columns to the right = projected to the 4:00 close (time decay only, price held). Columns on the left fill in as the job runs (every 10 min).</div></div>
   <details class="card"><summary>By strike (bars) and the net-gamma curve</summary><div id="bars"></div><div id="curve"></div></details>
-  <h2>Expiries in this map</h2>
-  <div class="wrap"><table id="exp"></table></div>
+  <details class="card"><summary>Expiries in this map</summary><div class="wrap"><table id="exp"></table></div></details>
   <p class="note" id="foot"></p>
 </main>
 <script>
@@ -102,10 +101,10 @@ let H=null;
 const tmin=t=>{const m=/T(\d\d):(\d\d)/.exec(t||"");return m?(+m[1])*60+(+m[2]):null;};
 function drawMap(){
   const g=D.heat; if(!g){$("map").innerHTML="";return;}
-  const W=1100,Ht=720,T=34,B=34,L=64,R=10, es=D.es, pmin=es-200, pmax=es+200;
+  const W=1300,Ht=720,T=34,B=34,L=64,R=170, es=D.es, pmin=es-200, pmax=es+200;
   const snaps=(H&&H.snaps||[]).filter(x=>tmin(x.t)!=null);
-  const t0=Math.min(9*60+30, snaps.length?tmin(snaps[0].t):9999), nowm=tmin(D.asof), t1=17*60+20;
-  const gw=W-L-R, pw1=gw*0.56, pw2=gw*0.21, pw3=gw*0.21-12, gap=6;
+  const nowm=tmin(D.asof), first=snaps.length?tmin(snaps[0].t):nowm; const t0=Math.floor(Math.min(first,nowm)/30)*30; const t1=Math.max(t0+120, 16*60+30, Math.ceil((nowm+10)/30)*30);
+  const gw=W-L-R, pw1=gw*0.56, pw2=gw*0.21, pw3=gw*0.21-12, gap=8;
   const x0=L, x1=L+pw1+gap, x2=x1+pw2+gap;
   const X=m=>x0+(m-t0)/(t1-t0)*pw1, Y=p=>T+(pmax-p)/(pmax-pmin)*(Ht-T-B);
   const ph=(Ht-T-B)/(pmax-pmin)*g.step;
@@ -115,7 +114,7 @@ function drawMap(){
   const col=v=>{const a=Math.min(1,Math.pow(Math.abs(v)/mx,0.6)); return v>=0?`rgba(124,252,0,${a.toFixed(2)})`:`rgba(178,102,255,${a.toFixed(2)})`;};
   let s=`<svg viewBox="0 0 ${W} ${Ht}"><rect x="${x0}" y="${T}" width="${pw1}" height="${Ht-T-B}" fill="#0b1730" stroke="#22355a"/>`;
   const cell=(m0,m1,lo,arr,op)=>{ let o=""; const xa=X(Math.max(m0,t0)), xb=X(Math.min(m1,t1)); if(xb<=xa) return o;
-    for(let i=0;i<arr.length;i++){const p=lo+i*g.step; if(p+g.step<pmin||p>pmax) continue; const v=arr[i]; if(Math.abs(v)<mx*0.02) continue; o+=`<rect x="${xa.toFixed(1)}" y="${Y(p+g.step).toFixed(1)}" width="${(xb-xa+0.6).toFixed(1)}" height="${ph.toFixed(1)}" fill="${col(v)}" opacity="${op}"/>`;} return o;};
+    for(let i=0;i<arr.length;i++){const p=lo+i*g.step; if(p+g.step<pmin||p>pmax) continue; const v=arr[i]; if(Math.abs(v)<mx*0.02) continue; o+=`<rect x="${xa.toFixed(1)}" y="${Y(p+g.step).toFixed(1)}" width="${(xb-xa+0.6).toFixed(1)}" height="${(ph+0.8).toFixed(1)}" fill="${col(v)}" opacity="${op}" shape-rendering="crispEdges"/>`;} return o;};
   // history columns
   for(let i=0;i<snaps.length;i++){const a=snaps[i], m0=tmin(a.t), m1=i+1<snaps.length?tmin(snaps[i+1].t):nowm+1; s+=cell(m0,Math.max(m1,m0+1),a.lo,a.g[book]||[],1);}
   // now + projection
@@ -133,16 +132,16 @@ function drawMap(){
   const prof=(xl,w,arr,title,unit)=>{ let o=`<rect x="${xl}" y="${T}" width="${w}" height="${Ht-T-B}" fill="#0b1730" stroke="#22355a"/><text x="${xl+6}" y="${T-10}" fill="#B9C6DD" font-size="15" font-weight="700">${title}</text>`;
     let m=1; for(const v of arr) if(Math.abs(v)>m) m=Math.abs(v); const zx=xl+w/2;
     for(let i=0;i<arr.length;i++){const p=g.lo+i*g.step; if(p+g.step<pmin||p>pmax) continue; const v=arr[i], len=Math.abs(v)/m*(w/2-4);
-      o+=`<rect x="${(v>=0?zx:zx-len).toFixed(1)}" y="${Y(p+g.step).toFixed(1)}" width="${len.toFixed(1)}" height="${ph.toFixed(1)}" fill="${v>=0?"#7CFC00":"#B266FF"}"><title>${p}: ${unit}${v}M</title></rect>`;}
+      o+=`<rect x="${(v>=0?zx:zx-len).toFixed(1)}" y="${Y(p+g.step).toFixed(1)}" width="${len.toFixed(1)}" height="${(ph+0.8).toFixed(1)}" fill="${v>=0?"#7CFC00":"#B266FF"}" shape-rendering="crispEdges"><title>${p}: ${unit}${v}M</title></rect>`;}
     return o+`<line x1="${zx}" x2="${zx}" y1="${T}" y2="${Ht-B}" stroke="#8fa3c8" stroke-width="2"/>`;};
   s+=prof(x1,pw2,g.now[book],"Gamma by price","$");
   s+=prof(x2,pw3,g.vanna[book],"Vanna by price (zero line)","$");
   // level lines across everything
   const b=D.books[book], right=x2+pw3;
-  const lines=[[es,"#FFB547","ES "+n0(es),0],[b.flip,"#5AA9FF","flip "+n0(b.flip),1],[b.vanna_flip,"#FF8AD8","vanna flip "+n0(b.vanna_flip),2],[b.call_wall,"#FFFFFF","call wall "+n0(b.call_wall),3],[b.put_wall,"#FFFFFF","put wall "+n0(b.put_wall),4]];
+  const lines=[[es,"#FFB547","ES "+n0(es),0],[b.flip,"#5AA9FF","flip "+n0(b.flip),1],[b.vanna_flip,"#FF8AD8","vanna flip "+n0(b.vanna_flip),2],[b.call_wall,"#E8EEF9","call wall "+n0(b.call_wall),3],[b.put_wall,"#E8EEF9","put wall "+n0(b.put_wall),4]];
   let lastTy=-1e9; const vis=lines.filter(l=>l[0]!=null&&l[0]>=pmin&&l[0]<=pmax).sort((a,b)=>b[0]-a[0]);
-  for(const [v,c,t] of vis){ const dash=c==="#FFB547"?"":"6 4"; let ty=Y(v)-5; if(ty<lastTy+17) ty=lastTy+17; lastTy=ty;
-    s+=`<line x1="${x0}" x2="${right}" y1="${Y(v)}" y2="${Y(v)}" stroke="${c}" stroke-width="2" stroke-dasharray="${dash}"/><text x="${right-4}" y="${ty}" fill="${c}" font-size="14" text-anchor="end" stroke="#0A1426" stroke-width="3" paint-order="stroke">${t}</text>`; }
+  for(const [v,c,t] of vis){ const dash=c==="#FFB547"?"":"6 4"; let ty=Y(v)+5; if(ty<lastTy+22) ty=lastTy+22; lastTy=ty;
+    s+=`<line x1="${x0}" x2="${right}" y1="${Y(v)}" y2="${Y(v)}" stroke="${c}" stroke-width="2" stroke-dasharray="${dash}"/><line x1="${right}" x2="${right+10}" y1="${Y(v)}" y2="${ty-5}" stroke="${c}"/><text x="${right+14}" y="${ty}" fill="${c}" font-size="15" font-weight="700">${t}</text>`; }
   $("map").innerHTML=s+"</svg>";
 }
 function exps(){

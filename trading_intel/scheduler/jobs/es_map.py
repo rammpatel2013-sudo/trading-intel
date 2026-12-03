@@ -50,6 +50,12 @@ def build(get_rows, now: datetime | None = None) -> dict:
         is_q = root.startswith("ES")
         if dte < 0 or dte > (eo.MAX_QUARTER_DAYS if is_q else eo.MAX_WEEKLY_DAYS):
             continue
+        prev = next((k for k, v in exps.items() if v["date"] == d), None)
+        if prev:  # the quarterly (ES...) and a weekly (EW3...) can be the very same contracts on the 3rd Friday: count once
+            if root.startswith("ES") and not prev.startswith("ES"):
+                del exps[prev]
+            else:
+                continue
         exps[root] = {"root": root, "date": d, "dte": dte}
     # strike ladder per expiry
     want: list[str] = []
