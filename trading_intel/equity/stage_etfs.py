@@ -125,11 +125,21 @@ def pull_bars(session: Session, src: Any, day: date, now: Any = None) -> dict:  
     syms = symbols()
     # a bar dated after the last finished session is a half-day bar from an intraday run - remove it
     gone = session.execute(delete(EquityBar).where(EquityBar.symbol.in_(syms), EquityBar.date > day)).rowcount or 0
-    last = dict(session.execute(select(EquityBar.symbol, func.max(EquityBar.date))
-                                .where(EquityBar.symbol.in_(syms)).group_by(EquityBar.symbol)).all())
-    rows, failed = 0, []
+    span = {s: (a, b) for s, a, b in session.execute(
+        select(EquityBar.symbol, func.min(EquityBar.date), func.max(EquityBar.date))
+        .where(EquityBar.symbol.in_(syms)).group_by(EquityBar.symbol)).all()}
+    ref = max(HISTORY_START, (span.get("SPY") or (HISTORY_START,))[0])     # our stored history starts here
+    rows, failed, filled = 0, [], []
     for s in syms:
-        start = (last[s] - timedelta(days=OVERLAP_DAYS)) if last.get(s) else HISTORY_START
+        first, last = span.get(s, (None, None))
+        # 2026-12-03: other jobs (quotes_daily, desk) store a few recent bars for some ETFs - a name whose history
+        # starts late is pulled again from HISTORY_START, not just its last week
+        if last is None or first > ref + timedelta(days=10):   # (a fund listed later just re-pulls; 1 call)
+            start = HISTORY_START
+            if last is not None:
+                filled.append(s)
+        else:
+            start = last - timedelta(days=OVERLAP_DAYS)
         if start > day:
             continue
         try:
@@ -145,7 +155,8 @@ def pull_bars(session: Session, src: Any, day: date, now: Any = None) -> dict:  
             continue
         rows += store.upsert(session, EquityBar, got, ["symbol", "date"], commit=False, chunk=2000)
     session.commit()
-    return {"etf_bar_rows": rows, "etf_bars_failed": failed, "etf_partial_bars_removed": gone}
+    return {"etf_bar_rows": rows, "etf_bars_failed": failed, "etf_partial_bars_removed": gone,
+            "etf_history_filled": filled}
 
 
 def pull_holdings(session: Session, src: Any, day: date) -> dict:  # noqa: ANN401

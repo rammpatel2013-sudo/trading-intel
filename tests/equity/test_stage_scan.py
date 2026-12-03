@@ -220,4 +220,11 @@ def test_intraday_etf_bar_is_not_stored_and_lone_spy_bar_is_ignored(session, tmp
     assert out["stocks"] == 24 and out["asof"] == days[-1].isoformat()
     got = stage_etfs.pull_bars(session, _EtfSrc({}), extra, now=datetime(2026, 12, 3, 11, 5))
     assert got["etf_partial_bars_removed"] == 1                         # the half-day SPY bar is gone
+    session.execute(EquityBar.__table__.insert(), [{"symbol": "IBB", "date": days[-1], "open": 1.0, "high": 1.0,
+                                                    "low": 1.0, "close": 1.0, "volume": 1e6}])
+    session.commit()
+    src = _EtfSrc({})
+    got = stage_etfs.pull_bars(session, src, days[-1], now=datetime(2026, 12, 3, 7, 0))
+    assert got["etf_history_filled"] == ["IBB"] and src.asked["IBB"] == stage_etfs.HISTORY_START.isoformat()
+    assert src.asked["SPY"] == (days[-1] - timedelta(days=stage_etfs.OVERLAP_DAYS)).isoformat()
     assert session.execute(select(EquityBar).where(EquityBar.date == extra)).first() is None
