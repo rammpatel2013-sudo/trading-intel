@@ -214,7 +214,7 @@ def net_imbalance(groups: Iterable[dict], vol_control_usd: float | None) -> dict
     tot = letf + vc
     return {"letf_usd": letf, "vol_control_usd": vol_control_usd, "net_usd": tot,
             "direction": "FLAT" if abs(tot) < FLAT_USD else ("BUY" if tot > 0 else "SELL"),
-            "n_groups": len(eq)}
+            "strength": strength(tot), "n_groups": len(eq)}
 
 
 def prev_session(d: date, is_session) -> date:  # noqa: ANN001 - is_session(date) -> bool

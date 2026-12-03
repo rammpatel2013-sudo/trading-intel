@@ -222,6 +222,8 @@ def write_outputs(session: Session, res: dict, folder: Path = COCKPIT_DATA) -> P
         "day": res["day"].isoformat(), "ts": res["ts"].isoformat(timespec="seconds"),
         "errors": res["errors"],
         "groups": [{k: v for k, v in g.items() if k != "funds"} for g in res["groups"]],
+        # 2026-12-02: the cockpit Skew tab "Left to the close" tile reads the net (all equity LETF groups + vol control)
+        "net": res.get("net"), "close": res["close"].strftime("%H:%M") if res.get("close") else None,
     }
     (folder / JSON_OUT).write_text(json.dumps(slim, default=str), encoding="utf-8", newline="\n")
     return folder / PAGE

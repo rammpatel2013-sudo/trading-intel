@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from datetime import date, datetime, time
 from pathlib import Path
 
@@ -129,6 +130,9 @@ def test_one_pass_reads_back_from_the_db(session, tmp_path, monkeypatch) -> None
     html = out.read_text(encoding="utf-8")
     assert "SELL" in html and "ES" in html and "<script" not in html and "flips above" in html
     assert (tmp_path / job.JSON_OUT).exists()
+    slim = json.loads((tmp_path / job.JSON_OUT).read_text(encoding="utf-8"))
+    assert slim["net"]["direction"] in ("BUY", "SELL", "FLAT") and slim["net"]["strength"]
+    assert slim["close"] == "16:00"
 
 
 def test_run_once_skips_a_holiday(session) -> None:  # noqa: ANN001

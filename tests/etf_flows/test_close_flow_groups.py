@@ -81,7 +81,7 @@ def test_net_imbalance_nets_letf_against_vol_control() -> None:
           {"group": "VIX", "equity": False, "rebalance_usd": -1e9}]
     n = cf.net_imbalance(gs, -13e9)
     assert n["letf_usd"] == pytest.approx(16.2e9) and n["net_usd"] == pytest.approx(3.2e9)
-    assert n["direction"] == "BUY" and n["n_groups"] == 2
+    assert n["direction"] == "BUY" and n["n_groups"] == 2 and n["strength"] == "HEAVY"
     html = page._net_card(n, None)
     assert "NET INTO THE CLOSE" in html and "BUY" in html
 
