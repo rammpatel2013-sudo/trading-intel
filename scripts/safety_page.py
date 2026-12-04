@@ -1,0 +1,215 @@
+"""safety_page.py - created 2026-12-03. "How safe to trade?" page -> scripts/cvxmap/data/safety.html (:8899/safety.html).
+
+Mithil 12/03: market healing + SPX 0DTE + week swing in one visual page, read in under a minute. Data from
+trading_intel/market/trade_safety.py (DB only). Phone rule: every number and chart is written into the HTML (inline
+SVG, no scripts), no sideways scroll at 390 px, light + dark. Wide screens: three columns, one screen.
+Descriptor only (rule 4).
+
+    python scripts/safety_page.py [--out PATH] [--telegram]
+DSM: step on "TI compass late" (18:50), after equity_daily / breadth / squeezemetrics have run.
+"""
+from __future__ import annotations
+
+import argparse
+import html
+import sys
+from datetime import date
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+OUT = ROOT / "scripts" / "cvxmap" / "data" / "safety.html"
+COL = {"g": "var(--g)", "a": "var(--a)", "r": "var(--r)", "n": "var(--n)"}
+WORD = {"g": "GREEN", "a": "AMBER", "r": "RED", "n": "NO DATA"}
+e = html.escape
+
+CSS = """
+:root{--bg:#f7f7f5;--card:#fff;--ink:#15181c;--mut:#454c55;--line:#e3e5e8;--g:#14935a;--a:#c98200;--r:#d23b3b;--n:#8a919a;
+--gs:rgba(20,147,90,.13);--rs:rgba(210,59,59,.12);--as:rgba(212,138,0,.15);--ns:rgba(138,145,154,.15)}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1216;--card:#171b21;--ink:#eef1f4;--mut:#b9c1ca;--line:#2a3038;
+--gs:rgba(20,147,90,.24);--rs:rgba(210,59,59,.24);--as:rgba(212,138,0,.24);--ns:rgba(138,145,154,.22)}}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:1500px;margin:0 auto;padding:12px 14px 30px}
+h1{font-size:26px;margin:2px 0}.sub{color:var(--mut);font-size:15px;margin-bottom:10px}
+h2{font-size:18px;margin:14px 0 6px}.note{color:var(--mut);font-size:14px;margin-top:6px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:8px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr);gap:0 14px}
+.vg3{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+@media(min-width:640px){.vg3{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(min-width:900px){.cols{grid-template-columns:repeat(2,minmax(0,1fr))}.cols h2:first-child{margin-top:8px}}
+@media(min-width:1400px){.cols{grid-template-columns:repeat(4,minmax(0,1fr))}main{padding-top:6px;max-width:1900px}body{font-size:15px}
+h1{font-size:22px;display:inline}.sub{display:inline;margin-left:10px}.vg3{margin-top:6px}.v{padding:6px 12px}.vw{font-size:20px;display:inline;margin-right:8px}
+.vh{display:inline;font-size:17px}.vs{font-size:14px}h2{font-size:17px;margin:8px 0 4px}.card{padding:8px 10px;margin-bottom:6px}
+.ck{padding:4px 0}.cx{font-size:13px}.lad svg{max-height:330px}.row{padding:3px 0}.cal{padding:3px 0}.note{font-size:13px}.br{margin:3px 0}}
+.v{border-radius:14px;padding:10px 14px;border:2px solid}.vg{background:var(--gs);border-color:var(--g)}
+.va{background:var(--as);border-color:var(--a)}.vr{background:var(--rs);border-color:var(--r)}.vn{background:var(--ns);border-color:var(--n)}
+.vk{font-size:14px;color:var(--mut);font-weight:600}.vw{font-size:26px;font-weight:800;line-height:1.1}
+.vg .vw{color:var(--g)}.va .vw{color:var(--a)}.vr .vw{color:var(--r)}.vn .vw{color:var(--n)}
+.vh{font-weight:700;font-size:18px}.vs{font-size:15px;color:var(--mut)}
+.ck{display:grid;grid-template-columns:14px minmax(0,1fr) auto;column-gap:8px;padding:7px 0;border-bottom:1px solid var(--line)}
+.ck:last-child{border:0}.ck i,.row i,.cal i{width:13px;height:13px;border-radius:50%;margin-top:4px;display:block}
+.cn{font-weight:700}.cv{font-weight:700;text-align:right}.cx{grid-column:2/4;font-size:14px;color:var(--mut)}
+.row{display:grid;grid-template-columns:14px minmax(0,1fr);gap:8px;padding:5px 0}
+.cal{display:grid;grid-template-columns:14px 82px minmax(0,1fr);gap:8px;padding:5px 0;border-bottom:1px solid var(--line)}
+.cal:last-child{border:0}.cd{font-weight:700;white-space:nowrap}
+.br{margin:5px 0;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:8px;align-items:center}
+.bl{font-size:15px;margin-bottom:3px}.br .bl{font-size:14px;margin:0}.bt{display:flex;align-items:center;gap:6px}
+.bf{height:18px;border-radius:5px;min-width:4px}.bn{background:var(--n);opacity:.55}.bh{background:var(--r)}
+.bt span{font-weight:700;font-size:15px}
+svg text{fill:var(--ink)}.p{font-weight:700}.l{font-size:15px}.zt{font-size:12px;fill:var(--mut);text-anchor:middle}
+.zg{fill:var(--gs)}.zr{fill:var(--rs)}.cone{fill:var(--as);stroke:var(--a)}.lead{stroke:var(--mut);fill:none;stroke-width:1}
+line.lk{stroke:var(--r);stroke-width:4}line.ls{stroke:var(--ink);stroke-width:3}line.lu{stroke:var(--g);stroke-width:2}
+line.ld{stroke:var(--r);stroke-width:2;stroke-dasharray:4 3}line.lc{stroke:var(--a);stroke-width:2}
+.lkt{fill:var(--r)!important;font-weight:800}.lst{font-weight:800}
+.grid{stroke:var(--line)}.ax{font-size:13px;fill:var(--mut)!important}.vca{fill:var(--gs)}.vcl{stroke:var(--g);stroke-width:3;fill:none}
+.vcd{fill:var(--g)}.vv{font-size:14px;font-weight:700}
+"""
+
+
+def _md(d: str) -> str:
+    return f"{int(d[5:7])}/{int(d[8:10])}" if d and len(d) >= 10 else (d or "")
+
+
+def ladder_svg(lv: list[dict], key: float | None) -> str:
+    if not lv:
+        return '<div class="note">No level data.</div>'
+    W, H, top, bot, ax = 380, 380, 16, 364, 34
+    ps = [x["p"] for x in lv]
+    lo, hi = min(ps) - 30, max(ps) + 30
+    y = lambda p: bot - (p - lo) / (hi - lo) * (bot - top)  # noqa: E731
+    out = [f'<svg viewBox="0 0 {W} {H}" width="100%" role="img" aria-label="SPX levels">']
+    if key is not None and lo < key < hi:
+        out.append(f'<rect x="{ax}" y="{top}" width="16" height="{y(key) - top:.0f}" class="zg"/>')
+        out.append(f'<rect x="{ax}" y="{y(key):.0f}" width="16" height="{bot - y(key):.0f}" class="zr"/>')
+        if y(key) - top > 120:
+            m = (top + y(key)) / 2
+            out.append(f'<text x="{ax + 8}" y="{m:.0f}" class="zt" transform="rotate(-90 {ax + 8} {m:.0f})">LONG γ · calmer</text>')
+        if bot - y(key) > 140:
+            m = (bot + y(key)) / 2
+            out.append(f'<text x="{ax + 8}" y="{m:.0f}" class="zt" transform="rotate(-90 {ax + 8} {m:.0f})">SHORT γ · moves run</text>')
+    cone = [x["p"] for x in lv if x["kind"] == "cone"]
+    if len(cone) == 2:
+        out.append(f'<rect x="{ax + 22}" y="{y(max(cone)):.0f}" width="8" height="{y(min(cone)) - y(max(cone)):.0f}" rx="4" class="cone"/>')
+    ys, last = [], -99.0
+    for x in lv:
+        v = max(y(x["p"]), last + 22)
+        ys.append(v)
+        last = v
+    if ys and ys[-1] > bot:
+        ys = [v - (ys[-1] - bot) for v in ys]
+    for x, ly in zip(lv, ys):
+        py = y(x["p"])
+        cls = {"key": "lk", "spot": "ls", "up": "lu", "down": "ld", "cone": "lc"}[x["kind"]]
+        out.append(f'<line x1="{ax - 10}" x2="{ax + 34}" y1="{py:.1f}" y2="{py:.1f}" class="{cls}"/>')
+        out.append(f'<path d="M{ax + 36},{py:.1f} L{ax + 46},{ly:.1f} L{ax + 52},{ly:.1f}" class="lead"/>')
+        out.append(f'<text x="{ax + 56}" y="{ly + 5:.1f}" class="l {cls}t"><tspan class="p">{x["p"]:,}</tspan>  {e(x["label"])}</text>')
+    out.append("</svg>")
+    return "".join(out)
+
+
+def vc_svg(path: list[dict]) -> str:
+    if len(path) < 2:
+        return '<div class="note">No vol-control path.</div>'
+    pts = [(p["d"], 100 * float(p["x"])) for p in path]
+    W, H, l, r, t, b = 380, 170, 40, 26, 22, 140
+    n = len(pts)
+    vmax = max(60.0, max(v for _, v in pts) + 5)
+    vmin = min(20.0, min(v for _, v in pts) - 5)
+    x = lambda i: l + i * (W - l - r) / (n - 1)  # noqa: E731
+    y = lambda v: b - (v - vmin) / (vmax - vmin) * (b - t)  # noqa: E731
+    out = [f'<svg viewBox="0 0 {W} {H}" width="100%" role="img" aria-label="Vol-control exposure path">']
+    for g in range(int(vmin // 20 * 20), int(vmax) + 1, 20):
+        if vmin <= g <= vmax:
+            out.append(f'<line x1="{l}" x2="{W - r}" y1="{y(g):.0f}" y2="{y(g):.0f}" class="grid"/>')
+            out.append(f'<text x="{l - 4}" y="{y(g) + 5:.0f}" text-anchor="end" class="ax">{g}%</text>')
+    line = " ".join(f"{'M' if i == 0 else 'L'}{x(i):.1f},{y(v):.1f}" for i, (_, v) in enumerate(pts))
+    out.append(f'<path d="{line} L{x(n - 1):.1f},{b} L{x(0):.1f},{b} Z" class="vca"/><path d="{line}" class="vcl"/>')
+    # mark start, the biggest one-day steps (up to 2) and the end
+    jumps = sorted(range(1, n), key=lambda i: pts[i][1] - pts[i - 1][1], reverse=True)[:2]
+    marks = sorted({0, n - 1, *jumps})
+    for i in marks:
+        anc = "start" if i == 0 else "end" if i == n - 1 else "middle"
+        d, v = pts[i]
+        vy = y(v) + 22 if i == 0 else y(v) - 9
+        out.append(f'<circle cx="{x(i):.1f}" cy="{y(v):.1f}" r="4" class="vcd"/>')
+        out.append(f'<text x="{x(i):.1f}" y="{vy:.1f}" text-anchor="{anc}" class="vv">{v:.0f}%{" now" if i == 0 else ""}</text>')
+        if i:
+            out.append(f'<text x="{x(i):.1f}" y="{b + 20}" text-anchor="{anc}" class="ax">{_md(d)}</text>')
+    out.append("</svg>")
+    return "".join(out)
+
+
+def _bars(rows: list) -> str:
+    return "".join(f'<div class="br"><div class="bl">{e(lab)}</div><div class="bt"><div class="bf {"bh" if now else "bn"}" '
+                   f'style="width:{v * 0.7:.0f}%"></div><span>{v}%{" now" if now else ""}</span></div></div>' for lab, v, now in rows)
+
+
+def _rows(items: list[dict]) -> str:
+    return "".join(f'<div class="row"><i style="background:{COL[x["c"]]}"></i><div><b>{e(x["k"])}</b> — {e(x["t"])}</div></div>'
+                   for x in items) or '<div class="note">No data.</div>'
+
+
+def render(p: dict) -> str:
+    v = "".join(f'<div class="v v{x["c"]}"><div class="vk">{e(x["k"])}</div><div class="vw">{WORD[x["c"]]}</div>'
+                f'<div class="vh">{e(x["h"])}</div><div class="vs">{e(x["s"])}</div></div>' for x in p["verdicts"])
+    ck = "".join(f'<div class="ck"><i style="background:{COL[x["c"]]}"></i><div class="cn">{e(x["name"])}</div>'
+                 f'<div class="cv">{e(x["val"])}</div><div class="cx">{e(x["why"])}</div></div>' for x in p["checklist"])
+    cal = "".join(f'<div class="cal"><i style="background:{COL[x["c"]]}"></i><div class="cd">{e(x["label"])}</div>'
+                  f'<div>{e(x["text"])}</div></div>' for x in p["calendar"]) or '<div class="note">Nothing in the next 30 days.</div>'
+    key = p.get("key")
+    spot = p.get("spot")
+    keyline = (f"One line decides the week: <b>{key:,.0f}</b> (gamma flip), {abs(spot - key):.0f} pts "
+               f"{'under' if spot >= key else 'over'} SPX. Above it moves get faded; below it moves run."
+               if key and spot else "")
+    miss = [s["name"] for s in p.get("sources") or [] if not s["ok"]]
+    c = p["counts"]
+    return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>How safe to trade? {e(str(p.get('asof') or ''))}</title>
+<style>{CSS}</style></head><body><main>
+<h1>How safe to trade?</h1><div class="sub">Close of {e(str(p.get('asof') or '?'))} · SPX {spot or 0:,.0f} · our own data · built {date.today():%m/%d}</div>
+<div class="vg3">{v}</div>
+<div class="cols">
+<div><h2>Where SPX sits</h2><div class="card lad">{ladder_svg(p["ladder"], key)}<div class="note">{keyline}</div></div>
+<h2>What history says (SPX 1990–2026)</h2><div class="card"><div class="bl"><b>Chance of a 2%+ day in the next 5 sessions</b></div>{_bars(p["hist_big"])}
+<div class="bl" style="margin-top:10px"><b>Chance next week moves more than VIX priced</b></div>{_bars(p["hist_broken"])}
+<div class="note">Shock = 1-month realized vol ≥ 25. Gamma = SqueezeMetrics GEX vs its year. Rules fixed before the 12/03 test; the VIX-vs-realized gap adds nothing beyond the shock.</div></div></div>
+<div><h2>Healing checklist <span class="vk">{c['g']} green · {c['a']} amber · {c['r']} red</span></h2><div class="card">{ck}</div></div>
+<div><h2>SPX 0DTE</h2><div class="card">{_rows(p["odte"])}</div>
+<h2>Week swing (stocks)</h2><div class="card">{_rows(p["swing"])}</div></div>
+<div><h2>Flow &amp; event calendar</h2><div class="card">{cal}</div>
+<div class="card"><div class="bl"><b>Vol-control funds: % invested if days stay calm</b></div>{vc_svg(p["vc_path"])}
+<div class="note">Each 3%+ day leaves the 1-month window 21 sessions later; that is when the buying steps up. A new 3%+ day, up or down, resets the clock.</div></div></div>
+</div>
+<div class="note">{"Missing today: " + e(", ".join(miss)) + ". " if miss else ""}Sources: vol-control + CTA replica, SPX gamma history, week map, VIX / credit, SPX 1-month skew, Cboe implied correlation, S&amp;P breadth, equity gate, SqueezeMetrics, events.json, earnings calendar. Thresholds v1. This page describes conditions. It is not a trade signal.</div>
+</main></body></html>"""
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default=str(OUT))
+    ap.add_argument("--telegram", action="store_true")
+    a = ap.parse_args()
+    from trading_intel.config import get_settings
+    from trading_intel.market import trade_safety as ts
+    from trading_intel.memory.db import make_session_factory
+
+    st = get_settings()
+    with make_session_factory(st)() as s:
+        p = ts.assemble(ts.collect(s))
+    out = Path(a.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_suffix(".html.tmp")
+    tmp.write_text(render(p), encoding="utf-8", newline="\n")
+    tmp.replace(out)
+    print("safety_page", p.get("asof"), " / ".join(f'{x["k"]}={x["c"]}' for x in p["verdicts"]), "->", out)
+    if a.telegram:
+        from trading_intel.clients.telegram import TelegramClient
+
+        cap = "How safe to trade? " + " · ".join(f'{x["k"]} {x["c"].upper()}' for x in p["verdicts"])
+        print("telegram_sent=", TelegramClient(st).send_document(out, caption=cap))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

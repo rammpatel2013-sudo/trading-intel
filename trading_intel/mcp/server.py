@@ -911,6 +911,8 @@ def build_server(
     grader_tools.register(mcp, settings, session_factory)
     from trading_intel.mcp import stage_scan_tools  # stage scan (2026-12-02, 0089)
     stage_scan_tools.register(mcp, settings, session_factory)
+    from trading_intel.mcp import safety_tools  # how safe to trade? (2026-12-03)
+    safety_tools.register(mcp, settings, session_factory)
 
     return mcp
 
