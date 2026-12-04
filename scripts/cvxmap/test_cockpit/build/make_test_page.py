@@ -21,6 +21,7 @@ every 30 min, role labels, hover card, 5-min candles, price tag, contours + pill
 2026-11-21: + ORBS+ (tg_orbsplus.js, section 22): Ridge / Flip (OI + vol) / Walls $ (OI + signed) / Notes / Strip (charm + push bars) on the Orbs tab, OFF by default.
 Usage: python make_test_page.py <production cvx_cockpit.html> <out.html>2026-11-28: production 0DTE book at its forward (build-queue 0a, mf0Basis in mapRowsAt) - inherited; step 6 matches the
 push line only.
+2026-12-03: + LAD strike ladder (tg_ladder.js, section 28): Map middle panel New / Old, test defaults.
 2026-11-21: + C3 + C4 in the same file (no new hooks): 60-session demand / supply zones + dated naked POCs from the vixmap
 file's "zones", per-minute VIX option volume bars, and a whales-vs-crowd pane (lots) + tape box from vix_whales_live.json
 (whales feed). Only while the Strike map is ON; off = nothing drawn or fetched.
@@ -47,7 +48,8 @@ BK = open(os.path.join(HERE, "tg_books.js"), encoding="utf-8").read()   # 2026-1
 FS = open(os.path.join(HERE, "tg_spot.js"), encoding="utf-8").read()   # 2026-12-01 Fast spot v2 (display only)
 DT = open(os.path.join(HERE, "tg_dtrade.js"), encoding="utf-8").read()   # 2026-12-02 Day trade tab (top 5, live price)
 GB = open(os.path.join(HERE, "tg_gb1.js"), encoding="utf-8").read()   # 2026-12-02 GB1 building strike + zero gamma (display only)
-MOD = MOD.replace("__TG_PAGE_V__", "test-" + hashlib.sha256((MOD + UI + DL + LN + PF + CO + SM + VS + FP + OP + BK + FS + DT + GB).encode("utf-8")).hexdigest()[:12])
+LD = open(os.path.join(HERE, "tg_ladder.js"), encoding="utf-8").read()   # 2026-12-03 LAD strike ladder, middle panel (display only)
+MOD = MOD.replace("__TG_PAGE_V__", "test-" + hashlib.sha256((MOD + UI + DL + LN + PF + CO + SM + VS + FP + OP + BK + FS + DT + GB + LD).encode("utf-8")).hexdigest()[:12])
 H = P
 def rep(old, new, count=1):
     global H
@@ -109,7 +111,7 @@ rep("let MAP_T1 = 16*60; const MAP_T0 = 8*60, MAP_STEP = 2, MAP_SUB = 2, MAP_OPE
     "let MAP_T1 = 16*60; const MAP_T0 = 8*60, MAP_STEP = 2, MAP_SUB = 2, MAP_OPEN = 9*60+30;   // TEST: MAP_T1 is let (A5)")
 # 3. module after PHI
 anchor = "const PHI = x => Math.exp(-x*x/2)*0.398942280401433;\n"
-rep(anchor, anchor + MOD + "\n" + DL + "\n" + LN + "\n" + PF + "\n" + CO + "\n" + SM + "\n" + VS + "\n" + FP + "\n" + OP + "\n" + BK + "\n" + FS + "\n" + DT + "\n" + GB + "\n")
+rep(anchor, anchor + MOD + "\n" + DL + "\n" + LN + "\n" + PF + "\n" + CO + "\n" + SM + "\n" + VS + "\n" + FP + "\n" + OP + "\n" + BK + "\n" + FS + "\n" + DT + "\n" + GB + "\n" + LD + "\n")
 # 4. E2 inside smileBeta
 rep("function smileBeta(k,S,dte){ if(!SB) return null; ",
     "function smileBeta(k,S,dte){ if(!SB) return null; if(TG.e2){ const bs=tgBetaSmooth(k,S,dte); if(bs!=null) return bs; } ")
@@ -298,6 +300,17 @@ rep('  try{ tgFsPaint(); }catch(e){ console.error(e); }   // TEST FS\n', '  try{
 #     and the option rows of every chart (CSS above, body.hmin). Title text says so. Display only.
 rep('hb.title=on?"Show the full top bar":"Shrink the top bar";', 'hb.title=on?"Show the yellow bar, top bar and chart options":"Hide the yellow bar, top bar and chart options (more room for the charts)";   /* TEST compact */')
 rep('aria-label="Shrink the top bar" title="Shrink the top bar">&#9650;</button>', 'aria-label="Hide the yellow bar, top bar and chart options" title="Hide the yellow bar, top bar and chart options (more room for the charts)">&#9650;</button>')
+# 28. (2026-12-03) LAD STRIKE LADDER (tg_ladder.js): the Map tab's middle panel becomes a FZN Joe-style dealer position
+#     strike profile with a New / Old switch (New ON by default). New = data/test/ladder_live.json (ladder_feed.py, rule lad-v1:
+#     our sign rule + decoded spread packages, dealer side, 0DTE or 0+1DTE by the Gamma book); Old = production drawBreakdown,
+#     unchanged. The read-out text under it is hidden on the test page. First-load defaults (once): Gamma 0DTE, right map
+#     Vanna on All, basis OI + vol, Smile ON. Display only: buildMap and every map number are unchanged.
+rep('<section class="pane" id="mapBreakPane"><div class="phead"><h2>Breakdown by strike</h2><span class="sp"></span>',
+    '<style>#mapBreakPane{grid-template-rows:auto minmax(0,1fr)!important}#mapBreakPane .mapread{display:none!important}#mapBreakPane .body{position:relative}#tgLadTip{position:absolute;z-index:6;background:#0b0f14f2;border:1px solid #39465a;border-radius:8px;padding:8px 11px;color:#f2f5f8;pointer-events:none;min-width:150px}</style>'
+    '<section class="pane" id="mapBreakPane"><div class="phead"><h2>Strikes</h2><div class="seg" role="group" id="tgLadSeg" title="TEST LAD: New = dealer position by strike from the tape (our sign rule + decoded spreads; calls blue, puts orange, white diamond = net, outline = net 30 min ago, red = fading). Old = the production breakdown (naive OI / volume book). Tap a strike for numbers."><button data-v="new" aria-pressed="true">New</button><button data-v="old" aria-pressed="false">Old</button></div><span class="sp"></span>')
+rep('<div class="body"><canvas id="mapBreakC"></canvas></div>', '<div class="body"><canvas id="mapBreakC"></canvas><div id="tgLadTip" hidden></div></div>')
+rep('  drawBreakdown("mapBreakC",se,d,g);\n', '  if(st.ladMode==="old") drawBreakdown("mapBreakC",se,d,g); else tgLadDraw("mapBreakC",se,d,g);   // TEST LAD\n')
+rep('<dt>Breakdown by strike</dt><dd>', '<dt>Strikes (TEST, New / Old)</dt><dd><b>New</b> (default): dealer position at each strike from today&rsquo;s trades &mdash; blue = calls, orange = puts, white diamond = net (calls + puts carry the same gamma), outline diamond = the net 30 minutes ago, red diamond + red tick on the right = <b>fading</b> (after 11:00 the net is down 20%+ from its peak and lost 150+ contracts in 30 minutes, usually credit spreads being bought back). Signs come from our rule: single trades at or near the bid / ask, plus spread packages (verticals, flies, condors, iron condors) read as one trade. Right of the middle line = dealers long, left = short. 0DTE book on the Gamma map = today&rsquo;s expiry only; Week / All = today&rsquo;s + tomorrow&rsquo;s. Tap a strike for calls / puts / net / 30 min ago / open. <b>Old</b> = the production breakdown below. The text read-out is hidden on the test page.</dd>\n          <dt>Breakdown by strike</dt><dd>')
 # 12. UI script before </body>
 rep("\n})();\n</script>\n</body>", "\n" + UI + "\n})();\n</script>\n</body>")
 open(out, "w", encoding="utf-8", newline="\n").write(H)
