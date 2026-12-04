@@ -6,7 +6,9 @@ Rules (plain words):
 - Weekly bars (Mon-Fri; the current week counts as "week so far"). RSI(14, Wilder) and MACD(12/26/9) on weekly closes.
 - A swing low / high = a week whose low (high) beats the 2 weeks before it and is not beaten by the 1-2 weeks after it.
 - Bullish: the newest swing low (in the last 4 finished weeks) is LOWER than an earlier swing low 4-40 weeks before
-  it, but RSI there is HIGHER -> selling pressure is fading. Bearish = the mirror at swing highs.
+  it, but RSI there is HIGHER -> selling pressure is fading. Bearish = the mirror at swing highs. RSI / MACD are read
+  at their own low (high) within 1 week either side of each price swing, not only on the swing week itself, and RSI
+  must differ by at least RSI_GAP points.
 - Grade A: RSI + MACD line + MACD histogram all disagree with price. Grade B: RSI + one of the two MACD measures.
 - Trigger: bullish = a weekly close above the high of the newest swing-low week; bearish = a close below the low of
   the newest swing-high week. "confirmed" = already happened; "waiting" = not yet; "late" = price already moved
@@ -27,6 +29,9 @@ LEFT, RIGHT = 2, 2  # swing week must beat LEFT weeks before; RIGHT weeks after 
 RECENT = 5  # newest swing point within the last RECENT-1 finished weeks
 GAP_MIN, GAP_MAX = 4, 40  # weeks between the two swing points
 LOOKBACK = 45  # swing points searched in the last LOOKBACK weeks
+RSI_GAP = 2.0  # RSI must disagree by at least this many points (37.3 -> 37.6 is noise, not a divergence)
+WIN = 1  # momentum is read at its own peak / trough within +-WIN weeks of each price swing (2026-12-04 PFE fix:
+#          a one-week price spike that closes lower must not count as "RSI lower" when RSI peaked the week before)
 MIN_WEEKS = 70  # MACD needs ~35 weeks to settle + the lookback
 LATE_PCT = 25.0
 FLAT_PCT = 8.0
@@ -111,6 +116,17 @@ def _is_pivot(arr: np.ndarray, i: int, low: bool) -> bool:
     return bool(arr[i] > left.max() and arr[i] >= right.max())
 
 
+def _ext(x: np.ndarray, i: int, low: bool) -> tuple[float, int]:
+    """Lowest (bull) / highest (bear) value of an indicator within +-WIN weeks of week i, and its week index."""
+    lo_i, hi_i = max(0, i - WIN), min(len(x), i + WIN + 1)
+    seg = x[lo_i:hi_i]
+    ok = np.isfinite(seg)
+    if not ok.any():
+        return float("nan"), i
+    k = int(np.nanargmin(seg) if low else np.nanargmax(seg))
+    return float(seg[k]), lo_i + k
+
+
 def find(wh: np.ndarray, wl: np.ndarray, wc: np.ndarray) -> list[dict[str, Any]]:
     """Divergences on one stock's weekly bars (0, 1 or 2 hits: bull and/or bear). Indices refer to the week arrays."""
     n = len(wc)
@@ -133,9 +149,12 @@ def find(wh: np.ndarray, wl: np.ndarray, wc: np.ndarray) -> list[dict[str, Any]]
         sgn = 1 if low else -1  # bull: indicator higher at the lower price low
         if not (arr[i2] < arr[i1] if low else arr[i2] > arr[i1]):
             continue
-        rd = sgn * (r[i2] - r[i1]) > 0
-        md = sgn * (m[i2] - m[i1]) > 0
-        hd = sgn * (h[i2] - h[i1]) > 0
+        (r1, k1), (r2, k2) = _ext(r, i1, low), _ext(r, i2, low)
+        m1, m2 = _ext(m, i1, low)[0], _ext(m, i2, low)[0]
+        h1, h2 = _ext(h, i1, low)[0], _ext(h, i2, low)[0]
+        rd = sgn * (r2 - r1) >= RSI_GAP
+        md = sgn * (m2 - m1) > 0
+        hd = sgn * (h2 - h1) > 0
         if not (rd and (md or hd)):
             continue
         trig = float(wh[i2] if low else wl[i2])
@@ -147,9 +166,8 @@ def find(wh: np.ndarray, wl: np.ndarray, wc: np.ndarray) -> list[dict[str, Any]]
             "side": side, "i1": i1, "i2": i2, "grade": "A" if (md and hd) else "B",
             "line": bool(md), "hist": bool(hd),
             "status": "late" if late else "confirmed" if confirmed else "waiting",
-            "px1": float(arr[i1]), "px2": float(arr[i2]), "rsi1": float(r[i1]), "rsi2": float(r[i2]),
-            "rsi_now": float(r[-1]), "macd1": float(m[i1]), "macd2": float(m[i2]),
-            "hist1": float(h[i1]), "hist2": float(h[i2]), "trigger": trig,
+            "px1": float(arr[i1]), "px2": float(arr[i2]), "rsi1": r1, "rsi2": r2, "k1": k1, "k2": k2,
+            "rsi_now": float(r[-1]), "macd1": m1, "macd2": m2, "hist1": h1, "hist2": h2, "trigger": trig,
             "to_trigger": 100.0 * (trig / last - 1.0), "moved": moved, "weeks_apart": i2 - i1,
             "weeks_ago": n - 1 - i2,
             "extreme": bool(r[i1] <= 35) if low else bool(r[i1] >= 65),
@@ -202,9 +220,10 @@ def scan(universe: list[dict[str, Any]], bars: dict[str, tuple[list[date], np.nd
             r, m, h = hit.pop("_r"), hit.pop("_m"), hit.pop("_h")
             row = {"sym": sym, "name": u.get("name"), "sector": u.get("sector"), "industry": u.get("industry"),
                    "last": _r(wc[-1]), "dvol": _r((u.get("dvol") or 0) / 1e6, 1), "d1": wk[hit["i1"]].isoformat(),
-                   "d2": wk[hit["i2"]].isoformat(), "c1": hit["i1"] - s0, "c2": hit["i2"] - s0}
+                   "d2": wk[hit["i2"]].isoformat(), "c1": hit["i1"] - s0, "c2": hit["i2"] - s0,
+                   "r1": hit["k1"] - s0, "r2": hit["k2"] - s0}
             for k, v in hit.items():
-                if k in ("i1", "i2"):
+                if k in ("i1", "i2", "k1", "k2"):
                     continue
                 row[k] = _r(v, 3 if k.startswith(("macd", "hist")) else 2) if isinstance(v, float) else v
             row["chart"] = {"w": [d.isoformat() for d in wk[s0:]], "c": _arr(wc[s0:]), "h": _arr(wh[s0:]),

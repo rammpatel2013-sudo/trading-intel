@@ -139,7 +139,8 @@ function chart(r){
   for(const v of [30,50,70]) s+=`<line x1="${L}" x2="${W-R}" y1="${ry(v)}" y2="${ry(v)}" stroke="#2b4170" ${v===50?'stroke-dasharray="3 4"':""}/><text x="${L-5}" y="${ry(v)+5}" fill="#C3CFE3" font-size="13" text-anchor="end">${v}</text>`;
   d="";c.rsi.forEach((v,i)=>{if(v!=null)d+=(d?"L":"M")+sx(i).toFixed(1)+" "+ry(v).toFixed(1);});
   s+=`<path d="${d}" fill="none" stroke="var(--blue)" stroke-width="2"/>`;
-  s+=`<line x1="${sx(r.c1)}" y1="${ry(c.rsi[r.c1])}" x2="${sx(r.c2)}" y2="${ry(c.rsi[r.c2])}" stroke="${col}" stroke-width="3"/><circle cx="${sx(r.c1)}" cy="${ry(c.rsi[r.c1])}" r="5" fill="${col}"/><circle cx="${sx(r.c2)}" cy="${ry(c.rsi[r.c2])}" r="5" fill="${col}"/>`;
+  const q1=r.r1==null?r.c1:r.r1,q2=r.r2==null?r.c2:r.r2;
+  s+=`<line x1="${sx(q1)}" y1="${ry(c.rsi[q1])}" x2="${sx(q2)}" y2="${ry(c.rsi[q2])}" stroke="${col}" stroke-width="3"/><circle cx="${sx(q1)}" cy="${ry(c.rsi[q1])}" r="5" fill="${col}"/><circle cx="${sx(q2)}" cy="${ry(c.rsi[q2])}" r="5" fill="${col}"/>`;
   s+=`<text x="${L+4}" y="${y2+15}" fill="#C3CFE3" font-size="14">RSI (14 weeks)</text>`;
   // MACD
   s+=`<line x1="${L}" x2="${W-R}" y1="${hy(0)}" y2="${hy(0)}" stroke="#2b4170"/>`;

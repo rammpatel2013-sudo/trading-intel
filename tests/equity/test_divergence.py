@@ -110,3 +110,19 @@ def test_mcp_scan_filters() -> None:
     one = dt.scan(o, name="aaa")
     assert one["rows"][0]["chart"] == {"c": [1]} and "chart" not in dt.scan(o)["rows"][0]
     assert "note" in dt.scan(o, name="zzz")
+
+
+def test_spike_week_is_not_a_bearish_divergence() -> None:
+    """PFE 2026-11-06: the price high came from a one-week spike that closed lower; RSI had peaked the week before
+    ABOVE the earlier high's RSI, so there is no divergence (2026-12-04 fix: RSI read within +-1 week)."""
+    c = np.array([25.85, 25.19, 25.09, 25.18, 25.48, 25.65, 25.65, 26.44, 27.22, 27.58, 26.65, 27.65, 27.05, 26.58,
+                  26.97, 27.04, 28.32, 26.92, 27.56, 27.0, 26.33, 25.68, 25.33, 25.9, 26.18, 26.04, 26.21, 25.21,
+                  24.29, 24.32, 24.17, 25.05, 24.54, 25.01, 26.76, 26.79, 28.07, 27.96, 28.45, 27.72, 27.66, 28.67,
+                  27.8, 28.28, 29.58, 30.03, 30.52, 29.39, 28.89, 27.4, 28.52, 28.32])
+    h = np.array([26.19, 26.65, 25.4, 25.3, 26.01, 25.89, 26.31, 26.83, 27.37, 27.94, 27.87, 27.67, 27.61, 27.41,
+                  27.76, 27.81, 28.75, 28.23, 27.67, 27.85, 27.58, 26.75, 26.18, 26.15, 26.54, 26.21, 26.49, 26.42,
+                  25.31, 24.57, 24.41, 25.65, 25.19, 25.5, 26.76, 27.2, 28.44, 28.58, 29.21, 28.15, 28.19, 28.85,
+                  28.95, 28.29, 29.88, 30.44, 30.67, 31.44, 29.77, 29.28, 28.67, 28.92])
+    lead = np.linspace(22.0, 25.8, 30)  # warm-up weeks so MIN_WEEKS is met
+    wc, wh = np.concatenate([lead, c]), np.concatenate([lead + 0.3, h])
+    assert not [x for x in dv.find(wh, wc - 0.3, wc) if x["side"] == "bear"]
