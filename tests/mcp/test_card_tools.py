@@ -62,8 +62,8 @@ def _card() -> dict:
 def test_page_has_every_number_and_no_scripts():
     page = card_tools._render(_card())
     assert "<script" not in page.lower()
-    for s in ("7,592", "7,645", "7,561", "7,602", "7,634", "7,700", "7,600", "76%", "+53 pts", "Overnight change",
-              "updated overnight", "Where each number comes from", "<svg", "08:35 FORWARD"):
+    for s in ("7,592", "7,645", "7,561", "7,602", "7,634", "7,700", "7,600", "76%", "+53 pts", "What changed",
+              "updated overnight", "Where each number comes from", "<svg", "SPX forward"):
         assert s in page, s
     assert "Checks passed" in page
 
@@ -75,7 +75,7 @@ def test_page_shows_a_failed_check():
     c["odds_reasons"] = ["hole: 7,560-7,570 has 0.0% vs ~4.1% for a smooth curve"]
     c["overnight"]["vol"]["7d"]["flag"] = "spike"
     page = card_tools._render(c)
-    assert "Check:" in page and "hole: 7,560" in page and "did not change overnight" in page
+    assert 'class="dot a"' in page and "hole: 7,560" in page and "did not change overnight" in page
     assert "VOL SPIKE" in page and "08:35 pull" in page
     json.dumps(c)                                   # card data stays JSON-safe for the MCP tool
     assert Path(card_tools.REPO / "scripts" / "odte_card_report.py").exists()

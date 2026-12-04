@@ -162,6 +162,16 @@ def headline(c: dict[str, Any]) -> str:
 
 
 def overnight_html(c: dict[str, Any]) -> str:
+    rows = overnight_rows(c)
+    if not rows:
+        return ""
+    body = "".join(f'<div class="it"><span class="k" style="padding-top:3px">{E(n)}</span><div>{t}</div></div>'
+                   for n, t in rows)
+    return f'<div class="sec"><h2>Overnight change</h2><span class="k">08:35 vs 08:35</span></div><div class="on">{body}</div>'
+
+
+def overnight_rows(c: dict[str, Any]) -> list[tuple[str, str]]:
+    """(name, value HTML) rows of what changed overnight - shared by the card and the standard page (2026-12-04)."""
     on = c.get("overnight") or {}
     rows = []
     gap = on.get("gap_pts")
@@ -201,11 +211,7 @@ def overnight_html(c: dict[str, Any]) -> str:
                      "<span class='sub'>(SPX prints 20:15 → 09:25)</span>"))
     if on.get("prev_straddle"):
         rows.append(("Expected move", f"today <b>±{c['straddle']:,.0f}</b> vs ±{on['prev_straddle']:,.0f} yesterday"))
-    if not rows:
-        return ""
-    body = "".join(f'<div class="it"><span class="k" style="padding-top:3px">{E(n)}</span><div>{t}</div></div>'
-                   for n, t in rows)
-    return f'<div class="sec"><h2>Overnight change</h2><span class="k">08:35 vs 08:35</span></div><div class="on">{body}</div>'
+    return rows
 
 
 def checks_html(c: dict[str, Any]) -> str:

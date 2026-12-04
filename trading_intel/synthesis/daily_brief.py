@@ -1469,4 +1469,6 @@ def build_brief_html(session: Session, settings: Settings | None = None) -> tupl
         ctx["checks"] = run_checks(session, ctx)
     except Exception:  # noqa: BLE001 — the audit must never block the brief
         log.warning("daily_brief.checks_failed", exc_info=True)
-    return render_html(ctx), ctx
+    from trading_intel.synthesis.brief_v2 import render_v2  # 2026-12-04: standard report look (old page = render_html)
+
+    return render_v2(ctx), ctx

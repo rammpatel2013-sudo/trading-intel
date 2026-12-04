@@ -37,7 +37,6 @@ from trading_intel.market.odte_card_render import (  # noqa: E402 - 2026-11-24: 
     headline,
     map_svg,
     overnight_html,
-    render,
     render_section,
     since_html,
     since_morning,
@@ -86,13 +85,15 @@ def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     stem = OUT_DIR / f"odte_card_{c['session']}_{datetime.now():%H%M}{'_live' if a.live else ''}"
     page = stem.with_suffix(".html")
-    page.write_text(render(c), encoding="utf-8")
+    from trading_intel.market.odte_card_v2 import render_v2  # 2026-12-04: standard report look
+    page.write_text(render_v2(c), encoding="utf-8")
     png = stem.with_suffix(".png")
     try:
         from playwright.sync_api import sync_playwright
         with sync_playwright() as pw:
             b = pw.chromium.launch()
-            pg = b.new_page(viewport={"width": 390, "height": 900}, java_script_enabled=False)
+            pg = b.new_page(viewport={"width": 390, "height": 900}, java_script_enabled=False,
+                            color_scheme="light", device_scale_factor=2)
             pg.goto(page.as_uri())
             pg.screenshot(path=str(png), full_page=True)
             b.close()

@@ -513,7 +513,13 @@ def build(
     as_of = rep.get("as_of", date.today().isoformat())
     stem = "flow" if side == "both" else f"flow_{side}"
     path = _OUT / f"{stem}_{as_of}.html"
-    path.write_text(render_html(rep, llm_note=note, side=side), encoding="utf-8")
+    if side in ("equity", "index"):  # 2026-12-04: standard report look (old page = render_html)
+        from trading_intel.flow.page_v2 import render_v2
+
+        page = render_v2(scope_rep(rep, side), side=side, findings=key_findings(rep, side=side), llm_note=note)
+    else:
+        page = render_html(rep, llm_note=note, side=side)
+    path.write_text(page, encoding="utf-8")
     return path
 
 

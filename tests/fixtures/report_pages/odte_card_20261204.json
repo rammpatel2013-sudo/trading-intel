@@ -1,0 +1,251 @@
+{
+ "symbol": "SPX",
+ "found": true,
+ "session": "2026-12-04",
+ "book_day": "2026-12-04",
+ "book_kind": "am",
+ "label": "Fri 12/04 08:35 book",
+ "book_time": "2026-12-04T08:35",
+ "centre": 7370.6,
+ "forward": 7370.6,
+ "prior_close": 7406.41,
+ "prior_close_ts": "2026-12-03T19:01+00:00",
+ "latest": {
+  "spot": 7351.92,
+  "ts": "2026-12-04T09:45",
+  "after_book": true
+ },
+ "regime": {
+  "key": "neg",
+  "line": "NEGATIVE GAMMA \u00b7 BELOW BOTH SWITCHES \u00b7 MOVES FEED THEMSELVES"
+ },
+ "switch_0dte": 7385.4,
+ "board_switch": 7428.9,
+ "board_switch_after_open": null,
+ "am_settled_today": false,
+ "gamma": {
+  "at_centre": -32.456,
+  "down_1pct": -59.997,
+  "up_1pct": 9.006
+ },
+ "dealer_sign": "naive: dealers long the calls, short the puts",
+ "levels": {
+  "cap": {
+   "strike": 7500.0,
+   "call_oi": 16782,
+   "put_oi": 3878
+  },
+  "floor": {
+   "strike": 7300.0,
+   "call_oi": 5763,
+   "put_oi": 14420
+  },
+  "steps": [
+   {
+    "strike": 7250.0,
+    "call_oi": 2148,
+    "put_oi": 9724
+   },
+   {
+    "strike": 7350.0,
+    "call_oi": 4489,
+    "put_oi": 11559
+   },
+   {
+    "strike": 7400.0,
+    "call_oi": 12470,
+    "put_oi": 16787
+   },
+   {
+    "strike": 7450.0,
+    "call_oi": 8113,
+    "put_oi": 3761
+   }
+  ],
+  "air_pockets": [],
+  "biggest_total_oi": 29257
+ },
+ "straddle": 48.35,
+ "straddle_strike": 7370.0,
+ "atm_iv": 0.2823,
+ "one_sigma": [
+  7310.1,
+  7431.1
+ ],
+ "ranges": {
+  "50%": [
+   7336.0,
+   7411.2
+  ],
+  "70%": [
+   7310.6,
+   7430.2
+  ],
+  "80%": [
+   7291.4,
+   7443.3
+  ]
+ },
+ "three_ways": {
+  "edges": [
+   7300.0,
+   7385.4
+  ],
+  "break": 12.0,
+  "range": 45.2,
+  "pop": 42.8
+ },
+ "odds_quality": "smile",
+ "odds_reasons": [],
+ "overnight": {
+  "gap_pts": -35.8,
+  "prev_straddle": 52.2,
+  "gap_x_prev_move": -0.69,
+  "vol": {
+   "7d": {
+    "now": 16.59,
+    "prev": 14.64,
+    "change": 1.95,
+    "pct_rank": 73,
+    "n": 30,
+    "flag": "normal"
+   },
+   "30d": {
+    "now": 14.93,
+    "prev": 14.31,
+    "change": 0.62,
+    "pct_rank": 70,
+    "n": 30,
+    "flag": "normal"
+   }
+  },
+  "oi": {
+   "changed_pct": null,
+   "updated": false,
+   "top": [
+    {
+     "strike": 7400.0,
+     "side": "puts",
+     "change": 16787
+    },
+    {
+     "strike": 7300.0,
+     "side": "puts",
+     "change": 14420
+    },
+    {
+     "strike": 7400.0,
+     "side": "calls",
+     "change": 12470
+    }
+   ]
+  },
+  "prev_book_day": "2026-12-03",
+  "vol_since_close": {
+   "close": 13.3,
+   "now": 14.93,
+   "change": 1.63,
+   "source": "previous day 17:05 snapshot (vendor IV) vs our 08:35 IV"
+  },
+  "session": {
+   "session": "2026-12-04",
+   "from": "2026-12-03T16:00",
+   "to": "2026-12-04T09:30",
+   "etfs": {
+    "SPY": {
+     "prior_close": 739.18,
+     "high": 740.2,
+     "low": 737.15,
+     "last": 738.21,
+     "drift_pct": -0.13,
+     "high_pct": 0.14,
+     "low_pct": -0.27,
+     "bars": 223
+    },
+    "QQQ": {
+     "prior_close": 672.16,
+     "high": 673.52,
+     "low": 670.27,
+     "last": 672.28,
+     "drift_pct": 0.02,
+     "high_pct": 0.2,
+     "low_pct": -0.28,
+     "bars": 234
+    },
+    "IWM": {
+     "prior_close": 276.71,
+     "high": 276.91,
+     "low": 276.27,
+     "last": 276.6,
+     "drift_pct": -0.04,
+     "high_pct": 0.07,
+     "low_pct": -0.16,
+     "bars": 83
+    }
+   },
+   "tape": {
+    "prints": 11775,
+    "contracts": 76028,
+    "premium_musd": 157.0,
+    "call_pct": 49.8,
+    "bought_pct": 49.0,
+    "by_session": {
+     "gth": 8888,
+     "pre": 2887
+    }
+   },
+   "source": "bars_1m cvforge_mas (extended hours) vs equity_bars prior close; tas_prints gth + pre"
+  }
+ },
+ "if_then": [
+  {
+   "icon": "up",
+   "if": "Back over 7,385",
+   "then": "Friday's switch: moves slow between the switches."
+  },
+  {
+   "icon": "up",
+   "if": "Back over 7,429",
+   "then": "The board switch: the whole board turns positive gamma; pushes calm."
+  },
+  {
+   "icon": "up",
+   "if": "Near 7,500",
+   "then": "Cap: the most call open interest above price (16,782)."
+  },
+  {
+   "icon": "range",
+   "if": "Holds 7,350 to 7,385",
+   "then": "Range day between the nearest levels."
+  },
+  {
+   "icon": "down",
+   "if": "Loses 7,350",
+   "then": "Next big put level is the 7,300 floor (14,420 put OI)."
+  },
+  {
+   "icon": "down",
+   "if": "Loses 7,300",
+   "then": "Below the floor; the 80% close range ends at 7,291. Under the switches dealers are short gamma: their hedging adds to the move."
+  }
+ ],
+ "checks": {
+  "one_centre": true,
+  "forward_spread_pts": 0.2,
+  "oi_updated": false,
+  "front_is_today": true,
+  "smile_points": 142
+ },
+ "sources": {
+  "forward": "Fri 12/04 08:35 book (prices Fri 12/04 08:35): call minus put mid prices at the 5 strikes nearest the money (put-call parity)",
+  "prior_close": "greeks_snapshots, last SPX spot before the book (2026-12-03T19:01+00:00)",
+  "straddle": "real mid prices, call + put at 7,370 (2026-12-04)",
+  "odds_ranges": "our IVs from Fri 12/04 08:35 book (prices Fri 12/04 08:35) mid prices, front expiry 2026-12-04, smoothed smile",
+  "switches": "gamma from our IVs and the book's open interest, centred on the forward (naive: dealers long the calls, short the puts)",
+  "levels": "open interest in Fri 12/04 08:35 book (prices Fri 12/04 08:35) (posted overnight = positions at the prior close), expiries 2026-12-04 to 2026-12-11, within 147 pts",
+  "overnight": "this morning's book vs the previous morning's (same 08:35 time), our own IVs",
+  "overnight_session": "SPY/QQQ/IWM extended-hours minute bars (CVForge) vs the prior close; SPX/SPXW overnight + pre-market prints on today's expiry (our tape)",
+  "one_sigma": "our arithmetic: forward x ATM IV x sqrt(time to settlement)"
+ },
+ "note": "descriptor, not a signal; risk-neutral odds are not a forecast"
+}

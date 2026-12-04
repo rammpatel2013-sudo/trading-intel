@@ -11,7 +11,6 @@ One book + one spot for every number (market.book_spot). Descriptor, not a signa
 """
 from __future__ import annotations
 
-import importlib.util
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -22,10 +21,10 @@ REPO = Path(__file__).resolve().parents[2]
 
 
 def _render(card: dict[str, Any]) -> str:
-    spec = importlib.util.spec_from_file_location("odte_card_report", REPO / "scripts" / "odte_card_report.py")
-    mod = importlib.util.module_from_spec(spec)          # type: ignore[arg-type]
-    spec.loader.exec_module(mod)                          # type: ignore[union-attr]
-    return mod.render(card)
+    """The phone page - 2026-12-04: the standard report look (market.odte_card_v2), same as the Telegram send."""
+    from trading_intel.market.odte_card_v2 import render_v2
+
+    return render_v2(card)
 
 
 def register(mcp: Any, settings: Any, session_factory: Any) -> None:  # noqa: ANN401
