@@ -113,3 +113,7 @@ def register(mcp: Any, settings: Any, session_factory: Any) -> None:  # noqa: AN
             return {"error": f"stages.json not reachable ({err})", "page": PAGE}
         return scan(o, view=view, name=name, n=max(1, min(int(n), 300)), stage=stage, min_score=int(min_score),
                     sort=sort, category=category)
+    # 2026-12-03: weekly RSI + MACD divergence scan, registered here so its ship never touches server.py
+    from trading_intel.mcp import divergence_tools
+
+    divergence_tools.register(mcp, settings, session_factory)

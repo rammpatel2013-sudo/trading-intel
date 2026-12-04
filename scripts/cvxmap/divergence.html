@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Divergence</title>
+<!-- Divergence tab (2026-12-03). Data: divergence.json written nightly by trading_intel/scheduler/jobs/divergence_scan.py
+     (weekly RSI + MACD divergences on liquid $5-50 stocks, our own end-of-day bars). A setup list, not a tested edge. -->
+<style>
+:root{--bg:#0A1426;--panel:#101d36;--line:#22355a;--txt:#F2F6FC;--dim:#C3CFE3;--blue:#5AA9FF;--green:#2ECC71;--red:#FF5A5F;--amber:#FFB547;--hdr:#16264a;--sel:#1d3463}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--txt);font:17px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding:8px 14px;border-bottom:1px solid var(--line)}
+h1{font-size:22px;margin:0}
+.asof{color:var(--dim);font-size:15px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
+.chip{background:var(--panel);border:1px solid var(--line);color:var(--txt);border-radius:16px;padding:4px 12px;font-size:15px;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#06101f;font-weight:700}
+.wrap{flex:1;min-height:0;display:grid;grid-template-columns:minmax(260px,1fr) minmax(420px,2.2fr) minmax(260px,1fr);gap:10px;padding:10px}
+.col{background:var(--panel);border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;min-height:0}
+.col h2{margin:0;padding:8px 12px;font-size:19px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:baseline}
+.col h2 small{font-size:14px;color:var(--dim);font-weight:400}
+.list{overflow:auto;flex:1;min-height:0}
+.grp{padding:6px 12px 2px;font-size:14px;color:var(--dim);text-transform:uppercase;letter-spacing:.04em;position:sticky;top:0;background:var(--panel);border-bottom:1px solid var(--line)}
+.it{display:grid;grid-template-columns:1fr 92px;gap:2px 8px;padding:7px 12px;border-bottom:1px solid var(--line);cursor:pointer}
+.it:hover{background:#15264a}.it.on{background:var(--sel);outline:2px solid var(--blue);outline-offset:-2px}
+.it b{font-size:19px}.it .px{font-size:17px;margin-left:6px}
+.it .sub{grid-column:1;font-size:14px;color:var(--dim)}
+.it svg{grid-row:1/3;grid-column:2;width:92px;height:40px}
+.pill{display:inline-block;border-radius:10px;padding:0 7px;font-size:13px;font-weight:700;margin-left:6px;vertical-align:2px}
+.p-confirmed{background:var(--green);color:#04140a}.p-waiting{background:var(--amber);color:#1c1200}.p-late{background:#5d6b86;color:#fff}
+.gA{color:#fff;background:#3a4f7d;border-radius:4px;padding:0 5px;font-size:13px;margin-left:4px}
+.mid{padding:8px 12px;overflow:auto}
+.mid h2{border:0;padding:0 0 4px}
+.say{font-size:18px;line-height:1.5;margin:4px 0 8px}
+.say .g{color:var(--green);font-weight:700}.say .r{color:var(--red);font-weight:700}.say .a{color:var(--amber);font-weight:700}
+#chart svg{width:100%;height:auto;display:block}
+.key{font-size:14px;color:var(--dim);margin:4px 0}
+.key i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin:0 4px 0 10px}
+#tip{position:fixed;pointer-events:none;background:#0d1a33;border:1px solid var(--blue);border-radius:8px;padding:6px 10px;font-size:15px;display:none;z-index:9}
+details{margin-top:8px}summary{cursor:pointer;font-weight:700;font-size:16px}
+details p{color:var(--dim);font-size:15px;margin:6px 0}
+.empty{padding:14px;color:var(--dim)}
+@media(max-width:900px){body{overflow:auto;height:auto}.wrap{grid-template-columns:1fr}.list{max-height:46vh}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Weekly divergence</h1>
+  <span class="asof" id="asof">loading...</span>
+  <div class="chips">
+    <button class="chip" id="fA" aria-pressed="false" title="Show only grade A: RSI and both MACD measures disagree with price">Grade A only</button>
+    <button class="chip" id="fLate" aria-pressed="false" title="Also show names that already moved more than 25% from the swing point">Show late</button>
+    <button class="chip" id="sNear" aria-pressed="false" title="Sort each group by distance to the trigger price (closest first) instead of by dollar volume">Closest to trigger</button>
+  </div>
+</header>
+<div class="wrap">
+  <section class="col"><h2>Turning up <small id="nBull"></small></h2><div class="list" id="bull"></div></section>
+  <section class="col mid" id="mid"><div class="empty">Pick a stock on the left or right.</div></section>
+  <section class="col"><h2>Turning down <small id="nBear"></small></h2><div class="list" id="bear"></div></section>
+</div>
+<div id="tip"></div>
+<script>
+"use strict";
+const S={o:null,sel:null,onlyA:false,late:false,near:false};
+const $=id=>document.getElementById(id);
+const f2=v=>v==null?"-":(Math.abs(v)>=100?v.toFixed(1):v.toFixed(2));
+const pct=v=>v==null?"-":(v>0?"+":"")+v.toFixed(1)+"%";
+const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const dd=s=>{const p=s.split("-");return MON[+p[1]-1]+" "+(+p[2]);};
+const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const GROUPS=[["confirmed","Confirmed - trigger already hit"],["waiting","Set up - waiting for the trigger"],["late","Late - already moved 25%+"]];
+
+function spark(r){
+  const c=r.chart.c.slice(-26),off=r.chart.c.length-c.length,W=92,H=40;
+  const v=c.filter(x=>x!=null),lo=Math.min(...v),hi=Math.max(...v),sx=i=>2+i*(W-4)/(c.length-1),sy=y=>H-3-(y-lo)/((hi-lo)||1)*(H-6);
+  let d="";c.forEach((y,i)=>{if(y!=null)d+=(d?"L":"M")+sx(i).toFixed(1)+" "+sy(y).toFixed(1);});
+  const col=r.side==="bull"?"var(--green)":"var(--red)";
+  const dot=k=>{const i=k-off;return i>=0&&i<c.length&&c[i]!=null?`<circle cx="${sx(i).toFixed(1)}" cy="${sy(c[i]).toFixed(1)}" r="3" fill="${col}"/>`:"";};
+  return `<svg viewBox="0 0 ${W} ${H}"><path d="${d}" fill="none" stroke="#9fb3d6" stroke-width="1.6"/>${dot(r.c1)}${dot(r.c2)}</svg>`;
+}
+function subline(r){
+  if(r.status==="confirmed") return `trigger ${f2(r.trigger)} hit &middot; ${pct(r.moved)} from swing`;
+  if(r.status==="late") return `${pct(r.moved)} from swing &middot; easy part gone`;
+  return `needs ${r.side==="bull"?"close above":"close below"} ${f2(r.trigger)} (${pct(r.to_trigger)})`;
+}
+function rows(side){
+  let rs=S.o.rows.filter(r=>r.side===side&&(!S.onlyA||r.grade==="A")&&(S.late||r.status!=="late"));
+  return rs;
+}
+function renderList(side){
+  const el=$(side),rs=rows(side);let h="";
+  for(const [st,label] of GROUPS){
+    let g=rs.filter(r=>r.status===st);if(!g.length)continue;
+    g=g.slice().sort(S.near?(a,b)=>Math.abs(a.to_trigger)-Math.abs(b.to_trigger):(a,b)=>(a.grade>b.grade)-(a.grade<b.grade)||b.dvol-a.dvol);
+    h+=`<div class="grp">${label} (${g.length})</div>`;
+    for(const r of g){const k=r.sym+"|"+r.side;
+      h+=`<div class="it${S.sel===k?" on":""}" data-k="${k}"><div><b>${esc(r.sym)}</b><span class="px">$${f2(r.last)}</span>${r.grade==="A"?'<span class="gA" title="RSI and both MACD measures agree">A</span>':""}</div>${spark(r)}<div class="sub">${subline(r)}</div></div>`;}
+  }
+  el.innerHTML=h||'<div class="empty">None with these filters.</div>';
+  $(side==="bull"?"nBull":"nBear").textContent=rs.length+" stocks";
+  el.querySelectorAll(".it").forEach(n=>n.onclick=()=>{S.sel=n.dataset.k;renderAll();});
+}
+function explain(r){
+  const up=r.side==="bull",ind=up?"higher":"lower",pr=up?"lower low":"higher high",cls=up?"g":"r";
+  const mac=r.line&&r.hist?"MACD agrees too (line and bars)":r.line?"the MACD line agrees":"the MACD bars agree";
+  let s=`<span class="${cls}">${up?"Selling is running out of steam.":"Buying is running out of steam."}</span> Price made a <b>${pr}</b> `+
+    `($${f2(r.px1)} the week of ${dd(r.d1)} &rarr; $${f2(r.px2)} the week of ${dd(r.d2)}), but RSI made a <b>${ind} ${up?"low":"high"}</b> `+
+    `(${r.rsi1.toFixed(0)} &rarr; ${r.rsi2.toFixed(0)}) and ${mac}.`;
+  const tw=up?`a week closing above <b>$${f2(r.trigger)}</b>`:`a week closing below <b>$${f2(r.trigger)}</b>`;
+  if(r.status==="confirmed") s+=` <span class="g">Confirmed:</span> the signal was ${tw} (the ${up?"high":"low"} of the ${dd(r.d2)} week) and price is now $${f2(r.last)}.`;
+  else if(r.status==="waiting") s+=` <span class="a">Not confirmed yet:</span> the signal is ${tw}, ${Math.abs(r.to_trigger).toFixed(1)}% from here ($${f2(r.last)}).`;
+  else s+=` <span class="a">Late:</span> price is already ${pct(r.moved)} from the swing point - most of the easy move may be done.`;
+  s+=` Weekly RSI now ${r.rsi_now.toFixed(0)}.`;
+  if(r.extreme) s+=up?" The first low was oversold (RSI 35 or less), which makes the setup cleaner.":" The first high was overbought (RSI 65 or more), which makes the setup cleaner.";
+  return s;
+}
+function chart(r){
+  const c=r.chart,n=c.c.length,W=760,L=48,R=10,T=8,P1=215,G=14,P2=110,P3=80,H=T+P1+G+P2+G+P3+22,iw=W-L-R,sx=i=>L+(i+0.5)*iw/n;
+  const up=r.side==="bull",col=up?"var(--green)":"var(--red)";
+  const pv=[...c.h,...c.l].filter(v=>v!=null);let lo=Math.min(...pv,r.trigger),hi=Math.max(...pv,r.trigger);const pad=(hi-lo)*0.04;lo-=pad;hi+=pad;
+  const rv=c.rsi.filter(v=>v!=null),rlo=Math.min(25,Math.min(...rv)-3),rhi=Math.max(75,Math.max(...rv)+3);
+  const py=v=>T+P1-(v-lo)/(hi-lo)*P1,y2=T+P1+G,ry=v=>y2+P2-(v-rlo)/(rhi-rlo)*P2,y3=y2+P2+G;
+  const hv=c.hist.filter(v=>v!=null).concat(c.macd.filter(v=>v!=null));const hm=Math.max(...hv.map(Math.abs))||1;const hy=v=>y3+P3/2-(v/hm)*(P3/2);
+  let s=`<svg viewBox="0 0 ${W} ${H}" id="csvg">`;
+  // price grid
+  for(let k=0;k<=4;k++){const v=lo+(hi-lo)*k/4,y=py(v);s+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="#1f3156"/><text x="${L-5}" y="${y+5}" fill="#C3CFE3" font-size="14" text-anchor="end">${f2(v)}</text>`;}
+  const bw=Math.max(2,iw/n*0.55);
+  for(let i=0;i<n;i++){if(c.h[i]==null)continue;const x=sx(i);s+=`<line x1="${x}" x2="${x}" y1="${py(c.h[i])}" y2="${py(c.l[i])}" stroke="#5d7299" stroke-width="${bw}"/>`;}
+  let d="";c.c.forEach((v,i)=>{if(v!=null)d+=(d?"L":"M")+sx(i).toFixed(1)+" "+py(v).toFixed(1);});
+  s+=`<path d="${d}" fill="none" stroke="#F2F6FC" stroke-width="2"/>`;
+  s+=`<line x1="${L}" x2="${W-R}" y1="${py(r.trigger)}" y2="${py(r.trigger)}" stroke="var(--amber)" stroke-width="2" stroke-dasharray="7 5"/><text x="${W-R-4}" y="${py(r.trigger)-6}" fill="var(--amber)" font-size="15" font-weight="700" text-anchor="end">trigger ${f2(r.trigger)}</text>`;
+  const pk=up?c.l:c.h;
+  s+=`<line x1="${sx(r.c1)}" y1="${py(pk[r.c1])}" x2="${sx(r.c2)}" y2="${py(pk[r.c2])}" stroke="${col}" stroke-width="3"/><circle cx="${sx(r.c1)}" cy="${py(pk[r.c1])}" r="6" fill="${col}"/><circle cx="${sx(r.c2)}" cy="${py(pk[r.c2])}" r="6" fill="${col}"/>`;
+  s+=`<text x="${L+4}" y="${T+16}" fill="#C3CFE3" font-size="15">Price (weekly bars, white = close)</text>`;
+  // RSI
+  s+=`<rect x="${L}" y="${ry(70)}" width="${iw}" height="${ry(30)-ry(70)}" fill="#14254a"/>`;
+  for(const v of [30,50,70]) s+=`<line x1="${L}" x2="${W-R}" y1="${ry(v)}" y2="${ry(v)}" stroke="#2b4170" ${v===50?'stroke-dasharray="3 4"':""}/><text x="${L-5}" y="${ry(v)+5}" fill="#C3CFE3" font-size="13" text-anchor="end">${v}</text>`;
+  d="";c.rsi.forEach((v,i)=>{if(v!=null)d+=(d?"L":"M")+sx(i).toFixed(1)+" "+ry(v).toFixed(1);});
+  s+=`<path d="${d}" fill="none" stroke="var(--blue)" stroke-width="2"/>`;
+  s+=`<line x1="${sx(r.c1)}" y1="${ry(c.rsi[r.c1])}" x2="${sx(r.c2)}" y2="${ry(c.rsi[r.c2])}" stroke="${col}" stroke-width="3"/><circle cx="${sx(r.c1)}" cy="${ry(c.rsi[r.c1])}" r="5" fill="${col}"/><circle cx="${sx(r.c2)}" cy="${ry(c.rsi[r.c2])}" r="5" fill="${col}"/>`;
+  s+=`<text x="${L+4}" y="${y2+15}" fill="#C3CFE3" font-size="14">RSI (14 weeks)</text>`;
+  // MACD
+  s+=`<line x1="${L}" x2="${W-R}" y1="${hy(0)}" y2="${hy(0)}" stroke="#2b4170"/>`;
+  for(let i=0;i<n;i++){const v=c.hist[i];if(v==null)continue;const y=hy(v),y0=hy(0);s+=`<rect x="${sx(i)-bw/2}" y="${Math.min(y,y0)}" width="${bw}" height="${Math.abs(y-y0)}" fill="${v>=0?"#2ECC71":"#FF5A5F"}" opacity=".75"/>`;}
+  d="";c.macd.forEach((v,i)=>{if(v!=null)d+=(d?"L":"M")+sx(i).toFixed(1)+" "+hy(v).toFixed(1);});
+  s+=`<path d="${d}" fill="none" stroke="#F2F6FC" stroke-width="1.6"/>`;
+  s+=`<text x="${L+4}" y="${y3+14}" fill="#C3CFE3" font-size="14">MACD (white line) and its bars</text>`;
+  for(let i=0;i<n;i+=Math.ceil(n/8)) s+=`<text x="${sx(i)}" y="${H-4}" fill="#C3CFE3" font-size="13" text-anchor="middle">${dd(c.w[i])}</text>`;
+  s+=`<line id="cur" x1="0" x2="0" y1="${T}" y2="${y3+P3}" stroke="#ffffff55" visibility="hidden"/>`;
+  s+=`<rect id="hit" x="${L}" y="${T}" width="${iw}" height="${y3+P3-T}" fill="transparent"/></svg>`;
+  return {svg:s,L,iw,n};
+}
+function renderMid(){
+  const r=S.o.rows.find(x=>x.sym+"|"+x.side===S.sel),m=$("mid");
+  if(!r){m.innerHTML='<div class="empty">Pick a stock on the left or right.</div>';return;}
+  const ch=chart(r);
+  m.innerHTML=`<h2><span>${esc(r.sym)} <span style="font-weight:400">$${f2(r.last)}</span><span class="pill p-${r.status}">${r.status}</span>${r.grade==="A"?'<span class="gA">grade A</span>':'<span class="gA" style="background:#2a3550">grade B</span>'}</span><small>${esc(r.name||"")} &middot; ${esc(r.industry||r.sector||"")} &middot; $${(r.dvol||0).toFixed(0)}M/day</small></h2>`+
+    `<p class="say">${explain(r)}</p><div id="chart">${ch.svg}</div>`+
+    `<div class="key"><i style="background:${r.side==="bull"?"var(--green)":"var(--red)"}"></i>the two swing points (price vs RSI slope the other way) <i style="background:var(--amber)"></i>trigger price &middot; hover or tap the chart for each week</div>`+
+    `<details><summary>How to read this tab</summary>`+
+    `<p><b>What it finds.</b> On weekly bars, price makes a new low but momentum (RSI, MACD) does not - so the sellers are weaker than the price suggests (bullish). The mirror at highs is bearish.</p>`+
+    `<p><b>Grade A</b> = RSI plus both MACD measures agree. <b>B</b> = RSI plus one MACD measure.</p>`+
+    `<p><b>Trigger.</b> Bullish: a weekly close above the high of the newest swing-low week. Bearish: a weekly close below the low of the newest swing-high week. Until then it is only a setup.</p>`+
+    `<p><b>Who is scanned.</b> Stocks priced $${S.o.filter.price_min}-${S.o.filter.price_max} trading at least 1M shares and $20M a day (20-day average); funds and stocks pinned by a pending buyout are left out. ${S.o.universe} stocks tonight.</p>`+
+    `<p><b>Caution.</b> This is a setup list, not a tested edge. The current week is not finished until Friday's close, so names can drop in or out during the week.</p></details>`;
+  const svg=$("csvg"),tip=$("tip"),cur=svg.getElementById("cur");
+  svg.getElementById("hit").addEventListener("mousemove",e=>{
+    const p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;const q=p.matrixTransform(svg.getScreenCTM().inverse());
+    const i=Math.max(0,Math.min(ch.n-1,Math.floor((q.x-ch.L)/ch.iw*ch.n)));const c=r.chart,x=ch.L+(i+0.5)*ch.iw/ch.n;
+    cur.setAttribute("x1",x);cur.setAttribute("x2",x);cur.setAttribute("visibility","visible");
+    tip.style.display="block";tip.style.left=(e.clientX+14)+"px";tip.style.top=(e.clientY+10)+"px";
+    tip.innerHTML=`<b>week of ${dd(c.w[i])}</b><br>close $${f2(c.c[i])} &middot; high ${f2(c.h[i])} &middot; low ${f2(c.l[i])}<br>RSI ${c.rsi[i]==null?"-":c.rsi[i].toFixed(1)} &middot; MACD ${c.macd[i]==null?"-":c.macd[i].toFixed(2)}`;});
+  svg.getElementById("hit").addEventListener("mouseleave",()=>{tip.style.display="none";cur.setAttribute("visibility","hidden");});
+}
+function renderAll(){renderList("bull");renderList("bear");renderMid();}
+function wire(id,key){$(id).onclick=()=>{S[key]=!S[key];$(id).setAttribute("aria-pressed",S[key]);renderAll();};}
+wire("fA","onlyA");wire("fLate","late");wire("sNear","near");
+fetch("divergence.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw new Error(r.status);return r.json();}).then(o=>{
+  S.o=o;
+  $("asof").textContent=`bars to ${o.asof}${o.week_partial?" (this week not finished yet)":""} · ${o.universe} liquid stocks $${o.filter.price_min}-${o.filter.price_max} · ${o.hits} setups`;
+  const first=o.rows.find(r=>r.side==="bull"&&r.status==="confirmed")||o.rows[0];
+  if(first) S.sel=first.sym+"|"+first.side;
+  renderAll();
+}).catch(e=>{$("asof").textContent="divergence.json not built yet ("+e.message+") - it is written each evening by the divergence_scan job.";});
+</script>
+</body>
+</html>
