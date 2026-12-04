@@ -10,6 +10,7 @@ from typing import Any
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from trading_intel.clients.symbols import normalize_symbol
 from trading_intel.equity.store import upsert
 from trading_intel.memory.models_desk import (
     DeskBar,
@@ -33,11 +34,12 @@ def _num(x: Any) -> float | None:  # noqa: ANN401
 
 # ── FINRA ───────────────────────────────────────────────────────────────
 def save_finra(session: Session, day: date, short: Mapping[str, tuple[float, float]]) -> int:
-    rows = [
-        {"date": day, "symbol": s, "short_volume": v[0], "short_exempt": None, "total_volume": v[1]}
-        for s, v in short.items()
-        if s and len(s) <= 16
-    ]
+    # FINRA writes class shares as BRK/B; our universe is BRK-B (2026-12-03 fix - they had no dark ratio)
+    rows = []
+    for raw, v in short.items():
+        s = normalize_symbol(raw)
+        if s and len(s) <= 16:
+            rows.append({"date": day, "symbol": s, "short_volume": v[0], "short_exempt": None, "total_volume": v[1]})
     return upsert(session, FinraShortVolume, rows, ["date", "symbol"], chunk=2000)
 
 

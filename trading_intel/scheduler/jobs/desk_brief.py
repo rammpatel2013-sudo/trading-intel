@@ -4,7 +4,8 @@ Runs after finra_dix (18:30, now keeps every symbol's FINRA row) and equity_dail
 bars). Steps: names (FMP company screener, weekly) -> universe (optionable + $5 + $10M a day) ->
 bars for names outside the S&P 1500 -> short-dated gamma (one CVForge SQL) -> build -> top-pick
 card -> our picks -> scorecard (ours + TailThatWagsDog's) -> desk_brief_daily row + the page
-http://192.168.1.211:8899/desk_brief.html. No Telegram. Descriptor only (rule 4); no AI (rule 7).
+http://192.168.1.211:8899/desk_brief.html. No Telegram. Then the AI setup scan (jobs/ai_setups.py, 2026-12-03),
+which does send a Telegram card. Descriptor only (rule 4); no AI (rule 7).
 """
 
 from __future__ import annotations
@@ -196,6 +197,13 @@ def run(
         "page": str(out_dir / PAGE),
     }
     bound.info("desk_brief.done", **{k: v for k, v in res.items() if k != "coverage"})
+    if fetch and cv is not None:  # 2026-12-03: AI setup scan rides on this task (no new DSM entry)
+        try:
+            from trading_intel.scheduler.jobs import ai_setups
+
+            res["ai_setups"] = ai_setups.run(session, settings, cv=cv, day=day, page_dir=out_dir, force=force)
+        except Exception as exc:  # the brief is done; a failed scan only logs
+            bound.warning("desk_brief.ai_setups_failed", error=str(exc)[:160])
     return res
 
 

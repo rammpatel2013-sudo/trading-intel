@@ -64,14 +64,51 @@ def run(session: Session, settings: Settings | None = None, *, day: date | None 
                 stored += save_bars_1m(session, rows)
             if PAUSE_S:
                 time.sleep(PAUSE_S)
+    quoted = premarket_quotes(session, day, syms, bound) if pull else 0
     res = G.gaps(session, day, syms)
     path = (out_dir or COCKPIT_DATA) / OUT
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(render(res), encoding="utf-8", newline="\n")
-    out = {"day": day.isoformat(), "names": len(syms), "bars_stored": stored, "failed": len(failed),
+    out = {"day": day.isoformat(), "names": len(syms), "bars_stored": stored, "schwab_quotes": quoted, "failed": len(failed),
            "up": len(res["up"]), "down": len(res["down"]), "page": str(path)}
     bound.info("gap_intel.done", **out)
     return out
+
+
+def premarket_quotes(session: Session, day: date, syms: list[str], bound=None, *, get=None, now=None) -> int:  # noqa: ANN001
+    """Names with no same-day bar before the open get one Schwab quote row (source 'schwab_quote').
+    Only before 09:30 ET (a later quote is not a pre-market price). Never raises; 0 when Schwab is not logged in."""
+    from datetime import datetime, time as dtime
+
+    from sqlalchemy import bindparam, text
+
+    from trading_intel.timeutils import eastern_now
+
+    now = now or eastern_now().replace(tzinfo=None)
+    if now.date() != day or now.time() >= dtime(9, 30) or now.time() < dtime(4, 0):
+        return 0
+    lo = datetime.combine(day, dtime(4, 0))
+    q = text("SELECT DISTINCT symbol FROM bars_1m WHERE symbol IN :syms AND ts >= :lo AND ts < :hi").bindparams(
+        bindparam("syms", expanding=True))
+    have = {r[0] for r in session.execute(q, {"syms": syms, "lo": lo, "hi": datetime.combine(day, dtime(9, 30))})}
+    missing = [s for s in syms if s not in have]
+    if not missing:
+        return 0
+    if get is None:
+        from trading_intel.clients.schwab_quotes import get_quotes as get
+    try:
+        quotes = get(missing)
+    except Exception as exc:  # noqa: BLE001 - quotes are a fallback only
+        if bound:
+            bound.warning("gap_intel.schwab_failed", error=str(exc)[:120])
+        return 0
+    ts = now.replace(second=0, microsecond=0)
+    rows = [{"symbol": s, "ts": ts, "source": "schwab_quote", "open": q["last"], "high": q["last"], "low": q["last"],
+             "close": q["last"], "volume": None} for s, q in quotes.items() if s in set(missing) and q.get("last")]
+    n = save_bars_1m(session, rows) if rows else 0
+    if bound:
+        bound.info("gap_intel.schwab_quotes", missing=len(missing), stored=n)
+    return n
 
 
 def main() -> None:

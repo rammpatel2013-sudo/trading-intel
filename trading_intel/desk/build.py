@@ -34,7 +34,7 @@ def gather(session: Session, day: date, *, universe: Sequence[str] | None = None
     und = store.load_und(session, und_days[0]) if und_days else {}
     syms = list(universe) if universe is not None else sorted(set(und) | set(BACKDROP))
     bars = store.load_bars(session, syms, day - timedelta(days=40), day)
-    dates, finra = store.load_finra(session, day, syms)
+    dates, finra = store.load_finra(session, day, syms, n=63)  # 3 months for the own-base read
     gamma = store.load_gamma(session, day)
     rows: dict[str, dict] = {}
     for s in syms:

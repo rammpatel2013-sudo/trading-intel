@@ -85,3 +85,24 @@ def test_job_pulls_and_page(session, tmp_path):
     assert dn["symbol"] == "ZZZ" and dn["earnings"].startswith("after close") and dn["tape_agrees"] is True
     page = (tmp_path / "gaps.html").read_text(encoding="utf-8")
     assert "AAOI" in page and "big for this name" in page and "earnings" in page
+
+
+def test_premarket_quotes_fill_names_without_todays_bars(session):
+    """2026-12-03: CVForge had no same-day pre-market bars for single stocks -> one Schwab quote row per name."""
+    from trading_intel.scheduler.jobs import gap_intel as J
+
+    _seed(session)
+    session.add(Bars1m(symbol="AAOI", ts=datetime(2026, 11, 27, 8, 0), source="cvforge_mas", close=104.0, volume=10))
+    session.commit()
+    asked = []
+
+    def fake_get(syms):
+        asked.extend(syms)
+        return {"ZZZ": {"last": 95.5}, "AAOI": {"last": 1.0}}
+
+    n = J.premarket_quotes(session, DAY, ["AAOI", "ZZZ"], get=fake_get, now=datetime(2026, 11, 27, 9, 20))
+    assert asked == ["ZZZ"] and n == 1
+    res = G.gaps(session, DAY, ["AAOI", "ZZZ"])
+    z = [r for r in res["down"] + res["up"] if r["symbol"] == "ZZZ"]
+    assert z and z[0]["gap_pct"] < 0
+    assert J.premarket_quotes(session, DAY, ["ZZZ"], get=fake_get, now=datetime(2026, 11, 27, 9, 45)) == 0

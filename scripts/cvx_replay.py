@@ -189,6 +189,24 @@ JS_PROJ = r"""(vars) => { const c=window.__cockpit, st=c.st, keep=[st.smileOn,st
   finally{ st.smileOn=keep[0]; st.clockVar=keep[1]; }
   return out; }"""
 
+# Seven tests v2 (2026-12-03, Mithil 12/01): every test centres on where each line will be at the close - the page's own
+# projected 15:50 column (same machinery as the Phase 3 gate) read at each replay step, per basis. No projected line = no trade.
+JS_PROJ15 = r"""(bases) => { const c=window.__cockpit, st=c.st, keep=st.basis, out={};
+  try{ const se=c.series('SPX'), d=st.live.SPX;
+    for(const b of bases){ st.basis=b; const g=c.buildMap('gamma',se,d,'0dte'), v=c.buildMap('vanna',se,d,'0dte');
+      if(!g||!v){ out[b]=null; continue; }
+      let i=-1; g.times.forEach((t,k)=>{ if(t<=950) i=k; }); let j=-1; v.times.forEach((t,k)=>{ if(t<=950) j=k; });
+      if(i<0||j<0){ out[b]=null; continue; }
+      const P=(m,f)=>m.prices[0]+f*m.dp;
+      let gpk=null, gv=-1e99; g.feats[i].pk.forEach(k=>{ if(g.grid[i][k]>gv){ gv=g.grid[i][k]; gpk=g.prices[k]; } });
+      out[b]={now:g.now, col:g.times[i], gz:g.feats[i].z.map(f=>P(g,f)), vz:v.feats[j].z.map(f=>P(v,f)), gpk}; } }
+  catch(e){ out.err=String(e); }
+  finally{ st.basis=keep; }
+  return out; }"""
+V2_COST = 1.20          # $ per contract per side: IBKR Fixed $0.65 + ~$0.55 exchange / clearing / regulatory (Mithil 12/01)
+V2_STOP, V2_TAKE = -300.0, 600.0   # test 7 (old fly) exits in $ per fly, v2 (Mithil 12/01); entry >= $1,800 credit and 14:00 time exit kept
+V2_SINCE_LIVE = "2026-12-04"       # first live v2 night; earlier v2 nights are the 10/28 -> back-fill = IN-SAMPLE (rules set after seeing them)
+
 # Charm by basis (2026-11-04): same three times; the 0DTE charm map under OI + vol, OI + signed and the Ledger book.
 # flips = colour changes in the charm column at that minute within ±50 pts of spot (stripes vs two slabs);
 # cz_now = charm flip nearest spot now; cz / gz = charm flip / gamma zero nearest spot on the projected 15:50 column.
@@ -465,7 +483,8 @@ def replay_page(args, day_iso, page_html, flow, flow_lines, oi, tmpl, week, ti_b
     frames = {v: [] for v, _ in VIEWS}
     fdir = out_dir / "frames"
     fdir.mkdir(parents=True, exist_ok=True)
-    res = {"times": times, "frames": frames, "console": [], "proj": {}, "basis": {}}
+    res = {"times": times, "frames": frames, "console": [], "proj": {}, "basis": {}, "proj15": {}}
+    v2_only = getattr(args, "v2_only", False)
 
     def serve(route):
         url = route.request.url.split("?")[0]
@@ -521,6 +540,12 @@ def replay_page(args, day_iso, page_html, flow, flow_lines, oi, tmpl, week, ti_b
             set_time(T)
             adv = page.evaluate(JS_ADVANCE)
             last = min(385, ((mm(T) - RTH_OPEN) // 5) * 5)
+            try:   # seven tests v2: the projected 15:50 lines as they stood at this minute, every basis
+                res["proj15"][T] = page.evaluate(JS_PROJ15, list(BASES))
+            except Exception as exc:
+                res["proj15"][T] = {"err": str(exc)[:200]}
+            if v2_only:
+                continue
             t0 = time.time()
             stt = None
             while time.time() - t0 < 240:
@@ -550,6 +575,10 @@ def replay_page(args, day_iso, page_html, flow, flow_lines, oi, tmpl, week, ti_b
             if n % 6 == 0 or T == times[-1]:
                 log("frame %s  snaps %s  density %s/%s%s  %.0fs (density waits %.0fs, views %.0fs)" % (T, adv.get("snaps"), stt and stt.get("n"),
                     len(range(0, last + 1, 5)), " TRIPPED" if stt and stt.get("tripped") else "", time.time() - t_start, t_den, t_shot))
+        if v2_only:
+            res["browser_s"] = round(time.time() - t_start)
+            browser.close()
+            return res
         res["view_state"] = page.evaluate(JS_VIEW, "charm")
         res["density"] = page.evaluate(JS_DEN_OUT)
         res["levels"] = page.evaluate(JS_LEVELS, list(BASES))
@@ -617,9 +646,13 @@ def render_end_card(lines, day_iso, out_dir):
 
 
 # ------------------------------------------------------------------ stage 4: seven locked tests
-def seven_tests(cols, quotes, spx_flow, basis):
+def seven_tests(cols, quotes, spx_flow, basis, proj=None, v2=False):
+    """v1: levels = the map column at the minute. v2 (2026-12-03): levels = the page's projected 15:50 column read at
+    the latest replay step <= the minute (proj = {minute: {"gz","vz","gpk"}}); test 7 exits at -$300 / +$600;
+    every trade pays V2_COST per contract per side; P/L reported net."""
     col = {c["t"]: c for c in cols}
     F = spx_flow
+    pmins = sorted(proj) if (v2 and proj) else []
 
     def spot_at(m):
         for q in range(4):
@@ -629,13 +662,21 @@ def seven_tests(cols, quotes, spx_flow, basis):
         return None
 
     def lv(m):
-        t = m - (m % 2)
-        while t >= 570 and t not in col:
-            t -= 2
-        c = col.get(t)
         S = spot_at(m)
-        if not c or S is None:
-            return None
+        if v2:
+            if S is None or not pmins:
+                return None
+            k = max((t for t in pmins if t <= m), default=None)
+            c = proj.get(k) if k is not None else None
+            if not c:
+                return None
+        else:
+            t = m - (m % 2)
+            while t >= 570 and t not in col:
+                t -= 2
+            c = col.get(t)
+            if not c or S is None:
+                return None
         gz = min(c["gz"], key=lambda z: abs(z - S)) if c["gz"] else None
         vt = vb = None
         if len(c["vz"]) == 2:
@@ -682,20 +723,23 @@ def seven_tests(cols, quotes, spx_flow, basis):
         c0 = price(m0, legs, True)
         if c0 is None:
             return None
+        fee = (2 * V2_COST * sum(abs(q) for q, _k, _cp in legs)) if v2 else 0.0
         for m in range(m0 + 1, t_exit + 1):
             v = price(m, legs, False)
             if v is None:
                 continue
             r = exit_rule(c0, v)
             if r:
-                return {"test": name, "in": hh(m0), "out": hh(m), "why": r, "open": round(c0, 2), "close": round(v, 2), "pl": round((v - c0) * 100, 0)}
+                return {"test": name, "in": hh(m0), "out": hh(m), "why": r, "open": round(c0, 2), "close": round(v, 2),
+                        "pl": round((v - c0) * 100 - fee, 0), **({"fees": round(fee, 2)} if v2 else {})}
         m = t_exit
         while m > m0 and price(m, legs, False) is None:
             m -= 1
         v = price(m, legs, False)
         if v is None:
             return None
-        return {"test": name, "in": hh(m0), "out": hh(m), "why": "time", "open": round(c0, 2), "close": round(v, 2), "pl": round((v - c0) * 100, 0)}
+        return {"test": name, "in": hh(m0), "out": hh(m), "why": "time", "open": round(c0, 2), "close": round(v, 2),
+                "pl": round((v - c0) * 100 - fee, 0), **({"fees": round(fee, 2)} if v2 else {})}
 
     trades = []
 
@@ -778,7 +822,14 @@ def seven_tests(cols, quotes, spx_flow, basis):
         if credit < 18.0:
             trades.append({"test": "7 Old fly", "in": hh(m), "why": "credit %.2f < 18.00 - no trade" % credit, "level": round(x["gz"], 1), "spot": x["S"]})
             continue
-        t = run_trade("7 Old fly", m, legs, lambda c0, v: "bought back <= $1,000" if -v <= 10.0 else None, 840)
+        if v2:
+            def ex7(c0_, v):
+                g = (v - c0_) * 100
+                return "stop -$300" if g <= V2_STOP else ("take +$600" if g >= V2_TAKE else None)
+        else:
+            def ex7(c0_, v):
+                return "bought back <= $1,000" if -v <= 10.0 else None
+        t = run_trade("7 Old fly", m, legs, ex7, 840)
         if t:
             t.update(level=round(x["gz"], 1), spot=x["S"], credit=round(credit, 2))
             trades.append(t)
@@ -795,7 +846,18 @@ def seven_tests(cols, quotes, spx_flow, basis):
                         "wins": sum(1 for t in ts if t["pl"] > 0)})
     tot = {"n": sum(s["n"] for s in summary), "risk": sum(s["risk"] for s in summary), "pl": sum(s["pl"] for s in summary)}
     tot["pct50k"] = round(tot["pl"] / 50000 * 100, 2)
-    return {"basis": basis, "conv": CONV, "trades": trades, "summary": summary, "total": tot}
+    return {"basis": basis, "conv": CONV, "trades": trades, "summary": summary, "total": tot,
+            "version": 2 if v2 else 1, **({"cost_per_contract_side": V2_COST, "old_fly_exit": [V2_STOP, V2_TAKE]} if v2 else {})}
+
+
+def proj_levels(res_proj15, basis):
+    """{minute: {"gz", "vz", "gpk"}} for one basis from the per-step JS_PROJ15 reads."""
+    out = {}
+    for T, by in (res_proj15 or {}).items():
+        x = (by or {}).get(basis)
+        if x and x.get("gz") is not None:
+            out[mm(T)] = {"gz": x["gz"], "vz": x.get("vz") or [], "gpk": x.get("gpk")}
+    return out
 
 
 # ------------------------------------------------------------------ stage 5: score
@@ -1149,6 +1211,33 @@ def running_tests(out_root, day_iso):
     return run
 
 
+def running_tests_v2(out_root, day_iso):
+    """Seven tests v2 totals, restarted (Mithil 12/01 "Restart as v2"): live nights from V2_SINCE_LIVE, and the
+    10/28 -> back-fill kept apart as IN-SAMPLE (the v2 rules were chosen after seeing those days)."""
+    acc = {k: {b: {n: [0, 0, 0] for n in TEST_NAMES} for b in BASES} for k in ("live", "insample")}
+    days = {"live": [], "insample": []}
+    for p in sorted(out_root.glob("2*/seven_tests_v2.json")):
+        d = p.parent.name
+        d_iso = "%s-%s-%s" % (d[:4], d[4:6], d[6:8])
+        if d_iso > day_iso:
+            continue
+        try:
+            tj = json.load(open(p, encoding="utf-8"))
+        except Exception:
+            continue
+        k = "insample" if (tj.get("_meta") or {}).get("in_sample", d_iso < V2_SINCE_LIVE) else "live"
+        days[k].append(d_iso)
+        for b in BASES:
+            for s_ in (tj.get(b) or {}).get("summary", []):
+                a = acc[k][b].get(s_["test"])
+                if a:
+                    a[0] += s_["n"]; a[1] += s_["risk"]; a[2] += s_["pl"]
+    out = {"days": days}
+    for k in acc:
+        out[k] = {b: {n: tuple(v) for n, v in acc[k][b].items()} for b in BASES}
+    return out
+
+
 def fmt(x, d=0):
     if x is None:
         return "–"
@@ -1254,6 +1343,26 @@ img{max-width:100%;border:1px solid var(--line);border-radius:8px;margin:8px 0}d
     for b in ("oiv", "oi", "ois"):
         if run.get(b):
             h.append("<details><summary>Running total · %s basis · since %s</summary>%s</details>" % (BASIS_NAME[b], run["first_day"], tests_table(run[b])))
+    v2 = meta.get("running_v2") or {}
+    tv2 = meta.get("tests_v2") or {}
+    if v2 or tv2:
+        h.append("<h2>Seven tests v2 (from %s)</h2><div class='sub'>Same seven tests, but every level is where the line is "
+                 "PROJECTED to sit at 15:50, read at the entry minute (no projected line = no trade) · old fly exits at "
+                 "-$300 / +$600 (entry still needs $1,800 credit, time exit 14:00) · costs $%.2f per contract per side "
+                 "(~$10 a 4-leg fly round trip) · P/L is after costs.</div>" % (V2_SINCE_LIVE, V2_COST))
+        lv_days = (v2.get("days") or {}).get("live") or []
+        is_days = (v2.get("days") or {}).get("insample") or []
+        if v2.get("live"):
+            h.append("<h3>v2 running total, volume basis · %d live night%s</h3>%s" % (len(lv_days), "" if len(lv_days) == 1 else "s", tests_table(v2["live"]["vol"])))
+        if is_days and v2.get("insample"):
+            h.append("<details><summary>v2 back-fill %s → %s (%d nights) · IN-SAMPLE: rules chosen after seeing these days</summary>%s</details>"
+                     % (is_days[0], is_days[-1], len(is_days), tests_table(v2["insample"]["vol"])))
+        for b in ("vol", "oiv", "oi", "ois"):
+            if b in tv2:
+                rows = {s_["test"]: (s_["n"], s_["risk"], s_["pl"]) for s_ in tv2[b]["summary"]}
+                h.append("<details><summary>v2 today · %s basis · total %s on %d trades</summary>%s</details>"
+                         % (BASIS_NAME[b], money(tv2[b]["total"]["pl"]), tv2[b]["total"]["n"], tests_table(rows)))
+        h.append("<div class='sub'>v1 tables above keep running unchanged for comparison.</div>")
     for b in BASES:
         tr = [t for t in tests.get(b, {}).get("trades", []) if "pl" in t]
         h.append("<details><summary>Trades, basis %s (%d)</summary><div class='wrap'><table><tr><th>test</th><th>in</th><th>out</th><th>why</th><th>open</th><th>close</th><th>P/L</th><th>level</th><th>spot</th><th>tags at entry</th></tr>" % (BASIS_NAME[b], len(tr)))
@@ -1446,7 +1555,12 @@ def main():
     ap.add_argument("--flow", help="flow file override")
     ap.add_argument("--ti", help="ti.json override")
     ap.add_argument("--page", help="cockpit page override")
+    ap.add_argument("--v2-only", action="store_true",
+                    help="seven tests v2 back-fill: step the page, read the projected 15:50 lines, write seven_tests_v2.json only "
+                         "(no density, no video, no scorecard, no Telegram; v1 files untouched)")
     args = ap.parse_args()
+    if args.v2_only:
+        args.no_video = args.no_telegram = True
 
     t_all = time.time()
     now = et_now()
@@ -1537,6 +1651,18 @@ def main():
         res = replay_page(args, day_iso, page_html, flow, flow_lines, ex["oi"], tmpl, ex.get("week"), ti_bytes, week_src,
                           data, out_dir, args.step, gap)
         log("browser done in %ss, hook %s, view %s" % (res["browser_s"], res["hook_ok"], res.get("view_state")))
+        tests_v2 = {}
+        for b in BASES:
+            pl = proj_levels(res.get("proj15"), b)
+            if pl:
+                tests_v2[b] = seven_tests([], ex["q"], spx, b, proj=pl, v2=True)
+        tests_v2["_meta"] = {"in_sample": day_iso < V2_SINCE_LIVE, "steps": len(res.get("proj15") or {}),
+                             "written": et_now().strftime("%Y-%m-%d %H:%M"), "mode": "v2-only back-fill" if args.v2_only else "nightly"}
+        with open(out_dir / "seven_tests_v2.json", "w", encoding="utf-8") as fh:
+            json.dump(tests_v2, fh, separators=(",", ":"))
+        log("seven tests v2: " + " · ".join("%s %s (%d)" % (b, tests_v2[b]["total"]["pl"], tests_v2[b]["total"]["n"]) for b in BASES if b in tests_v2))
+        if args.v2_only:
+            return 0
         errs = [c for c in res["console"] if "pageerror" in c or "[density]" in c]
         if errs:
             log("page errors: %s" % " | ".join(errs[:5]))
@@ -1647,6 +1773,7 @@ def main():
         write_history(out_root / "history.csv", hist_row)
         tag_acc, tag_days = tag_tables(out_root, day_iso)
         running = running_tests(out_root, day_iso)
+        running_v2 = running_tests_v2(out_root, day_iso)
 
         stage = "video"
         lines = []
@@ -1673,6 +1800,8 @@ def main():
             lines.append("Seven tests today: " + " · ".join("%s %s (%d)" % (BASIS_NAME[b], money(tests[b]["total"]["pl"]), tests[b]["total"]["n"]) for b in ("vol", "oiv", "oi", "ois") if b in tests))
             n_, pl_ = running["vol_tot"]
             lines.append("Running since 10/26, volume basis: <b>%d trades %s (%+.2f%%)</b>" % (n_, money(pl_), pl_ / BOOK * 100))
+        if tests_v2.get("vol"):
+            lines.append("Seven tests v2 today (projected lines, after costs), volume basis: %s (%d)" % (money(tests_v2["vol"]["total"]["pl"]), tests_v2["vol"]["total"]["n"]))
         video, vkind = None, None
         last_frames = {v: fr[-1][1] for v, fr in res["frames"].items() if fr}
         if not args.no_video:
@@ -1689,6 +1818,7 @@ def main():
 
         stage = "scorecard"
         meta = {"built": et_now().strftime("%Y-%m-%d %H:%M"), "den_runs": den.get("runs") or [], "running": running,
+                "running_v2": running_v2, "tests_v2": {b: v for b, v in tests_v2.items() if not b.startswith("_")},
                 "signed_check": signed_check(out_root, day_iso),
                 "open_html": open_html(gs, gap, sod_v), "tags_html": tags_html(tag_acc, tag_days), "p1_html": p1_html,
                 "inputs": {"raw": "%s (%d idx pulls; OI from the %s pull)" % (raw.name, ex.get("n_idx", 0), (ex.get("oi_ts") or "")[11:19]),

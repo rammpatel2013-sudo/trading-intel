@@ -854,6 +854,44 @@ def build_server(
         with session_factory() as session:
             return lines.big_lines(session, _date.fromisoformat(day) if day else None, symbol=symbol, top=top)
 
+    @mcp.tool()
+    def get_hedge_split(day: str = "") -> dict[str, Any]:
+        """How many ES contracts dealers bought or sold from one session to the next, split into price move /
+        implied vol (each contract's own same-strike IV change) / time passing / new trades - the four buckets
+        VolSignals publishes - plus the sticky-strike multiplier (same-strike vol change / VIX change).
+        From our signed position book. Descriptor only."""
+        from datetime import date as _date
+
+        from trading_intel.positions import vs_reads
+
+        with session_factory() as session:
+            return vs_reads.hedge_split(session, _date.fromisoformat(day) if day else None)
+
+    @mcp.tool()
+    def get_test_balance(day: str = "") -> dict[str, Any]:
+        """Next session's test / balance strikes from the 0DTE + 1DTE signed book: test = biggest dealer-SHORT gamma
+        strike within 2% (hedging pushes price away until it breaks), balance = dealer-LONG (flows converge, late
+        pin), fishbone flag (alternating signs = no read), red flag (stair-step of dealer-short calls above spot).
+        Scored nightly in reports/vs_reads/levels_score.json before any cockpit line. Descriptor only."""
+        from datetime import date as _date
+
+        from trading_intel.positions import vs_reads
+
+        with session_factory() as session:
+            return vs_reads.test_balance(session, _date.fromisoformat(day) if day else None)
+
+    @mcp.tool()
+    def get_vix_expiry_ladder(day: str = "") -> dict[str, Any]:
+        """Next VIX settlement: VIX options in the money at each settle level and the dealers' futures-equivalent
+        side (inferred from OI + IV changes; our VIX tape is unsigned). Flag at 3,000+ (VolSignals: dealers long
+        ITM = S&P lower on settlement day 6/6). Descriptor only."""
+        from datetime import date as _date
+
+        from trading_intel.positions import vs_reads
+
+        with session_factory() as session:
+            return vs_reads.vix_expiry(session, _date.fromisoformat(day) if day else None)
+
     tgt.register(mcp, settings)
     p5t.register(mcp, settings, session_factory)
     sst.register(mcp, settings, session_factory)

@@ -126,8 +126,11 @@ SELECT symbol, date, high, low, close, volume FROM equity_bars
 
 PM_SQL = text("""
 SELECT symbol, ts, close, volume FROM bars_1m
- WHERE symbol IN :syms AND source = :src AND ts >= :lo AND ts < :hi ORDER BY ts""").bindparams(
+ WHERE symbol IN :syms AND source IN (:src, 'schwab_quote') AND ts >= :lo AND ts < :hi ORDER BY ts""").bindparams(
     bindparam("syms", expanding=True))
+# 2026-12-03: CVForge /mas minute bars had no same-day pre-market for single stocks (09:20 page showed the prior
+# night's 19:59 prices). gap_intel now stores one Schwab pre-market quote per name with no bar today
+# (source 'schwab_quote', ts = quote minute); the gap uses whichever is newest.
 
 FLOW_SQL = text("""
 SELECT root, net_dollar_delta, call_notional, total_notional FROM tas_daily_flow
@@ -189,7 +192,8 @@ def gaps(session: Session, day: date, symbols: list[str] | None = None, *, min_g
 
 def _asof(session: Session, syms: list[str], lo: datetime, hi: datetime) -> str | None:
     try:
-        x = session.execute(text("SELECT max(ts) FROM bars_1m WHERE source = :src AND ts >= :lo AND ts < :hi"),
+        x = session.execute(text("SELECT max(ts) FROM bars_1m WHERE source IN (:src, 'schwab_quote') "
+                                 "AND ts >= :lo AND ts < :hi"),
                             {"src": ov.SOURCE, "lo": lo, "hi": hi}).scalar()
     except Exception:
         session.rollback()

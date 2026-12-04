@@ -16,7 +16,11 @@ import re
 from collections.abc import Sequence
 from statistics import median
 
-DBR_SESSIONS = {"d1": 1, "w1": 5, "w2": 10}
+DBR_SESSIONS = {"d1": 1, "w1": 5, "w2": 10, "m1": 21, "m3": 63}
+# 2026-12-03 (Mithil's critique docs: FINRA notice 5/10/2019, SqueezeMetrics docs + 12/2023 letter): DBR 1.0 = 50%
+# short share = roughly the whole market's average now, and each stock has its own normal level. "base" = 1W ratio
+# divided by the stock's own 3-month ratio; >= BASE_STRONG = buying well above its own normal. Display + test only.
+BASE_STRONG = 1.2
 BULLISH_MIN = 50.0  # options leg: > 50% of split option volume is bullish
 GEX_VOL_MIN = 0.0005  # "measurable options activity": |short-term gamma / stock $ volume|
 
@@ -29,16 +33,27 @@ def dbr(rows: Sequence[tuple[float, float]]) -> float | None:
 
 
 def dark_windows(newest_first: Sequence[tuple[float, float]]) -> dict:
-    """DBR 1D / 1W / 2W from the last 10 sessions (newest first), plus pass / trend."""
-    out = {
-        k: (dbr(newest_first[:n]) if len(newest_first) >= n else None)
-        for k, n in DBR_SESSIONS.items()
+    """DBR 1D / 1W / 2W / 1M / 3M (newest first), plus pass / trend (his rule, unchanged), own base
+    (1W / own 3M) and the accumulation streak (sessions in a row with 1W >= 2W)."""
+    rows = list(newest_first)
+    out: dict = {
+        k: (dbr(rows[:n]) if len(rows) >= n else None) for k, n in DBR_SESSIONS.items()
     }
     w1, w2 = out["w1"], out["w2"]
     out["trend"] = (
         None if w1 is None or w2 is None else ("accumulating" if w1 >= w2 else "distributing")
     )
     out["pass"] = bool(w1 is not None and w2 is not None and w1 > 1 and w2 > 1 and w1 >= w2)
+    m3 = out["m3"]
+    out["base"] = (w1 / m3) if (w1 is not None and m3) else None
+    out["base_strong"] = bool(out["base"] is not None and out["base"] >= BASE_STRONG)
+    streak = 0
+    for k in range(0, max(0, len(rows) - 9)):
+        a, b = dbr(rows[k : k + 5]), dbr(rows[k : k + 10])
+        if a is None or b is None or a < b:
+            break
+        streak += 1
+    out["streak"] = streak
     return out
 
 

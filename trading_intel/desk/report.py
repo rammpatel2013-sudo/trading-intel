@@ -78,13 +78,15 @@ def _name_row(r: Mapping[str, Any]) -> str:
     gam = r.get("st_gex")
     summ = (
         f'<div class="row"><b>{_e(r["symbol"])}</b><span class="{_cls(r.get("d1"))}">{_p(r.get("d1"))}</span></div>'
-        f'<div class="note">dark {_n(d.get("w1"))} / {_n(d.get("w2"))} · options '
+        f'<div class="note">dark {_n(d.get("w1"))} / {_n(d.get("w2"))} · own base {_n(d.get("base"))}x · options '
         f'{"n/a" if r.get("bull") is None else _pc(r.get("bull")) + " bullish"} · gamma '
         f'<span class="{_cls(gam)}">{_money(gam)}</span></div>'
     )
     body = (
         f'<table><tr><th>dark 2W / 1W / 1D</th><td>{_n(d.get("w2"))} / {_n(d.get("w1"))} / {_n(d.get("d1"))}</td></tr>'
-        f'<tr><th>dark trend</th><td>{_e(d.get("trend") or "-")}</td></tr>'
+        f'<tr><th>dark trend</th><td>{_e(d.get("trend") or "-")} ({d.get("streak") or 0} sessions)</td></tr>'
+        f'<tr><th>dark 1M / 3M</th><td>{_n(d.get("m1"))} / {_n(d.get("m3"))}</td></tr>'
+        f'<tr><th>own base (1W ÷ own 3M) - no tested edge</th><td>{_n(d.get("base"))}x{" · well above its normal" if d.get("base_strong") else ""}</td></tr>'
         f'<tr><th>short-term gamma / $ volume</th><td>{_money(gam)} / {_r4(r.get("gex_vol"))}</td></tr>'
         f'<tr><th>1D / 5D</th><td>{_p(r.get("d1"))} / {_p(r.get("d5"))}</td></tr>'
         f'<tr><th>close in range (BSR)</th><td>{_n(r.get("bsr"), 1)}</td></tr>'
@@ -105,6 +107,7 @@ def _top(p: Mapping[str, Any] | None, card: Mapping[str, Any] | None, hw: Mappin
         [
             _tile("1D / 5D", f'{_p(p.get("d1"))} / {_p(p.get("d5"))}', _cls(p.get("d1"))),
             _tile("dark 1W / 2W", f'{_n(d.get("w1"))} / {_n(d.get("w2"))}', "up"),
+            _tile("own base (1W ÷ 3M)", f'{_n(d.get("base"))}x', "up" if d.get("base_strong") else ""),
             _tile("options bullish", f'{p.get("bull") or 0:.0f}%', "up"),
             _tile("short-term gamma", _money(p.get("st_gex")), _cls(p.get("st_gex"))),
             _tile("gamma / $ volume", f'{p.get("gex_vol") or 0:+.4f}'),

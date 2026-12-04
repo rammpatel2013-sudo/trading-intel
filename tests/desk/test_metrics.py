@@ -31,3 +31,26 @@ def test_bullish_and_leverage_and_groups():
     assert m.group_for("Consumer Cyclical", "Restaurants") == "Travel, Leisure & Restaurants"
     assert m.group_for("Industrials", "Residential Construction") == "Housing, Building & REITs"
     assert m.group_for("Technology", "Software - Infrastructure") == "Tech & Communications"
+
+
+def test_dark_windows_own_base_and_streak():
+    # 63 sessions at 0.5 short share (DBR 1.0), newest 5 at 0.6 (DBR 1.5)
+    rows = [(600, 1000)] * 5 + [(500, 1000)] * 58
+    w = m.dark_windows(rows)
+    assert w["m3"] is not None and 1.0 < w["m3"] < 1.1
+    assert round(w["base"], 2) == round(w["w1"] / w["m3"], 2)
+    assert w["base_strong"]
+    assert w["streak"] >= 1
+    flat = m.dark_windows([(500, 1000)] * 63)
+    assert round(flat["base"], 3) == 1.0 and not flat["base_strong"]
+
+
+def test_dark_windows_short_history_has_no_base():
+    w = m.dark_windows([(600, 1000)] * 10)
+    assert w["m3"] is None and w["base"] is None and w["streak"] == 1
+
+
+def test_save_finra_normalizes_class_shares():
+    from trading_intel.clients.symbols import normalize_symbol
+
+    assert normalize_symbol("BRK/B") == "BRK-B" and normalize_symbol("BF/A") == "BF-A"
