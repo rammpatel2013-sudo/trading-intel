@@ -302,6 +302,13 @@ def main() -> None:
     a = ap.parse_args()
     day = datetime.strptime(a.date, "%Y%m%d").date() if a.date else now_et().date()
     engine = get_engine()
+    try:  # 2026-12-04: the cockpit's "how busy is today?" banner rides on this loop (no new container)
+        import volpace
+    except Exception as exc:  # noqa: BLE001 - the sides feed must run even if the banner cannot
+        volpace, last_vp = None, None
+        log(f"volpace off: {str(exc)[:120]}")
+    else:
+        last_vp = None
     if a.once:
         fp, st = build(engine, day)
         log(f"built {fp}: {json.dumps(st)}")
@@ -319,6 +326,13 @@ def main() -> None:
                     f"none {st['none']} clock {st['tape_clock']} ({time.time() - t0:.1f}s)")
             except Exception as exc:  # keep looping; the cockpit falls back to unsigned
                 log(f"build failed: {str(exc)[:200]}")
+        if volpace is not None and volpace.due(now, last_vp):
+            last_vp = now.strftime("%Y-%m-%d %H:%M")
+            try:
+                vp = volpace.tick(engine, now)
+                log(f"volpace {vp['label']} spx {vp['spx'].get('pct')} es {vp['es'].get('pct')}")
+            except Exception as exc:  # noqa: BLE001 - the banner just goes stale
+                log(f"volpace failed: {str(exc)[:200]}")
         time.sleep(max(5.0, 60.0 - (time.time() % 60)))
 
 

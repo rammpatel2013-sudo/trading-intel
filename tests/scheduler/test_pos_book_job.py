@@ -138,9 +138,9 @@ def test_tape_health_flags_hole_and_thin(s, monkeypatch):
     )  # prints only 15:00-15:30
     assert out[DAYS[2]]["status"] == "hole" and out[DAYS[2]]["prints"] == 0
     assert len(list(s.scalars(select(TapeCoverageDaily)))) == 3
-    assert tape_health.classify(1000, 10000, None, [])[2] == "hole"
-    assert tape_health.classify(3000, 10000, None, [])[2] == "thin"
-    assert tape_health.classify(9000, None, 10000, [])[2] == "ok"
+    assert tape_health.classify(1000, 10000, None, None, [])[2] == "hole"  # 2026-12-04 signature
+    assert tape_health.classify(3000, 10000, None, None, [])[2] == "thin"
+    assert tape_health.classify(9000, 10000, None, None, [])[2] == "ok"
     assert "15:30" not in tape_health.rth_slots(date(2026, 11, 27))
 
 
