@@ -1,4 +1,4 @@
-"""TEST LAD strike ladder feed (2026-12-03, rule lad-v1): pure-logic checks on constructed prints."""
+"""TEST LAD strike ladder feed (2026-12-03, rule lad-v2): pure-logic checks on constructed prints."""
 import datetime
 import importlib.util
 import os
@@ -48,7 +48,15 @@ def test_credit_call_spread_sold_makes_dealer_long_the_short_strike():
     assert len(pk) == 1 and pk[0][1] == "vertical"
     assert pk[0][2] == {(7430.0, "C"): -20, (7435.0, "C"): 20}          # customer short 7430, long 7435
     T, C, Pp = L.frames(L.events(pr)[0], DAY, 10 * 60 + 5, [7430.0, 7435.0])
-    assert C[-1] == [20, -20]                                            # dealer long 7430, short 7435
+    assert C[-1] == [20, -20]                                            # dealer long 7430, short 7435 (v2 signs each leg by its own quote: same answer here)
+
+
+def test_v2_counts_spread_legs_by_their_own_quote_and_skips_financing_and_mid():
+    pr = [P(10, 0, 0, 1, 7430.0, "C", 20, "in_lo", "sell", leg=True), P(10, 0, 0, 2, 7435.0, "C", 5, "at_ask", "buy", leg=True),
+          P(10, 0, 0, 3, 7440.0, "C", 9, "mid", "buy", leg=True), P(10, 0, 0, 4, 7445.0, "C", 9, "at_ask", "buy", leg=True)]
+    pr[3]["is_financing"] = True
+    ev, st = L.events(pr)
+    assert [e[1] for e in ev] == [{(7430.0, "C"): -20}, {(7435.0, "C"): 5}] and st["spread_legs"] == 25
 
 
 def test_fly_bought_and_undecided():
@@ -73,6 +81,6 @@ def test_busy_second_is_split():
 def test_build_shape_and_open():
     pr = [P(9, 31, 0, 0, 7400.0, "C", 7, "at_ask"), P(9, 40, 0, 0, 7400.0, "P", 3, "at_bid")]
     out = L.build(DAY, 9 * 60 + 41, 7401.0, {DAY: pr}, {DAY: {(7400.0, "C"): 100.0}})
-    assert out["rule"] == "lad-v1" and out["k"] == [7400.0] and out["t"][0] == "09:30" and out["t"][-1] == "09:41"
+    assert out["rule"] == "lad-v2" and out["k"] == [7400.0] and out["t"][0] == "09:30" and out["t"][-1] == "09:41"
     b = out["books"][0]
     assert b["c"][-1] == [-7] and b["p"][-1] == [3] and b["open_c"] == [-100] and b["c"][0] == [0]

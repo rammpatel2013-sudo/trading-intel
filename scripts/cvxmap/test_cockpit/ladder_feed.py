@@ -9,6 +9,11 @@ vendor calls. Writes only under scripts/cvxmap/data/test/:
     ladder_live.json        the page's feed (5-minute frames + the latest minute)
     ladder_YYYYMMDD.json    the same file frozen after the close (for replays)
 
+Rule lad-v2 (2026-12-04, Mithil yes): EVERY print that is not financing - single legs AND spread legs - is signed by its own
+quote position (at / near ask = customer bought, at / near bid = sold; mid / outside / no quote left out). No package
+decoding. Why: tested 2026-12-04 against OptionsDepth 0DTE per-strike day change at 14:00 on 19 strikes: lad-v1 sign 10/19,
+corr 0.41; this rule sign ~13/19, corr ~0.56-0.59. The v1 text below is kept for the packages() code, which is no longer called.
+
 Rule lad-v1 (fixed before scoring; checked by hand on 2026-12-03 against FZN Joe's 13:15 numbers at 7430):
   single legs   a print that is NOT a spread leg and NOT financing, at or near the ask = customer bought (+), at or near
                 the bid = customer sold (-) (quote_loc at_ask / in_hi / at_bid / in_lo). Mid / outside / no quote = left out.
@@ -37,7 +42,7 @@ from collections import Counter, defaultdict
 from fractions import Fraction
 from zoneinfo import ZoneInfo
 
-RULE = "lad-v1"
+RULE = "lad-v2"
 ET = ZoneInfo("America/New_York")
 HERE = os.path.dirname(os.path.abspath(__file__))
 CVX = os.path.dirname(HERE)
@@ -46,7 +51,7 @@ ENV_CANDIDATES = ["/app/.env", os.path.join(CVX, "..", "..", ".env")]
 QP = {"in_hi": 1, "at_ask": 1, "in_lo": -1, "at_bid": -1}
 AG = {"buy": 1, "sell": -1}
 RATIOS = {Fraction(2), Fraction(3), Fraction(1, 2), Fraction(1, 3), Fraction(3, 2), Fraction(2, 3)}
-BAND = 200.0          # strikes kept: +-200 pts around the last spot
+BAND = 300.0          # strikes kept: +-300 pts around the last spot (was 200; Doc shows 7220-7590 at spot 7298, 2026-12-04)
 FRAME = 5             # minutes between frames
 OPEN_M, STOP_M = 9 * 60 + 30, 16 * 60 + 10
 
@@ -55,6 +60,13 @@ OPEN_M, STOP_M = 9 * 60 + 30, 16 * 60 + 10
 def single_side(r: dict) -> int:
     """+1 customer bought, -1 sold, 0 = not counted. r: spread_leg, is_financing, quote_loc."""
     if r.get("spread_leg") or r.get("is_financing"):
+        return 0
+    return QP.get(str(r.get("quote_loc") or ""), 0)
+
+
+def leg_side(r: dict) -> int:
+    """lad-v2: +1 / -1 for ANY print (single or spread leg) at or near the ask / bid; financing, mid, outside, no quote = 0."""
+    if r.get("is_financing"):
         return 0
     return QP.get(str(r.get("quote_loc") or ""), 0)
 
@@ -169,13 +181,12 @@ def packages(spread_prints: list[dict]) -> tuple[list, Counter]:
 
 def events(prints: list[dict]) -> tuple[list, Counter]:
     """All prints of ONE expiry -> time-ordered [(ts, {(k, cp): customer lots})] from single legs + packages."""
-    ev = []
+    ev, stats = [], Counter()
     for p in prints:
-        s = single_side(p)
+        s = leg_side(p)
         if s:
             ev.append((p["ts"], {(float(p["strike"]), p["cp"]): s * int(p["size"])}))
-    pk, stats = packages([p for p in prints if p.get("spread_leg") and not p.get("is_financing")])
-    ev += [(ts, pos) for ts, nm, pos in pk]
+            stats["spread_legs" if p.get("spread_leg") else "singles"] += int(p["size"])
     ev.sort(key=lambda e: e[0])
     return ev, stats
 
