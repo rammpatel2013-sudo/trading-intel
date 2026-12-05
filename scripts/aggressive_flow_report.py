@@ -273,21 +273,42 @@ def _card_html(group, c):
 
 
 def _render(cards: dict, td) -> str:
-    when = td.strftime("%b %-d") if hasattr(td, "strftime") else _esc(td)
-    body = "".join(_card_html(g, c) for g, c in cards.items())
-    n = sum(1 for c in cards.values() if c and c.get("has_flow"))
-    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Aggressive Options Flow</title><style>{_CSS}</style></head>
-<body><div class="wrap">
-<div class="top"><div class="sigma">&#931;</div>
-<h1>AGGRESSIVE OPTIONS FLOW</h1>
-<div class="sub">{when} &middot; EOD &middot; {n} sectors &middot; trading-intel</div></div>
-<div class="grid">{body}</div>
-<div class="pagefoot">Standout name per sector by aggressive (buyer-initiated) premium from the option tape.
-V/OI = day volume / open interest &middot; PC vol = put/call volume &middot; premium = aggressive-print notional.
-Descriptive of positioning, not advice.</div>
-</div></body></html>"""
+    """2026-12-04: the standard report look (trading_intel/report_style.py)."""
+    from trading_intel import report_style as rs
+
+    _voi_t = lambda v: _html.unescape(_voi(v))  # noqa: E731 - _voi writes an HTML entity; the kit escapes text
+    live = {g: c for g, c in cards.items() if c and c.get("has_flow")}
+    calls = [c for c in live.values() if c["side"] == "CALL"]
+    when = td.strftime("%a %m/%d") if hasattr(td, "strftime") else str(td)
+    title = (f"Aggressive buyers leaned {'calls' if len(calls) * 2 >= len(live) else 'puts'} in {len(live)} sectors"
+             if live else "No aggressive flow on the tape")
+    top = max(live.values(), key=lambda c: c["premium"], default=None)
+    tiles = [(str(len(calls)), "sectors call-led"), (str(len(live) - len(calls)), "sectors put-led"),
+             (top["sym"] if top else "–", f"biggest · {_money(top['premium'])} {top['side'].lower()}s" if top else "biggest"),
+             (str(len(cards) - len(live)), "sectors quiet")]
+    hero = rs.hero(f"Aggressive options flow · {when} close", title, tiles,
+                   ("Buyer-initiated premium from the option tape: one standout name per sector.", "n"))
+    bars = [(f"{c['sym']}", c["premium"], "g" if c["side"] == "CALL" else "r",
+             f"{_money(c['premium'])} {c['side'].lower()}s · {g}") for g, c in
+            sorted(live.items(), key=lambda kv: -kv[1]["premium"])]
+    secs = [rs.section("Standout name per sector", "Green = call buyers, coral = put buyers.", rs.hbars(bars, lab_w=50))
+            if bars else ""]
+    for g, c in sorted(live.items(), key=lambda kv: -kv[1]["premium"]):
+        pc = "–" if c["pc"] is None else f"{c['pc']:.2f}"
+        prem = [("•", "g" if e["cp"] == "C" else "r", f"{_md(e['expiry'])} {_stk(e['strike'], e['cp'])} · "
+                 f"{_money(e['premium'])}", f"V/OI {_voi_t(e['voi'])}" if e["voi"] is not None else "")
+                for e in c["top_premium"]]
+        unus = [("•", "g" if e["cp"] == "C" else "r", f"{_md(e['expiry'])} {_stk(e['strike'], e['cp'])} · V/OI "
+                 f"{_voi_t(e['voi'])}", _money(e["premium"])) for e in c["top_unusual"]]
+        secs.append(rs.section(f"{c['sym']} · {g}", f"{c['side'].lower()} aggressive · {c['unusual_ct']} unusual "
+                               f"strikes · put/call volume {pc}", rs.rows(prem)
+                               + rs.details("Most unusual strikes (volume ÷ open interest)", rs.rows(unus))))
+    quiet = [g for g in cards if g not in live]
+    if quiet:
+        secs.append(rs.section("Quiet sectors", "", rs.chips((g, "n") for g in quiet)))
+    foot = ("Aggressive = buyer-initiated prints. V/OI = day volume ÷ open interest; put/call = put ÷ call volume; "
+            "premium = aggressive-print notional. Descriptive of positioning, not advice.")
+    return rs.page(f"Aggressive options flow {td}", hero, secs, foot)
 
 
 # ── public build ────────────────────────────────────────────────────────────

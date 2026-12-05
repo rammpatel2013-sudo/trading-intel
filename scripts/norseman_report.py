@@ -327,87 +327,65 @@ def spark_svg(vals: list[float]) -> str:
             f"stroke='#d9dee5'/><polyline fill='none' stroke='#1d6fd1' stroke-width='2' points='{pts}'/></svg>")
 
 
-def gaps_html(series: dict[str, list[tuple[date, float]]], days: list[date]) -> str:
-    e = html.escape
-    tone_col = {"ok": "#0f7b55", "warn": "#c2620a", "good": "#0f7b55"}
-    arrow = {"closing": "gap closing ↗", "widening": "gap widening ↘", "steady": "no change"}
-    h = []
+def gap_rows(series: dict[str, list[tuple[date, float]]], days: list[date]) -> list[tuple[str, str, str, str]]:
+    """The pairs Norseman reads as (icon, colour, bold line, small line) for the standard report rows."""
+    arrow = {"closing": "gap closing", "widening": "gap widening", "steady": "no change"}
+    icon = {"ok": ("◆", "g"), "warn": ("▼", "a"), "good": ("▲", "g")}
+    out = []
     for a, b, q in PAIRS:
         if a not in series or b not in series:
             continue
         g = pair_gap(series[a], series[b], days)
         if g is None:
             continue
-        h.append(f"<div class='gap' style='border-left:6px solid {tone_col[g['tone']]}'><b>{e(q)}</b><br>"
-                 f"<span class='n'>{e(SHORT[a])} high {_md(g['lead_peak'])} · {e(SHORT[b])} high {_md(g['follow_peak'])}"
-                 f"</span><br>{e(g['state'].replace('the second one', SHORT[b]).replace('Second one', SHORT[b]))}"
-                 f" · <b>{arrow[g['trend']]}</b> (last 5 days)</div>")
-    return "".join(h)
+        state = g["state"].replace("the second one", SHORT[b]).replace("Second one", SHORT[b])
+        out.append((*icon[g["tone"]], q, f"{SHORT[a]} high {_md(g['lead_peak'])} · {SHORT[b]} high "
+                    f"{_md(g['follow_peak'])} · {state} · {arrow[g['trend']]} (5d)"))
+    return out
 
 
 def page(*, as_of: date, spx_close: float, line: float, dist: float, ath: float, ath_date: date, color: str,
          why: list[str], res: tuple[str, str], rails: list[dict], series: dict, days: list[date],
          corr: dict[str, list[tuple[date, float]]], window_start: date, n_closes: int) -> str:
-    e = html.escape
-    word = {"green": "GREEN — all clear", "orange": "ORANGE — be careful", "red": "RED — prepare for a down market"}[color]
-    side = "above" if dist >= 0 else "below"
-    h = ["<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>",
-         "<title>Norseman — are most stocks keeping up?</title><style>body{font:18px/1.45 system-ui,sans-serif;margin:12px auto;"
-         "padding:0 12px;color:#14181f;background:#fff;max-width:720px}h1{font-size:25px;margin:4px 0}h2{font-size:21px;margin:24px 0 6px}"
-         ".big{font-size:26px;font-weight:700;color:#fff;border-radius:10px;padding:12px 14px}.n{color:#3d4652;font-size:16px}"
-         ".row{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid #d9dee5;padding:8px 0}"
-         ".sw{display:inline-block;width:16px;height:16px;border-radius:4px;margin-right:8px;vertical-align:-2px}"
-         ".gap{background:#f6f8fa;border-radius:8px;padding:8px 10px;margin:8px 0}"
-         ".key{display:inline-block;width:22px;height:12px;border-radius:3px;vertical-align:-1px;margin:0 4px 0 10px}"
-         "ul{padding-left:20px;margin:6px 0}b.tag{font-size:22px}</style></head><body>"]
-    h.append(f"<h1>Norseman check — {as_of:%a} {_md(as_of)}</h1>")
-    h.append(f"<div class='big' style='background:{STATUS_COL[color]}'>{word}</div><ul>")
-    h += [f"<li>{e(w)}</li>" for w in why]
-    h.append("</ul>")
-    h.append(f"<p>S&amp;P 500 <b>{spx_close:,.0f}</b> · its high {ath:,.0f} on {_md(ath_date)} · Bull/Bear line (danger line = "
-             f"90% of the high) <b>{line:,.0f}</b> — the index is <b>{abs(dist):.1%} {side}</b> it · weekly closes below "
-             f"the line in this bull run: <b>{n_closes}</b></p>")
-    h.append(f"<h2>Where this is heading</h2><p><b class='tag'>{e(res[0])}</b><br>{e(res[1])}</p>")
-    h.append(f"<h2>Who topped when? (since {_md(window_start)})</h2>")
-    h.append("<p class='n'>Each chart has its own scale. <b>Big dot</b> = its best level, with the date. "
-             "<b>Small dots</b> = earlier highs, so you can see higher highs or lower highs. The red dashed line is the "
-             "S&amp;P 500's high.<span class='key' style='background:#fde7d9'></span>peaked BEFORE the S&amp;P 500 "
-             "(warning) <span class='key' style='background:#dcf2e8'></span>new high AFTER it (good sign).</p>")
-    h.append(panels_svg(series, days, ath_date))
-    h.append("<h2>The gaps Norseman watches</h2><p class='n'>A gap = one made a new high and the other did not. "
-             "A top usually starts with the average stock and the rising-minus-falling count failing first.</p>")
-    h.append(gaps_html(series, days))
-    for k in [k for k in ORDER if k in series]:
-        r = next((x for x in rails if x["key"] == k), None)
-        if k == "SPX":
-            txt = f"best day {_md(ath_date)}"
-        elif r is None:
-            txt = "not enough data yet"
-        else:
-            lag = (f"peaked {r['gap']} trading days BEFORE the S&P 500" if r["gap"] > CONFIRM else
-                   "new high AFTER the S&P 500" if r["new_high_after"] else "peaked with the S&P 500")
-            txt = f"best day {_md(r['peak_date'])} · {lag} · now {r['now_pos']:.0f} of 100"
-        h.append(f"<div class='row'><span><i class='sw' style='background:{COLORS[k]}'></i>{e(NAMES[k])}</span>"
-                 f"<span class='n'>{e(txt)}</span></div>")
+    """2026-12-04: the standard report look (trading_intel/report_style.py); the charts are the same."""
+    from trading_intel import report_style as rs
+
+    word = {"green": "Green - all clear", "orange": "Orange - be careful", "red": "Red - prepare for a down market"}
+    tone = {"green": "g", "orange": "a", "red": "r"}[color]
+    tiles = [(f"{spx_close:,.0f}", f"S&P 500 · high {ath:,.0f} on {_md(ath_date)}"),
+             (f"{line:,.0f}", "Bull/Bear line (90% of high)"),
+             (f"{dist:+.1%}", "index vs the line"), (str(n_closes), "weekly closes below it")]
+    hero = rs.hero(f"Norseman check · {as_of:%a} {_md(as_of)}", word[color], tiles, (res[0] + " - " + res[1][:90], tone))
     gaps = [r["gap"] for r in rails if r["diverging"]]
     g = max(gaps) if gaps else 0
-    h.append(f"<h2>How long has the warning run? {g} trading days</h2><p class='n'>Days between the first group's peak "
-             "and the S&amp;P 500's high. Norseman's history: a top usually gives 14+ days of warning; 2018 gave 21, "
-             "2024-25 gave 53.</p>")
-    h.append(gap_svg(g))
-    h.append("<p class='n'>Marks: 14 = shortest warning · 21 = 2018 · 53 = 2024-25</p>")
-    h.append("<h2>Together or apart?</h2><p class='n'>How closely each group has moved with the S&amp;P 500 over the last "
-             "20 days. 1 = in lockstep, 0 = no link. A falling line = that group is starting to go its own way.</p>")
-    for k in [k for k in ORDER if k in corr]:
-        c = corr[k]
-        if not c:
+    rail_kv = []
+    for k in [k for k in ORDER if k in series and k != "SPX"]:
+        r = next((x for x in rails if x["key"] == k), None)
+        if r is None:
             continue
-        h.append(f"<div class='row'><span><i class='sw' style='background:{COLORS[k]}'></i>{e(NAMES[k])}</span>"
-                 f"<span>{spark_svg([v for _, v in c[-60:]])} <b>{c[-1][1]:.2f}</b></span></div>")
-    h.append("<p class='n'>Our data: rising-minus-falling counts are for S&amp;P 500, Nasdaq 100 and S&amp;P 600 stocks "
-             "(Norseman uses the NYSE); the Nasdaq 100 and small-company counts use today's members, so trust their shape, "
-             "not their level. For information only — not advice.</p></body></html>")
-    return "".join(h)
+        lag = (f"peaked {r['gap']}d BEFORE the S&P" if r["gap"] > CONFIRM else
+               "new high AFTER the S&P" if r["new_high_after"] else "peaked with the S&P")
+        rail_kv.append((SHORT[k], f"high {_md(r['peak_date'])} · <b>{rs.esc(lag)}</b> · now {r['now_pos']:.0f}/100"))
+    tr = [(SHORT[k], [v for _, v in corr[k][-60:]], f"{corr[k][-1][1]:.2f}",
+           "g" if corr[k][-1][1] >= 0.5 else "a" if corr[k][-1][1] >= 0.2 else "r")
+          for k in ORDER if k in corr and corr[k]]
+    secs = [rs.section("Why", "", rs.rows((("•", tone, w, "") for w in why))),
+            rs.section(f"Who topped when? (since {_md(window_start)})",
+                       "Big dot = best level; small dots = earlier highs; red dashes = S&P 500 high. Orange shade = "
+                       "peaked before the S&P (warning), green = new high after it.",
+                       f'<div class="mapbox">{panels_svg(series, days, ath_date)}</div>'),
+            rs.section("The gaps Norseman watches", "A top usually starts with the average stock and the "
+                       "rising-minus-falling count failing first.", rs.rows(gap_rows(series, days))
+                       + rs.details("Each line vs the S&P 500 high", f'<div class="card">{rs.kv(rail_kv)}</div>')),
+            rs.section(f"Warning clock: {g} trading days", "Days between the first group's peak and the S&P high. "
+                       "History: 14+ before a top; 2018 gave 21, 2024-25 gave 53.",
+                       f'<div class="mapbox">{gap_svg(g)}</div>'),
+            rs.section("Together or apart?", "20-day correlation with the S&P 500 (1 = lockstep). A falling line = "
+                       "that group is going its own way.", rs.trend_rows(tr))]
+    foot = ("Rising-minus-falling counts for S&P 500, Nasdaq 100 and S&P 600 stocks (Norseman uses the NYSE); the "
+            "Nasdaq 100 and small-company counts use today's members, so trust their shape, not their level. "
+            "For information only - not advice.")
+    return rs.page(f"Norseman {as_of}", hero, secs, foot)
 
 
 # ------------------------------------------------------------------ data

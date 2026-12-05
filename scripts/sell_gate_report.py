@@ -61,51 +61,43 @@ def split_by_gate(replay_root: Path, gates: dict[str, str], basis: str) -> dict:
     return acc
 
 
-def page(nxt: dict, split: dict, basis: str) -> str:
+def page(nxt: dict, split: dict, basis: str) -> str:  # noqa: ARG001 - basis kept for callers
+    """2026-12-04: the standard report look (trading_intel/report_style.py)."""
+    from trading_intel import report_style as rs
     from trading_intel.market.sell_gate import BUCKET_PLAIN, PLAIN
 
-    e = html.escape
     b = nxt["bucket"]
-    h = ["<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>",
-         "<title>0DTE Sell Gate - safe to sell same-day options?</title><style>body{font:18px/1.45 system-ui,sans-serif;margin:12px;color:#14181f;background:#fff}"
-         "h1{font-size:26px;margin:4px 0}h2{font-size:21px;margin:20px 0 6px}.big{font-size:30px;font-weight:700;color:#fff;"
-         "border-radius:10px;padding:12px 14px}.row{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid #d9dee5;"
-         "padding:8px 0}.on{color:#b42318;font-weight:700}.off{color:#0f7b55;font-weight:700}.na{color:#5b6675}"
-         "table{border-collapse:collapse;width:100%;font-size:16px}td,th{padding:6px 4px;border-bottom:1px solid #d9dee5;text-align:right}"
-         "td:first-child,th:first-child{text-align:left}.note{color:#3d4652;font-size:16px}</style></head><body>"]
-    h.append("<h1>0DTE Sell Gate — %s</h1>" % e(nxt["day"]))
-    h.append("<div class='big' style='background:%s'>%s</div>" % (BCOL[b], e(BUCKET_PLAIN[b])))
-    h.append("<p class='note'>Four warning signs to check before selling same-day (0DTE) options, from Imran Lakha "
-             "(Options Insight). Read from the last close. More signs on = more danger for option sellers.</p>")
-    for k, v in nxt["signs"].items():
-        cls, word = ("na", "no data") if v is None else (("on", "YES") if v else ("off", "no"))
-        h.append("<div class='row'><span>%s</span><span class='%s'>%s</span></div>" % (e(PLAIN[k]), cls, word))
+    tone = {"sell": "g", "caution": "a", "stop": "r"}.get(b, "n")
+    title = {"sell": "OK to sell 0DTE options", "caution": "Caution - half size, wider wings",
+             "stop": "Don't sell options today", "unknown": "No read"}[b]
+    on = sum(1 for v in nxt["signs"].values() if v)
     vals = nxt["values"]
-    bits = []
-    if vals.get("vix") is not None:
-        bits.append("VIX %.1f" % vals["vix"])
-    if vals.get("skew_pctile") is not None:
-        bits.append("crash protection pricier than %d%% of the past year" % round(vals["skew_pctile"] * 100))
-    if vals.get("front_vol_now") is not None:
-        bits.append("this week's option price level %.1f" % (vals["front_vol_now"] * 100))
-    if bits:
-        h.append("<p class='note'>%s</p>" % e(" · ".join(bits)))
-    h.append("<h2>Would this check have helped? (our seven daily practice trades)</h2>")
-    h.append("<p class='note'>Each past day is tagged with its warning count. If the check works, days with 3–4 signs "
-             "should lose money on the option-selling trades (1–5, 7) and days with 0 signs should make money.</p>")
-    h.append("<table><tr><th>test</th>" + "".join("<th style='color:%s'>%s</th>" % (BCOL[x], BLABEL[x]) for x in BUCKETS[:3]) + "</tr>")
-    for t in TEST_NAMES:
-        cells = []
-        for x in BUCKETS[:3]:
-            n, _r, pl = split[x][t]
-            cells.append("<td>%s<br><span class='note'>%d trades</span></td>" % (money(pl), n) if n else "<td class='na'>–</td>")
-        h.append("<tr><td>%s</td>%s</tr>" % (e(t), "".join(cells)))
-    h.append("<tr><td><b>days</b></td>%s</tr></table>" % "".join("<td>%d</td>" % len(split["_days"][x]) for x in BUCKETS[:3]))
-    if split["_days"]["unknown"]:
-        h.append("<p class='note'>%d past days had too little data to check (left out).</p>" % len(split["_days"]["unknown"]))
-    h.append("<p class='note'>Version 1: sign 2 uses a simpler stand-in for this week's option prices. The check only "
-             "labels days; the seven practice trades are not changed. For information only - not advice.</p></body></html>")
-    return "".join(h)
+    tiles = [(f"{on} / {len(nxt['signs'])}", "warning signs on"), (rs.num(vals.get("vix"), 1), "VIX"),
+             (f"{vals['skew_pctile'] * 100:.0f}th" if vals.get("skew_pctile") is not None else "–", "skew pct (1y)"),
+             (rs.num((vals.get("front_vol_now") or 0) * 100 if vals.get("front_vol_now") is not None else None, 1),
+              "this week's option vol")]
+    hero = rs.hero(f"0DTE sell gate · {nxt['day']}", title, tiles, (BUCKET_PLAIN[b], tone))
+    signs = rs.rows(("•", "n", PLAIN[k], "no data") if v is None else
+                    (("▲", "r", PLAIN[k], "YES") if v else ("◆", "g", PLAIN[k], "no"))
+                    for k, v in nxt["signs"].items())
+    cols = [BLABEL[x] for x in BUCKETS[:3]]
+    grid = [[(split[x][t][2] if split[x][t][0] else None) for x in BUCKETS[:3]] for t in TEST_NAMES]
+    counts = rs.kv((t, " · ".join(f"{BLABEL[x]}: {money(split[x][t][2])} ({split[x][t][0]} trades)"
+                                  if split[x][t][0] else f"{BLABEL[x]}: –" for x in BUCKETS[:3]))
+                   for t in TEST_NAMES)
+    days = " · ".join(f"{BLABEL[x]} {len(split['_days'][x])} days" for x in BUCKETS[:3])
+    secs = [rs.section("The four warning signs", "Imran Lakha's checks before selling same-day options, from the "
+                       "last close.", signs),
+            rs.section("Would the gate have helped?", f"P/L of the seven practice trades by that day's warning count "
+                       f"({days}). Works if 3-4 signs lose on trades 1-5 and 7 and 0 signs make money.",
+                       rs.heat([t.split(" ", 1)[1][:16] for t in TEST_NAMES], cols, grid, fmt="{:+,.0f}",
+                               mode="change")
+                       + rs.details("Trades and P/L per test", f'<div class="card">{counts}</div>'))]
+    unk = len(split["_days"]["unknown"])
+    foot = ((f"{unk} past days had too little data and are left out. " if unk else "")
+            + "Version 1: sign 2 uses a simpler stand-in for this week's option prices. The gate only labels days; "
+              "the seven practice trades are not changed. For information only - not advice.")
+    return rs.page(f"0DTE sell gate {nxt['day']}", hero, secs, foot)
 
 
 def main() -> None:

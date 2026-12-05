@@ -231,6 +231,15 @@ def run(session: Session, settings: Settings, *, days: int = 5, backfill: int = 
             session.execute(stmt)
         written[group] = len(by_day)
     session.commit()
+    # 2026-12-04: the S&P 600 A-D rail reads the bars just stored here (it used FMP batch-quote, gone since 10/23)
+    if store_bars:
+        from trading_intel.scheduler.jobs.breadth import bank_small_caps
+
+        try:
+            written["fmp_sp600"] = bool(bank_small_caps(session, client, today))
+        except Exception as exc:  # noqa: BLE001 - the small-cap rail never fails the exchange breadth run
+            session.rollback()
+            bound.warning("exchange_breadth.small_caps_failed", error=str(exc)[:160])
     last = {g: agg[g][max(agg[g])] for g in agg if agg[g]}
     bound.info("exchange_breadth.done", universe=len(uni), with_bars=got, written=written, pulls=pulls,
                latest={g: {k: last[g].get(k) for k in ("advancers", "decliners", "new_highs", "new_lows")}

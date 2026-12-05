@@ -476,65 +476,56 @@ def _backtest_section(bt, win, win_corrs):
 
 
 def _render(ctx) -> str:
-    when = ctx["as_of"].strftime("%b %-d, %Y") if hasattr(ctx["as_of"], "strftime") else str(ctx["as_of"])
+    """2026-12-04: the standard report look (trading_intel/report_style.py). Same numbers and reads."""
+    from trading_intel import report_style as rs
+
+    when = ctx["as_of"].strftime("%a %m/%d") if hasattr(ctx["as_of"], "strftime") else str(ctx["as_of"])
     v1d, rv, gex = ctx["vix1d_last"], ctx["rv_last"], ctx["gex_last"]
     rvrel, gxrel = ctx["rv_rel"], ctx["gex_rel"]
     w = ctx.get("window", _RV_WINDOW)
     bt = ctx.get("bt", {"ok": False})
     lean, why, probs = ctx["read"]
-    live = f' <span class="mut">(live {_f(ctx["vix1d_live"])})</span>' if ctx.get("vix1d_live") is not None else ""
-    regime = "long gamma" if (gex or 0) > 0 else "short gamma" if (gex or 0) is not None and (gex or 0) < 0 else "—"
-    why_html = "".join(f"<li>{x}</li>" for x in why)
-    bt_conf = ""
-    if bt.get("ok") and bt.get("crush_rate") is not None:
-        bt_conf = (f'<div class="mut" style="margin-top:6px">Backtest anchor: rich 1-day IV → realized below implied '
-                   f'{_pct(bt["crush_rate"])} of the time historically.</div>')
-    rva = _overlay(rvrel["chart"], "VIX1D", "RV") if rvrel.get("ok") else '<div class="na">no chart</div>'
-    gxa = _overlay(gxrel["chart"], "VIX1D", "GEX") if gxrel.get("ok") else '<div class="na">no chart</div>'
-    coldstart = ('<div class="mut" style="margin-top:6px">Dealer-gamma history is still short — '
-                 'z-scores/correlation there will firm up as more sessions bank.</div>'
-                 if (not gxrel.get("ok")) or gxrel.get("n", 0) < 40 else "")
-    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SPX 1-Day Vol Divergence</title><style>{_CSS}</style></head>
-<body><div class="wrap">
-<div class="top"><div class="sigma">&#931;</div>
-<h1>SPX 1-DAY VOL DIVERGENCE</h1>
-<div class="sub">VIX1D vs realized vol &amp; dealer gamma &middot; {when} &middot; EOD</div></div>
+    vrp = (v1d - rv) if (v1d is not None and rv is not None) else None
+    regime = "long gamma" if (gex or 0) > 0 else "short gamma" if gex is not None else "–"
+    tone = "g" if "range" in lean else "r" if "expansion" in lean else "n"
+    tiles = [(_f(v1d, 1), "VIX1D (1-day IV)" + (f" · live {_f(ctx['vix1d_live'], 1)}" if ctx.get("vix1d_live") else "")),
+             (_f(rv, 1), f"realized vol ({w}d)"), (_sz(vrp, 1), "1-day premium (IV − RV)"),
+             (_gex_h(gex), f"SPX dealer gamma · {regime}")]
+    hero = rs.hero(f"SPX 1-day vol divergence · {when} close", f"Lean: {lean}", tiles,
+                   (f"Range {probs[0]}% · drift up {probs[1]}% · break down {probs[2]}% (rough tilt)", tone))
 
-<div class="card"><div class="grid">
-<div class="kv"><span class="k">VIX1D (1-day IV)</span><b>{_f(v1d)}{live}</b></div>
-<div class="kv"><span class="k">Realized vol ({w}d)</span><b>{_f(rv)}</b></div>
-<div class="kv"><span class="k">1-day VRP (IV−RV)</span><b class="{"dn" if (v1d and rv and v1d-rv>0) else "up"}">{_sz((v1d-rv) if (v1d is not None and rv is not None) else None)}</b></div>
-<div class="kv"><span class="k">SPX dealer gamma</span><b>{_gex_h(gex)} <span class="mut">({regime})</span></b></div>
-</div></div>
+    def lens(rel: dict, label: str, read: str, zero: bool) -> str:
+        if not rel.get("ok"):
+            return f'<p class="cap">Not enough overlapping history (n={rel.get("n", 0)}).</p>'
+        dates, a_, b_, _z = rel["chart"]
+        xs = [d.strftime("%m/%d") if hasattr(d, "strftime") else str(d) for d in dates]
+        kv = rs.kv([("Divergence z", f"<b>{_sz(rel['div_z'])}</b> · state <b>{rs.esc(str(rel['state']))}</b>"),
+                    ("Correlation", f"level {_f(rel['lvl_corr'])} · daily change {_f(rel['chg_corr'])}"),
+                    ("z now", f"VIX1D {_sz(rel['za'])} · {label} {_sz(rel['zb'])}")])
+        return (rs.lines([("VIX1D", "b", a_), (label, "a", b_)], xs, fmt="{:.1f}", zero=zero)
+                + f'<div class="card">{rs.esc(read)}</div>' + rs.details("Numbers", f'<div class="card">{kv}</div>'))
 
-<h2>Lens A · VIX1D vs realized vol <span>· the 1-day vol-risk-premium</span></h2>
-<div class="card">{_metric_rows(rvrel)}
-<div class="cap">VIX1D vs {w}-day realized (vol points, last {_CHART_N})</div>{rva}
-<div class="leg"><span class="a">— VIX1D</span> &nbsp; <span class="b">— realized vol</span></div>
-<div class="read">{_read_rv(rvrel)}</div></div>
-
-<h2>Lens B · VIX1D vs dealer gamma <span>· implied vol vs positioning</span></h2>
-<div class="card">{_metric_rows(gxrel)}
-<div class="cap">z-scored overlay — VIX1D vs SPX net GEX (last {_CHART_N})</div>{gxa}
-<div class="leg"><span class="a">— VIX1D (z)</span> &nbsp; <span class="b">— dealer GEX (z)</span></div>
-<div class="read">{_read_gex(gxrel, gex)}</div>{coldstart}</div>
-
-<h2>Backtest <span>· does the divergence pay?</span></h2>
-{_backtest_section(bt, w, ctx.get("win_corrs") or {})}
-
-<h2>Near-term read <span>· state + discretionary lean</span></h2>
-<div class="card">
-<div class="kv"><span class="k">Descriptive state</span><b>{_esc_state(rvrel, gxrel)}</b></div>
-<div class="disc"><b>Discretionary read (not advice):</b> lean <b>{lean}</b>.
-<ul style="margin:6px 0 0 -10px">{why_html}</ul>
-<div class="mut" style="margin-top:6px">Rough scenario tilt — range/chop {probs[0]}% &middot; drift up {probs[1]}% &middot; break down {probs[2]}%.
-Gap risk on an unscheduled catalyst is the main thing this can't see.</div>{bt_conf}</div></div>
-
-<div class="foot">Sources: Cboe VIX1D (live quote + VIX1D_History.csv) · SPX/SPY realized vol from quotes_daily · SPX net GEX from get_gamma_history.
-The Cboe "GAMMA" index is discontinued (history ends 2021-12-23) and is NOT used. Descriptive of vol &amp; positioning, not investment advice (rule 4).</div>
-</div></body></html>"""
+    secs = [rs.section("Why", "", rs.rows(("•", tone, x, "") for x in why)),
+            rs.section("Lens A · 1-day IV vs realized vol", f"VIX1D vs {w}-day realized, vol points.",
+                       lens(rvrel, "realized vol", _read_rv(rvrel), False)),
+            rs.section("Lens B · 1-day IV vs dealer gamma", "Both z-scored.",
+                       lens(gxrel, "dealer GEX (z)", _read_gex(gxrel, gex), True))]
+    if bt.get("ok"):
+        cr = bt.get("crush_rate")
+        items = [("IV rich", bt["hi"]["frv"], "r", f"fwd RV {_f(bt['hi']['frv'], 1)} · SPX {_sz(bt['hi']['fret'], 1)}% "
+                  f"· n={bt['hi']['n']}"),
+                 ("normal", bt["mid"]["frv"], "n", f"fwd RV {_f(bt['mid']['frv'], 1)} · SPX {_sz(bt['mid']['fret'], 1)}% "
+                  f"· n={bt['mid']['n']}"),
+                 ("IV cheap", bt["lo"]["frv"], "g", f"fwd RV {_f(bt['lo']['frv'], 1)} · SPX {_sz(bt['lo']['fret'], 1)}% "
+                  f"· n={bt['lo']['n']}")]
+        verdict = (f"When 1-day IV was rich, realized came in below it {_pct(cr)} of the time (n={bt['rich_n']})"
+                   + (" - fading rich 1-day vol had an edge." if (cr or 0) >= 0.6 else " - no clear crush edge."))
+        secs.append(rs.section(f"Backtest · next {bt['window']} days by premium bucket",
+                               f"VIX1D → forward realized correlation {_f(bt['pred_corr'])}.",
+                               rs.hbars(items, lab_w=62) + f'<div class="card">{rs.esc(verdict)}</div>'))
+    foot = ("Sources: Cboe VIX1D (quote + history CSV) · SPX/SPY realized vol from quotes_daily · SPX net GEX from "
+            "get_gamma_history. Descriptive of vol and positioning, not investment advice.")
+    return rs.page(f"SPX 1-day vol divergence {ctx['as_of']}", hero, secs, foot)
 
 
 def _esc_state(rvrel, gxrel):

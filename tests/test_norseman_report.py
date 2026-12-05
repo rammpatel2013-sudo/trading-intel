@@ -41,7 +41,7 @@ def test_rails_divergence_status_and_page() -> None:
     doc = m.page(as_of=days[-1], spx_close=159, line=143.1, dist=0.11, ath=159, ath_date=days[-1], color=color, why=why,
                  res=m.resolution(below_line=False, rails=rails), rails=rails, series=raw, days=days, corr=corr,
                  window_start=days[0], n_closes=0)
-    assert "<script" not in doc and "ORANGE" in doc and "peaked 29 trading days BEFORE the S&amp;P 500" in doc
+    assert "<script" not in doc and "Orange - be careful" in doc and "peaked 29d BEFORE the S&amp;P" in doc
     assert "<polyline" in doc and "S&amp;P 500 high" in doc and "Gap open" in doc
 
 

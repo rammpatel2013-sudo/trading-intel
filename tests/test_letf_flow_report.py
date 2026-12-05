@@ -20,4 +20,4 @@ def test_summarize_and_render():
     sm = m.summarize(rows)
     assert len(sm["days"]) == 2 and sm["days"][-1][1] > 0 > sm["days"][-1][2]
     html = m.render(sm)
-    assert "leaning BULL" in html and "<svg" in html
+    assert "leaning bull" in html and "<svg" in html

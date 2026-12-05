@@ -376,6 +376,29 @@ def backfill_rr_from_cm(session: Session) -> int:
     return filled
 
 
+def backfill_cboe_skew(session: Session, cboe: CboeClient, *, as_of: date, days: int = 30) -> int:
+    """Fill ``cboe_skew`` on recent rows that have none, from Cboe's SKEW history CSV (2026-12-04).
+
+    The job runs at ~17:xx, before Cboe posts the day's CSV row, and the delayed-quote API 403s from the NAS
+    since 2026-11-20 - so every row since then was banked with cboe_skew NULL. The next run fills it."""
+    from trading_intel.memory.models import IndexSkewDaily
+
+    rows = session.execute(select(IndexSkewDaily).where(
+        IndexSkewDaily.cboe_skew.is_(None), IndexSkewDaily.date >= as_of - timedelta(days=days),
+        IndexSkewDaily.date <= as_of)).scalars().all()
+    if not rows:
+        return 0
+    hist = dict(cboe.index_history("SKEW"))
+    n = 0
+    for r in rows:
+        v = hist.get(r.date)
+        if v is not None:
+            r.cboe_skew = float(v)
+            n += 1
+    session.flush()
+    return n
+
+
 def build_row(
     session: Session,
     cboe: CboeClient,
@@ -603,9 +626,11 @@ def run(
         bound.warning("index_skew.no_record")
         return
     _upsert(session, record)
+    filled = backfill_cboe_skew(session, cboe, as_of=as_of)
     session.commit()
     bound.info(
         "index_skew.done",
+        cboe_skew_backfilled=filled,
         as_of=as_of.isoformat(),
         cboe_skew=record.get("cboe_skew"),
         sdex=record.get("sdex"),

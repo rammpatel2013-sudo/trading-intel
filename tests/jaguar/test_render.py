@@ -48,7 +48,7 @@ SAMPLE = {
 
 def test_build_html_sections_and_escaping():
     html = build_html(SAMPLE)
-    assert html.startswith("<!doctype html>")
+    assert html.lower().startswith("<!doctype html>")
     assert "BSX · Boston Scientific" in html
     assert "BSX Dec 50/60 call spread" in html
     assert "MAX RISK ≈ $270" in html

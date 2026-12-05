@@ -20,9 +20,9 @@ esc = html.escape
 
 CSS = """
 :root{--bg:#fff;--ink:#0f1d19;--mut:#45544f;--rule:#d9e2de;--card:#f2f7f4;--g:#0f8a57;--r:#d9452f;--a:#b97a00;
---n:#7d8a86;--b:#2f6fb3;--o:#d96f1e;--hero:#00463c;--heroink:#e6f5c8}
+--n:#7d8a86;--b:#2f6fb3;--o:#d96f1e;--p:#7c5cff;--hero:#00463c;--heroink:#e6f5c8}
 @media(prefers-color-scheme:dark){:root{--bg:#0b1512;--ink:#eef5f1;--mut:#b4c6be;--rule:#25342f;--card:#13201c;
---g:#5fd39a;--r:#ff7a66;--a:#f2b134;--n:#8f9c97;--b:#7fb4ff;--o:#ffa060;--hero:#06372f}}
+--g:#5fd39a;--r:#ff7a66;--a:#f2b134;--n:#8f9c97;--b:#7fb4ff;--o:#ffa060;--p:#a594ff;--hero:#06372f}}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,
 "Helvetica Neue",Arial,sans-serif}
@@ -59,9 +59,13 @@ details .card{font-size:13px}
 .stack{display:flex;height:22px;border-radius:5px;overflow:hidden;font-size:12px;font-weight:700;color:#fff;margin:4px 0}
 .stack div{display:flex;align-items:center;justify-content:center;min-width:0}
 .mapbox{background:#fbfaf7;border-radius:8px;padding:6px}.mapbox svg{overflow:hidden}
+.minis{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.mini{background:var(--card);border-radius:8px;padding:5px 8px 3px}.mini .t{font-size:11px;color:var(--mut);font-weight:700}
+.mini .v{font-size:16px;font-weight:800;line-height:1.2}.mini .v small{font-size:11px;font-weight:700;margin-left:4px}
+.legend{font-size:11px;color:var(--mut);margin:2px 0 4px}.legend i{display:inline-block;width:10px;height:3px;vertical-align:3px;margin:0 4px 0 8px}
 .dot.g{background:var(--g)}.dot.r{background:var(--r)}.dot.a{background:var(--a)}.dot.n{background:var(--n)}
 """
-COL = {"g": "var(--g)", "r": "var(--r)", "a": "var(--a)", "n": "var(--n)", "b": "var(--b)", "o": "var(--o)",
+COL = {"g": "var(--g)", "r": "var(--r)", "a": "var(--a)", "n": "var(--n)", "b": "var(--b)", "o": "var(--o)", "p": "var(--p)",
        "m": "var(--mut)", "i": "var(--ink)"}
 W = 360  # chart width in SVG units (scales to the phone width)
 
@@ -145,25 +149,39 @@ def hbars(items: Sequence[tuple[str, float | None, str, str]], ref: float | None
 
 def diverge(items: Sequence[tuple[str, float | None, str]], unit: str = "%", lab_w: int = 70, d: int = 1,
             texts: Sequence[str] | None = None) -> str:
-    """Bars left (negative, coral) / right (positive, green) of a zero line: (label, value, small note)."""
+    """Bars left (negative, coral) / right (positive, green) of a zero line: (label, value, small note).
+    With ``texts`` (one per item) every value text sits right of the zero line, so long texts never run into the
+    labels; the zero line moves left to make room."""
     vals = [abs(v) for _, v, _ in items if v is not None] or [1.0]
     mx = max(vals) or 1.0
-    mid = lab_w + (W - lab_w) / 2
-    half = (W - lab_w) / 2 - 46
     out, rh = [], 19
+    if texts:
+        tw = 6.0 * max((len(t) for t in texts), default=4) + 8
+        has_pos = any(v is not None and v > 0 for _, v, _ in items)
+        has_neg = any(v is not None and v < 0 for _, v, _ in items)
+        room = W - lab_w - tw
+        pos_room = room * (0.45 if has_neg else 1.0) if has_pos else 0.0
+        mid = W - tw - pos_room
+        scale = min(x for x in ((mid - lab_w - 4) if has_neg else None, pos_room if has_pos else None) if x) or 1.0
+    else:
+        mid = lab_w + (W - lab_w) / 2
+        scale = (W - lab_w) / 2 - 46
     for i, (lab, v, note) in enumerate(items):
         y = 4 + i * rh
         out.append(f'<text class="k" x="0" y="{y + 14}">{esc(lab)}</text>')
         if v is None:
             out.append(f'<text x="{mid + 4:.0f}" y="{y + 14}">no data</text>')
             continue
-        w = max(2.0, abs(v) / mx * half)
+        w = max(2.0, abs(v) / mx * scale)
         x = mid if v >= 0 else mid - w
         col = "var(--g)" if v >= 0 else "var(--r)"
-        tx, anc = (mid + w + 4, "start") if v >= 0 else (mid - w - 4, "end")
+        if texts:
+            tx, anc, txt = (mid + w + 4 if v >= 0 else mid + 4), "start", texts[i]
+        else:
+            tx, anc = (mid + w + 4, "start") if v >= 0 else (mid - w - 4, "end")
+            txt = num(v, d, True) + unit
         out.append(f'<rect x="{x:.1f}" y="{y + 3}" width="{w:.1f}" height="12" rx="2" fill="{col}"/>'
-                   f'<text class="k" x="{tx:.1f}" y="{y + 15}" text-anchor="{anc}">'
-                   f'{esc(texts[i]) if texts else num(v, d, True) + unit}</text>')
+                   f'<text class="k" x="{tx:.1f}" y="{y + 14}" text-anchor="{anc}">{esc(txt)}</text>')
         if note:
             out.append(f'<text x="{W}" y="{y + 15}" text-anchor="end">{esc(note)}</text>')
     h = 8 + len(items) * rh
@@ -259,6 +277,8 @@ def columns(items: Sequence[tuple[str, float | None, str]], fmt: int = 1, unit: 
 def trend_rows(items: Sequence[tuple[str, Sequence[float | None], str, str]]) -> str:
     """One compact line per name: (label, series, value text, colour) - label, sparkline, value; dot = latest."""
     rh, out = 24, []
+    x0 = max(60.0, 6.6 * max((len(lab) for lab, *_ in items), default=4) + 8)
+    sw = W - x0 - 72
     for i, (lab, vals, txt, c) in enumerate(items):
         y = i * rh
         pts = [(j, v) for j, v in enumerate(vals) if v is not None]
@@ -266,7 +286,7 @@ def trend_rows(items: Sequence[tuple[str, Sequence[float | None], str, str]]) ->
         if len(pts) >= 2:
             lo, hi = min(v for _, v in pts), max(v for _, v in pts)
             rng, n = (hi - lo) or 1.0, (len(vals) - 1) or 1
-            xy = [(60 + j / n * 200, y + 19 - (v - lo) / rng * 15) for j, v in pts]
+            xy = [(x0 + j / n * sw, y + 19 - (v - lo) / rng * 15) for j, v in pts]
             p = " ".join(f"{a:.1f},{b:.1f}" for a, b in xy)
             out.append(f'<polyline points="{p}" fill="none" stroke="var(--ink)" stroke-width="1.6"/>'
                        f'<circle cx="{xy[-1][0]:.1f}" cy="{xy[-1][1]:.1f}" r="2.8" fill="{COL.get(c, c)}"/>')
@@ -284,3 +304,158 @@ def stack(parts: Sequence[tuple[float, str, str]]) -> str:
     """One 100% bar split into parts: (share %, colour key, text)."""
     return '<div class="stack">' + "".join(
         f'<div style="flex:{max(v, 0.5)} 1 0;background:{COL.get(c, c)}">{esc(t)}</div>' for v, c, t in parts) + "</div>"
+
+
+def _ticks(lo: float, hi: float, n: int = 3) -> list[float]:
+    return [lo + (hi - lo) * k / (n - 1) for k in range(n)]
+
+
+def lines(series: Sequence[tuple[str, str, Sequence[float | None]]], xs: Sequence[object], *, h: int = 130,
+          fmt: str = "{:,.1f}", zero: bool = False, vline: float | None = None, vline_label: str = "spot",
+          right: tuple[str, str, Sequence[float | None]] | None = None, xfmt: object = str) -> str:
+    """Multi-line chart: series = (label, colour key, ys); label ending "(prior)" is dashed. xs numeric or labels.
+    right = a second series on its own scale (thin, faint). vline = numeric x to mark (e.g. spot)."""
+    vals = [v for _, _, ys in series for v in ys if v is not None] + ([0.0] if zero else [])
+    if len(xs) < 2 or not vals:
+        return '<p class="cap">Not enough history yet.</p>'
+    lo, hi = min(vals), max(vals)
+    pad = (hi - lo) * 0.08 or 1.0
+    lo, hi = lo - pad, hi + pad
+    pl, pr, pt, pb = 40, (40 if right else 6), 6, 16
+    num_x = all(isinstance(x, (int, float)) for x in xs)
+    x0, x1 = (float(xs[0]), float(xs[-1])) if num_x else (0.0, float(len(xs) - 1))
+    span = (x1 - x0) or 1.0
+    fx = (lambda i: pl + ((float(xs[i]) if num_x else i) - x0) / span * (W - pl - pr))
+    fy = (lambda v, a=lo, b=hi: pt + (b - v) / (b - a) * (h - pt - pb))
+    out = []
+    for t in _ticks(lo + pad, hi - pad):
+        out.append(f'<line x1="{pl}" x2="{W - pr}" y1="{fy(t):.1f}" y2="{fy(t):.1f}" stroke="var(--rule)"/>'
+                   f'<text x="{pl - 4}" y="{fy(t) + 4:.1f}" text-anchor="end">{esc(fmt.format(t))}</text>')
+    if zero and lo < 0 < hi:
+        out.append(f'<line x1="{pl}" x2="{W - pr}" y1="{fy(0):.1f}" y2="{fy(0):.1f}" stroke="var(--mut)" '
+                   f'stroke-dasharray="4 3"/>')
+    if right:
+        rv = [v for v in right[2] if v is not None]
+        if rv:
+            rlo, rhi = min(rv), max(rv)
+            rhi = rhi if rhi > rlo else rlo + 1
+            pts = " ".join(f"{fx(i):.1f},{fy(v, rlo, rhi):.1f}" for i, v in enumerate(right[2]) if v is not None)
+            out.append(f'<polyline points="{pts}" fill="none" stroke="{COL.get(right[1], right[1])}" '
+                       f'stroke-width="1.2" opacity=".55"/>')
+            for t in (rlo, rhi):
+                out.append(f'<text x="{W - pr + 4}" y="{fy(t, rlo, rhi) + 4:.1f}">{t:,.0f}</text>')
+    for lab, c, ys in series:
+        pts = [(fx(i), fy(v)) for i, v in enumerate(ys) if v is not None]
+        if len(pts) < 2:
+            continue
+        dash = ' stroke-dasharray="5 4"' if lab.endswith("(prior)") else ""
+        out.append(f'<polyline points="{" ".join(f"{a:.1f},{b:.1f}" for a, b in pts)}" fill="none" '
+                   f'stroke="{COL.get(c, c)}" stroke-width="2"{dash}/>')
+        if not dash:
+            out.append(f'<circle cx="{pts[-1][0]:.1f}" cy="{pts[-1][1]:.1f}" r="3" fill="{COL.get(c, c)}"/>')
+    if vline is not None and num_x:
+        xv = fx_val = pl + (vline - x0) / span * (W - pl - pr)
+        out.append(f'<line x1="{xv:.1f}" x2="{fx_val:.1f}" y1="{pt}" y2="{h - pb}" stroke="var(--ink)" '
+                   f'stroke-dasharray="2 3"/><text class="k" x="{xv + 3:.1f}" y="{pt + 9}">{esc(vline_label)}</text>')
+    for i in sorted({0, len(xs) // 2, len(xs) - 1}):
+        anc = "start" if i == 0 else "end" if i == len(xs) - 1 else "middle"
+        out.append(f'<text x="{fx(i):.1f}" y="{h - 3}" text-anchor="{anc}">{esc(str(xfmt(xs[i])))}</text>')
+    leg = "".join(f'<i style="background:{COL.get(c, c)}"></i>{esc(lab)}' for lab, c, _ in series)
+    if right:
+        leg += f'<i style="background:{COL.get(right[1], right[1])};opacity:.55"></i>{esc(right[0])} (right)'
+    legend = f'<div class="legend">{leg}</div>' if len(series) > 1 or right else ""
+    return f'<svg class="c" viewBox="0 0 {W} {h}" role="img">{"".join(out)}</svg>{legend}'
+
+
+def mini(title: str, ys: Sequence[float | None], colour: str = "b", value: str = "", chip: tuple[str, str] | None = None,
+         ys2: Sequence[float | None] | None = None, xs: Sequence[str] = ()) -> str:
+    """One small trend card: title, latest value + arrow (start -> end), optional chip, a 160x46 line."""
+    pts = [(i, v) for i, v in enumerate(ys) if v is not None]
+    if len(pts) < 2:
+        return f'<div class="mini"><div class="t">{esc(title)}</div><div class="v">{esc(value or "–")}</div></div>'
+    allv = [v for _, v in pts] + [v for v in (ys2 or []) if v is not None]
+    lo, hi = min(allv), max(allv)
+    rng = (hi - lo) or 1.0
+    n = (len(ys) - 1) or 1
+    w, h = 160, 46
+    bot = 12 if xs else 4
+
+    def path(seq: Sequence[float | None]) -> str:
+        return " ".join(f"{2 + i / n * (w - 6):.1f},{h - bot - (v - lo) / rng * (h - bot - 6):.1f}"
+                        for i, v in enumerate(seq) if v is not None)
+
+    up = pts[-1][1] > pts[0][1]
+    arrow = ("▲" if up else "▼") if pts[-1][1] != pts[0][1] else "–"
+    col = COL.get(colour, colour)
+    extra = (f'<polyline points="{path(ys2)}" fill="none" stroke="{col}" stroke-width="1.3" stroke-dasharray="3 3" '
+             f'opacity=".7"/>' if ys2 else "")
+    last = pts[-1]
+    svg = (f'<svg class="c" viewBox="0 0 {w} {h}">{extra}<polyline points="{path(ys)}" fill="none" stroke="{col}" '
+           f'stroke-width="2"/><circle cx="{2 + last[0] / n * (w - 6):.1f}" '
+           f'cy="{h - bot - (last[1] - lo) / rng * (h - bot - 6):.1f}" r="2.8" fill="{col}"/>'
+           + (f'<text x="2" y="{h - 1}" style="font-size:9px">{esc(xs[0])}</text><text x="{w - 2}" y="{h - 1}" '
+              f'text-anchor="end" style="font-size:9px">{esc(xs[-1])}</text>' if xs else "") + "</svg>")
+    ch = f' <span class="chip {chip[1]}" style="font-size:10px;padding:0 6px">{esc(chip[0])}</span>' if chip else ""
+    return (f'<div class="mini"><div class="t">{esc(title)}{ch}</div><div class="v" style="color:{col}">'
+            f'{esc(value)}<small>{arrow}</small></div>{svg}</div>')
+
+
+def minis(cells: Iterable[str]) -> str:
+    body = "".join(cells)
+    return f'<div class="minis">{body}</div>' if body else ""
+
+
+def heat(row_labels: Sequence[str], col_labels: Sequence[str], values: Sequence[Sequence[float | None]], *,
+         fmt: str = "{:.1f}", mode: str = "level") -> str:
+    """Grid of numbers with a colour wash. mode "level" = low pale -> high strong (blue); "change" = green up /
+    coral down, strength by size. Fits 7-8 columns on a phone."""
+    flat = [v for row in values for v in row if v is not None]
+    if not flat:
+        return ""
+    lo, hi = min(flat), max(flat)
+    big_abs = max(abs(v) for v in flat) or 1.0
+    lw, rh = 46, 17
+    cw = (W - lw) / max(len(col_labels), 1)
+    out = [f'<text x="{lw + (j + .5) * cw:.1f}" y="11" text-anchor="middle">{esc(c)}</text>'
+           for j, c in enumerate(col_labels)]
+    for i, (lab, row) in enumerate(zip(row_labels, values, strict=False)):
+        y = 16 + i * rh
+        out.append(f'<text class="k" x="0" y="{y + 12}">{esc(lab)}</text>')
+        for j, v in enumerate(row):
+            if v is None:
+                continue
+            if mode == "change":
+                col, op = ("var(--g)" if v >= 0 else "var(--r)"), 0.15 + 0.75 * min(1.0, abs(v) / big_abs)
+            else:
+                col, op = "var(--b)", 0.12 + 0.78 * ((v - lo) / ((hi - lo) or 1.0))
+            x = lw + j * cw
+            out.append(f'<rect x="{x + 1:.1f}" y="{y}" width="{cw - 2:.1f}" height="{rh - 2}" rx="2" fill="{col}" '
+                       f'opacity="{op:.2f}"/><text class="k" x="{x + cw / 2:.1f}" y="{y + 12}" text-anchor="middle" '
+                       f'style="font-size:10px">{esc(fmt.format(v))}</text>')
+    return f'<svg class="c" viewBox="0 0 {W} {18 + len(row_labels) * rh}" role="img">{"".join(out)}</svg>'
+
+
+def checks(row_labels: Sequence[str], col_labels: Sequence[str], values: Sequence[Sequence[bool | None]],
+           totals: Sequence[str] | None = None) -> str:
+    """Yes / no grid: ✓ green, ✗ coral, – grey. Optional totals row under it (one text per column)."""
+    lw, rh = 172, 22
+    cw = (W - lw) / max(len(col_labels), 1)
+    out = [f'<text class="k" x="{lw + (j + .5) * cw:.1f}" y="12" text-anchor="middle">{esc(c)}</text>'
+           for j, c in enumerate(col_labels)]
+    rows = list(zip(row_labels, values, strict=False))
+    for i, (lab, row) in enumerate(rows):
+        y = 18 + i * rh
+        out.append(f'<text x="0" y="{y + 14}" style="font-size:11px">{esc(lab)}</text>')
+        for j, v in enumerate(row):
+            col, sym = (("var(--n)", "–") if v is None else ("var(--g)", "✓") if v else ("var(--r)", "✗"))
+            x = lw + j * cw + cw / 2
+            out.append(f'<rect x="{x - 13:.1f}" y="{y + 1}" width="26" height="18" rx="4" fill="{col}" opacity=".9"/>'
+                       f'<text x="{x:.1f}" y="{y + 14}" text-anchor="middle" style="fill:#fff;font-weight:800">{sym}</text>')
+    h = 20 + len(rows) * rh
+    if totals:
+        out.append(f'<line x1="0" x2="{W}" y1="{h}" y2="{h}" stroke="var(--rule)"/>'
+                   f'<text class="k" x="0" y="{h + 15}">Passed</text>')
+        for j, t in enumerate(totals):
+            out.append(f'<text class="k" x="{lw + (j + .5) * cw:.1f}" y="{h + 15}" text-anchor="middle">{esc(t)}</text>')
+        h += 22
+    return f'<svg class="c" viewBox="0 0 {W} {h}" role="img">{"".join(out)}</svg>'

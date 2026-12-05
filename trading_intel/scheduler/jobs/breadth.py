@@ -80,43 +80,77 @@ _SMALL_SOURCE = "fmp_sp600"
 _SMALL_ETF = "IJR"  # iShares Core S&P Small-Cap — holdings = the S&P 600
 
 
-def bank_small_caps(session: Session, client: object, as_of) -> dict | None:
+def small_cap_counts(bars: dict[str, list[tuple]], days: list) -> dict:
+    """{day: (advancers, decliners, n)} from per-name (date, close) bars sorted by date. Pure.
+
+    A name counts on a day only when it has that day's bar AND the bar before it."""
+    out: dict = {d: [0, 0, 0] for d in days}
+    want = set(days)
+    for rows in bars.values():
+        for (d0, c0), (d1, c1) in zip(rows, rows[1:], strict=False):
+            if d1 in want and c0 and c1:
+                cell = out[d1]
+                cell[2] += 1
+                cell[0] += c1 > c0
+                cell[1] += c1 < c0
+    return {d: tuple(v) for d, v in out.items()}
+
+
+def bank_small_caps(session: Session, client: object, as_of, *, lookback: int = 60) -> dict | None:
     """S&P 600 advance/decline + cumulative A-D (Norseman's first rail to roll, N4).
 
-    Universe = IJR holdings; day change from FMP batch-quote (~6 calls, no history
-    pull). Banks a minimal ``breadth_snapshots`` row under source ``fmp_sp600``.
-    Best-effort: returns None (and logs) on any failure.
+    Universe = IJR holdings (CVForge passthrough). 2026-12-04: the day change now comes from the stored daily
+    bars (``equity_bars``, filled by exchange_breadth for every NYSE/Nasdaq name) - CVForge dropped FMP
+    ``batch-quote`` (404 "unknown FMP endpoint"), which silently stopped this rail on 2026-10-23. Banks every
+    missing session up to the newest bar day, so a gap heals itself. Best-effort: returns None on failure.
     """
+    from datetime import timedelta
+
     from trading_intel.market import breadth_history as bh
+    from trading_intel.memory.models_equity import EquityBar
 
     try:
-        syms = bh.holdings_any(client, _SMALL_ETF)
-        if len(syms) < 200:
-            log.warning("breadth.small_caps_universe_thin", n=len(syms))
-            return None
-        adv, dec, n = bh.batch_change_counts(client, syms)
-        if n < 200:
-            log.warning("breadth.small_caps_quotes_thin", n=n)
-            return None
+        syms = [s for s in bh.holdings_any(client, _SMALL_ETF) if s != _SMALL_ETF]
     except Exception as exc:  # noqa: BLE001
         log.warning("breadth.small_caps_failed", error=str(exc))
         return None
+    if len(syms) < 200:
+        log.warning("breadth.small_caps_universe_thin", n=len(syms))
+        return None
+    last_banked = session.execute(
+        select(BreadthSnapshot.ts).where(BreadthSnapshot.source == _SMALL_SOURCE).order_by(BreadthSnapshot.ts.desc())
+    ).scalars().first()
+    start = (last_banked or as_of - timedelta(days=lookback)) - timedelta(days=10)
+    rows = session.execute(
+        select(EquityBar.symbol, EquityBar.date, EquityBar.close)
+        .where(EquityBar.symbol.in_(syms), EquityBar.date >= start, EquityBar.date <= as_of)
+        .order_by(EquityBar.symbol, EquityBar.date)
+    ).all()
+    bars: dict[str, list[tuple]] = {}
+    for sym, d, c in rows:
+        bars.setdefault(sym, []).append((d, c))
+    days = sorted({d for _, d, _ in rows if (last_banked is None or d > last_banked) and is_trading_session(d)})
+    counts = small_cap_counts(bars, days)
     prev = session.execute(
-        select(BreadthSnapshot.ad_line)
-        .where(BreadthSnapshot.source == _SMALL_SOURCE, BreadthSnapshot.ts < as_of)
+        select(BreadthSnapshot.ad_line).where(BreadthSnapshot.source == _SMALL_SOURCE)
         .order_by(BreadthSnapshot.ts.desc())
     ).scalars().first()
-    values = {"ts": as_of, "source": _SMALL_SOURCE, "advancers": adv, "decliners": dec,
-              "net_adv": adv - dec, "ad_line": bm.ad_line_next(prev, adv, dec),
-              "n_constituents": n}
-    stmt = pg_insert(BreadthSnapshot).values(values)
-    stmt = stmt.on_conflict_do_update(
-        constraint="uq_breadth_ts_source",
-        set_={c: stmt.excluded[c] for c in values if c not in ("ts", "source")},
-    )
-    session.execute(stmt)
+    values = None
+    for d in days:
+        adv, dec, n = counts[d]
+        if n < 0.6 * len(syms):  # vendor not caught up for that day - stop, retry next run
+            break
+        prev = bm.ad_line_next(prev, adv, dec)
+        values = {"ts": d, "source": _SMALL_SOURCE, "advancers": adv, "decliners": dec, "net_adv": adv - dec,
+                  "ad_line": prev, "n_constituents": n}
+        stmt = pg_insert(BreadthSnapshot).values(values)
+        stmt = stmt.on_conflict_do_update(
+            constraint="uq_breadth_ts_source",
+            set_={c: stmt.excluded[c] for c in values if c not in ("ts", "source")},
+        )
+        session.execute(stmt)
     session.commit()
-    log.info("breadth.small_caps_banked", ts=str(as_of), n=n, net=adv - dec)
+    log.info("breadth.small_caps_banked", through=str(values["ts"]) if values else None, days=len(days))
     return values
 
 

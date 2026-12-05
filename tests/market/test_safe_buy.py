@@ -95,5 +95,6 @@ def test_reader_and_page(session):
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     page = mod.render(r)
-    assert "Is it SAFE for new buying?" in page and "<script" not in page
-    assert page.count("<tr") == 2 + 9 + 1 + 4   # 2 header rows, 9 safe + total, 4 trend
+    assert "Safe for new buying?" in page and "<script" not in page
+    assert "Weekly MACD bar rising" in page and "Passed" in page   # 2026-12-04: check grid (standard look)
+    assert page.count("✓") + page.count("✗") + page.count(">–<") >= 4 * (9 + 4)

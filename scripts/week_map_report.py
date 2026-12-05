@@ -133,54 +133,56 @@ def if_then(m: dict[str, Any]) -> list[str]:
     return out
 
 
-def score_line(sc: dict[str, Any] | None) -> str:
-    if not sc:
-        return ""
-    md = sc["modeled"]
-    return (f'<div class="box"><b>Yesterday ({E(sc["day"])}) scored:</b> close <b>{f0(sc["close"])}</b> · '
-            f'vol down {f0(md["down"])} · unchanged {f0(md["flat"])} · vol up {f0(md["up"])} → nearest '
-            f'<b>{E(PATH[sc["nearest"]][1].lower())}</b> (miss {sc["miss_pts"][sc["nearest"]]:+,.0f} pts)</div>')
-
-
 def render(m: dict[str, Any], score: dict[str, Any] | None = None) -> str:
-    title = "WEEK MAP" if m["kind"] == "week" else "MONTH MAP"
-    tgt = date.fromisoformat(m["target"]).strftime("%a %b %d")
+    """2026-12-04: the standard report look (trading_intel/report_style.py); the map is the same."""
+    from trading_intel import report_style as rs
+
+    kind = "Week map" if m["kind"] == "week" else "Month map"
+    tgt = date.fromisoformat(m["target"]).strftime("%a %m/%d")
     lv = m["levels"]
-    d0 = m["days"][0]
-    rows = "".join(
-        f"<tr><td>{E(d['label'])}</td><td>{f0(d['gamma_flip'])}</td><td>{f0(d['vanna_flip'])}</td>"
-        f"<td>{f0(d['cone'][0])}–{f0(d['cone'][1])}</td><td class='{'g' if d['decay_at_flat_musd'] > 0 else 'r'}'>"
-        f"{'BUY' if d['decay_at_flat_musd'] > 0 else 'SELL'} {abs(d['decay_at_flat_musd'])/1000:,.1f}bn</td></tr>"
-        for d in m["days"])
-    lines = "".join(f"<li>{x}</li>" for x in if_then(m))
-    lvl = " · ".join(f"{lab} <b>{f0((lv.get(k) or {}).get('strike'))}</b>" for k, lab in
-                     (("line", "Line (largest MM short)"), ("longs_above", "MM longs above"), ("longs_below", "MM longs below")))
-    src = "".join(f"<li><b>{E(k)}</b>: {E(v)}</li>" for k, v in m["sources"].items())
-    return f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SPX {title} to {tgt}</title><style>
-body{{margin:0;background:#fff;color:{INK};font:20px/1.45 'Segoe UI',Arial,sans-serif}}
-.wrap{{max-width:640px;margin:0 auto;padding:12px}} h1{{font-size:28px;margin:4px 0}} .sub{{font-size:18px;margin-bottom:8px}}
-ul{{padding-left:22px;margin:8px 0}} li{{margin:6px 0}} table{{border-collapse:collapse;width:100%;font-size:18px}}
-td,th{{border-bottom:1px solid #cbd5e1;padding:6px 4px;text-align:right}} td:first-child,th:first-child{{text-align:left}}
-.g{{color:{GREEN};font-weight:700}} .r{{color:{RED};font-weight:700}} .box{{background:#eef2ff;padding:10px;border-radius:8px;margin:10px 0}}
-.key span{{display:inline-block;margin:3px 10px 3px 0;font-weight:700}}
-</style></head><body><div class="wrap">
-<h1>SPX {title} → {E(tgt)}</h1>
-<div class="sub">From the {E(m['book_time'].replace('T', ' '))} book · forward <b>{f0(m['forward'])}</b> · ATM IV <b>{100*m['atm_iv']:.1f}%</b> · {E(m['dealer_sign'])}</div>
-{svg_map(m)}
-<div class="key"><span style="color:{GREEN}">— vol down</span><span>— vol unchanged</span><span style="color:{RED}">— vol up</span>
-<span style="color:{BLUE}">- - gamma flip</span><span style="color:{PURPLE}">- - vanna flip</span><span style="color:{GREY}">- - 1σ cone</span>
-<span style="background:{BUY_BG}">decay = dealers BUY</span> <span style="background:{SELL_BG}">decay = dealers SELL</span></div>
-<ul>{lines}</ul>
-<div class="box">{lvl}{f" · AM settlement <b>{E(m['am_settle'])}</b>" if m.get('am_settle') else ''}</div>
-{score_line(score)}
-<table><tr><th>Day</th><th>Gamma flip</th><th>Vanna flip</th><th>1σ range</th><th>Decay flow at price</th></tr>{rows}</table>
-<p>What the numbers mean: dealers are long gamma above the gamma flip (they sell rallies, buy dips = calmer) and
-short gamma below it (they chase = faster moves). Decay flow = what dealers must trade that day just from time passing,
-at today's price ({'BUY' if d0['decay_at_flat_musd'] > 0 else 'SELL'} today). Paths: each day vol moves, dealers re-hedge
-the change (vanna); the price goes that way until their book is balanced again or one day's 1σ.</p>
-<ul style="font-size:17px">{src}</ul>
-<p style="font-size:17px">{E(m['note'])}</p></div></body></html>"""
+    e = m["ends"]
+    line = (lv.get("line") or {}).get("strike")
+    above = line is not None and m["forward"] > line
+    title = (f"{'Above' if above else 'Below'} the Line ({f0(line)}) - moves through it can speed up" if line
+             else f"SPX {kind.lower()} to {tgt}")
+    tiles = [(f0(m["forward"]), "SPX forward"), (f"{100 * m['atm_iv']:.1f}%", "ATM IV"),
+             (f0(e["down"]), "if vol falls"), (f0(e["up"]), "if vol rises")]
+    hero = rs.hero(f"SPX {kind.lower()} → {tgt} · {m['book_time'].replace('T', ' ')} book", title, tiles,
+                   (f"Vol unchanged → {f0(e['flat'])}. Paths are illustrations, not forecasts.", "a"))
+    key = rs.chips([("vol down", "g"), ("vol unchanged", "n"), ("vol up", "r"), ("- - gamma flip", "n"),
+                    ("- - vanna flip", "n"), ("- - 1σ cone", "n")])
+    secs = [rs.section("The map", "Shaded = time decay makes dealers buy (green) or sell (red) in that zone.",
+                       f'<div class="mapbox">{svg_map(m)}</div>' + key)]
+    rows = [("▲" if n == "down" else "▼" if n == "up" else "◆", "g" if n == "down" else "r" if n == "up" else "n",
+             f"{lab.capitalize()}: about {f0(e[n])} by {tgt}",
+             "" if n == "flat" else f"{m['vol_step_pts']:g} pts a day, {m['vol_cap_pts']:g} max")
+            for n, (_, lab) in PATH.items()]
+    lvl = rs.kv([("The Line", f"<b>{f0(line)}</b> largest dealer short gamma"),
+                 ("Longs above", f"<b>{f0((lv.get('longs_above') or {}).get('strike'))}</b>"),
+                 ("Longs below", f"<b>{f0((lv.get('longs_below') or {}).get('strike'))}</b>")]
+                + ([("AM settle", rs.esc(str(m["am_settle"])))] if m.get("am_settle") else []))
+    secs.append(rs.section("If / then", "", rs.rows(rows) + f'<div class="card">{lvl}</div>'))
+    if score:
+        md = score["modeled"]
+        near = score["nearest"]
+        secs.append(rs.section(f"Yesterday ({score['day']}) scored", "",
+                               rs.rows([("◆", "n", f"Close {f0(score['close'])} → nearest path: "
+                                        f"{PATH[near][1].lower()} (miss {score['miss_pts'][near]:+,.0f} pts)",
+                                        f"vol down {f0(md['down'])} · unchanged {f0(md['flat'])} · vol up "
+                                        f"{f0(md['up'])}")])))
+    days = rs.kv((d["label"], f"flip <b>{f0(d['gamma_flip'])}</b> · vanna {f0(d['vanna_flip'])} · 1σ "
+                  f"{f0(d['cone'][0])}–{f0(d['cone'][1])} · decay <b>{'BUY' if d['decay_at_flat_musd'] > 0 else 'SELL'}"
+                  f" {abs(d['decay_at_flat_musd']) / 1000:,.1f}bn</b>") for d in m["days"])
+    src = "".join(f"<div><b>{rs.esc(k)}</b>: {rs.esc(str(v))}</div>" for k, v in m["sources"].items())
+    secs.append(rs.section("Day by day", "Decay flow = what dealers must trade that day from time passing, at today's "
+                           "price.", f'<div class="card">{days}</div>'
+                           + rs.details("How to read it", '<div class="card">Above the gamma flip dealers are long '
+                                        "gamma (sell rallies, buy dips = calmer); below it they are short (they chase "
+                                        "= faster). Paths: each day vol moves, dealers re-hedge the change (vanna) and "
+                                        "price goes that way until their book balances or one day's 1σ.</div>")
+                           + rs.details("Sources", f'<div class="card">{src}</div>')))
+    return rs.page(f"SPX {kind} {m['target']}", hero, secs, rs.esc(str(m.get("note") or "")) + ". Dealer side: " +
+                   rs.esc(str(m.get("dealer_sign") or "")) + ".")
 
 
 def caption(m: dict[str, Any]) -> str:

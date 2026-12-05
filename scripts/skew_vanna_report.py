@@ -70,7 +70,7 @@ def _collect(session, sym: str) -> dict:
             "vanna": sv.vanna_read(now, before)}
 
 
-# ── svg helpers ──────────────────────────────────────────────────────────────
+# ── svg helpers (kept: scripts/dealer_positioning_report.py draws with _line_svg) ──────────────────────────────────────────────────────────────
 def _scale(v, lo, hi, a, b):
     return a if hi == lo else a + (v - lo) * (b - a) / (hi - lo)
 
@@ -128,108 +128,11 @@ def _line_svg(series: list[tuple[str, str, list]], xs: list, *, w=560, h=220, y_
     return "".join(out) + f'<div class="legend">{leg}</div>'
 
 
-def _smile(rows: list[dict]) -> tuple[list[str], list[float | None]]:
-    """IV by delta: puts 10→50 then calls 45→10 (left = downside)."""
-    order = [("put", d) for d in (10, 15, 20, 25, 30, 35, 40, 45)] + [("atm", 50)] + \
-            [("call", d) for d in (45, 40, 35, 30, 25, 20, 15, 10)]
-    look = {(str(r["side"]).lower(), float(r["delta"])): r["iv"] for r in rows}
-    labs, ys = [], []
-    for side, d in order:
-        if side == "atm":
-            vals = [look.get(("put", 50.0)), look.get(("call", 50.0))]
-            vals = [v for v in vals if v is not None]
-            ys.append(sum(vals) / len(vals) * 100 if vals else None)
-            labs.append("ATM")
-        else:
-            v = look.get((side, float(d)))
-            ys.append(v * 100 if v is not None else None)
-            labs.append(f"{d}Δ{side[0].upper()}")
-    return labs, ys
-
-
-def _f(v, fmt="{:.2f}"):
-    return "—" if v is None else fmt.format(v)
-
-
-# ── render ───────────────────────────────────────────────────────────────────
+# ── render (2026-12-04: the standard report look, trading_intel/report_pages/skew_vanna.py) ──
 def _render(data: dict, sym: str) -> str:
-    s, rd, vr = data["series"], data["read"], data["vanna"]
-    label = rd.get("label", "no-data")
-    notes = list(vr.notes) if vr else []
-    banner = {
-        "skew-crushed-on-rally": "Skew CRUSHED on the rally — puts cheapened vs calls; dealers' short-skew shrinks mechanically.",
-        "skew-crushed": "Skew crushed without a rally — wings cheapened; watch for complacency.",
-        "skew-bid-on-selloff": "Skew BID on the selloff — put demand / fear confirming the move.",
-        "skew-bid-into-rally": "Skew bid INTO a rally — hedging demand rising under a rising market (caution).",
-        "skew-steady": "Skew steady — no re-mark worth calling.",
-        "no-data": "Not enough banked surface history yet.",
-    }[label]
-    if vr and vr.inverted:
-        banner += " VANNA INVERSION — dealer vanna at spot flipped sign vs the earlier book (spot-up/vol-up risk)."
-    xs = [p.d for p in s]
-    fmt_d = lambda d: f"{d.month}/{d.day}"  # noqa: E731 — portable (no glibc %-d)
-    skew_chart = _line_svg([("normalized skew (25Δp−25Δc)/ATM", _C1, [p.norm_skew for p in s])],
-                           xs, x_fmt=fmt_d, right=("SPX", _MUT, [p.spot for p in s]))
-    wing_chart = _line_svg([("put skew 25Δp−ATM", _C4, [p.put_skew for p in s]),
-                            ("call skew 25Δc−ATM", _C3, [p.call_skew for p in s])],
-                           xs, x_fmt=fmt_d, y_fmt="{:+.1f}", zero=True)
-    labs, now_y = _smile(data["smile_now"])
-    _, prev_y = _smile(data["smile_prev"])
-    smile_series = [("30d smile now", _C2, now_y)]
-    if any(v is not None for v in prev_y):
-        smile_series.append((f"{_WINDOW} sessions ago (prior)", _MUT, prev_y))
-    smile_chart = _line_svg(smile_series, labs, y_fmt="{:.1f}")
-    if vr:
-        vs = [(f"dealer vanna now ({vr.as_of_now})", _C1, vr.now)]
-        if vr.before:
-            vs.append((f"{vr.as_of_before} (prior)", _MUT, vr.before))
-        vanna_chart = _line_svg(vs, vr.grid, x_fmt=lambda x: f"{x:,.0f}", zero=True,
-                                vline=vr.spot, y_fmt="{:.0f}")
-    else:
-        vanna_chart = '<div class="mut">no per-strike book</div>'
-    last = s[-1] if s else None
-    kpis = [
-        ("Normalized skew 30d", _f(rd.get("norm_skew"), "{:.3f}"),
-         f"pctile {_f((rd.get('pctile') or 0)*100, '{:.0f}')} of {rd.get('n', 0)} sessions"),
-        (f"Δ skew {_WINDOW}d", _f(rd.get("d_skew"), "{:+.3f}"),
-         f"SPX {_f((rd.get('d_spot') or 0)*100, '{:+.1f}')}%"),
-        ("Put skew / call skew", f"{_f(last.put_skew if last else None, '{:+.1f}')} / {_f(last.call_skew if last else None, '{:+.1f}')}", "vol pts vs ATM"),
-        ("ATM IV 30d", _f((last.atm or 0)*100 if last and last.atm else None, "{:.1f}"), "constant-maturity"),
-        ("Vanna @ spot", _f(vr.at_spot_now if vr else None, "{:+.1f}"),
-         f"prior {_f(vr.at_spot_before if vr else None, '{:+.1f}')} ($bn, calls+/puts−)"),
-        ("Vanna zero-line", _f(vr.zero_now if vr else None, "{:,.0f}"),
-         f"prior {_f(vr.zero_before if vr else None, '{:,.0f}')}"),
-        ("ES per vol-point", _f(vr.es_per_volpt_now if vr else None, "{:+,.0f}"),
-         f"prior {_f(vr.es_per_volpt_before if vr else None, '{:+,.0f}')} (+ = dealers buy ES as vol rises)"),
-        ("Dealer vega @ spot", _f(vr.vega_at_spot_now if vr else None, "{:+.2f}"),
-         f"prior {_f(vr.vega_at_spot_before if vr else None, '{:+.2f}')} ($bn per vol-pt)"),
-    ]
-    kpi_html = "".join(f'<div class="kpi"><div class="kl">{html.escape(a)}</div><div class="kv">{b}</div>'
-                       f'<div class="ks">{html.escape(c)}</div></div>' for a, b, c in kpis)
-    note_html = "".join(f"<li>{html.escape(n)}</li>" for n in notes)
-    col = _LABEL_COLOR.get(label, _MUT)
-    return f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{sym} Skew &amp; Vanna</title><style>
-body{{background:{_BG};color:{_TXT};font:14px/1.45 -apple-system,Segoe UI,Roboto,sans-serif;margin:0}}
-.wrap{{max-width:1180px;margin:0 auto;padding:18px}} h1{{font-size:20px;margin:0 0 4px}} h2{{font-size:14px;color:{_MUT};margin:18px 0 6px;text-transform:uppercase;letter-spacing:.04em}}
-.read{{border-left:4px solid {col};background:{_PANEL};padding:10px 14px;border-radius:6px;margin:12px 0}}
-.kpis{{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}}
-.kpi{{background:{_PANEL};border-radius:6px;padding:10px}} .kl{{color:{_MUT};font-size:11px}} .kv{{font-size:20px;font-weight:700}} .ks{{color:{_MUT};font-size:11px}}
-.grid2{{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:12px}} .panel{{background:{_PANEL};border-radius:6px;padding:10px}}
-.legend{{color:{_MUT};font-size:11px;margin-top:4px}} .k{{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 10px;vertical-align:middle}}
-.mut{{color:{_MUT}}} .foot{{color:{_MUT};font-size:11px;margin-top:18px}}
-</style></head><body><div class="wrap">
-<h1>{sym} · SKEW &amp; VANNA</h1><div class="mut">30d constant-maturity rung · window {_WINDOW} sessions · as of {rd.get('as_of', '—')}</div>
-<div class="read"><b>READ · {html.escape(label)}</b><br>{html.escape(banner)}{f'<ul>{note_html}</ul>' if note_html else ''}</div>
-<div class="kpis">{kpi_html}</div>
-<div class="grid2">
-<div><h2>Normalized skew vs SPX</h2><div class="panel">{skew_chart}</div></div>
-<div><h2>Wing skews (vol pts vs ATM)</h2><div class="panel">{wing_chart}</div></div>
-<div><h2>30d smile · now vs {_WINDOW} sessions ago</h2><div class="panel">{smile_chart}</div></div>
-<div><h2>Dealer vanna by spot · now vs earlier book</h2><div class="panel">{vanna_chart}</div></div>
-</div>
-<p class="foot">Normalized skew = (25Δ put IV − 25Δ call IV) / ATM IV (1M SPX usually ~0.20–0.50). Vanna from the per-strike EOD book under the calls+/puts− convention — an inferred dealer book, not cleared inventory: read the SHAPE and the zero-line, not the level. Both vanna curves use today's spot grid. ES per vol-point = vanna$ at spot ÷ ($50 × spot): ES contracts dealers trade per 1 vol-point move. Dealer vega = $ per vol-point, same convention. Descriptor only (FlashAlpha rule 4).</p>
-</div></body></html>"""
+    from trading_intel.report_pages.skew_vanna import render
+
+    return render(data, sym)
 
 
 def build(symbol: str = _SYM, *, out_path: str | None = None, settings: object = None,

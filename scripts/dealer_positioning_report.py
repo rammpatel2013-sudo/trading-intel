@@ -17,7 +17,6 @@ Run:
 """
 from __future__ import annotations
 
-import html
 import importlib.util
 from datetime import date
 from pathlib import Path
@@ -37,7 +36,7 @@ _BG, _PANEL, _TXT, _MUT = "#0f1216", "#161b22", "#e6edf3", "#7a8699"
 _C1, _C2 = "#4ea1ff", "#7a8699"
 
 
-def _svg_mod():
+def _svg_mod():  # kept for callers that still borrow the old chart helper
     p = Path(__file__).resolve().parent / "skew_vanna_report.py"
     spec = importlib.util.spec_from_file_location("_skew_vanna_svg", p)
     mod = importlib.util.module_from_spec(spec)
@@ -95,49 +94,52 @@ def _f(v, fmt="{:+.2f}"):
     return "—" if v is None else fmt.format(v)
 
 
-def _panel_html(sym: str, data: dict, svg) -> str:
-    now, before = data["now"], data["before"]
-    if not now.get("found"):
-        return f'<h2>{sym}</h2><div class="mut">no per-strike book banked</div>'
-    p = now["profiles"]
-    grid = [float(x) for x in p["spot_ref"]]
-    charts = []
-    for g in _GREEKS:
-        if g not in p:
-            continue
-        series = [(f"now ({now.get('as_of')})", _C1, [float(v) for v in p[g]["all"]])]
-        if before and g in before["profiles"]:
-            series.append((f"{before.get('as_of')} (prior)", _C2,
-                           [float(v) for v in before["profiles"][g]["all"]]))
-        chart = svg._line_svg(series, grid, w=520, h=190, zero=True, vline=float(now["spot"]),
-                              x_fmt=lambda x: f"{x:,.0f}", y_fmt="{:.2f}")
-        charts.append(f'<div><h3>{html.escape(_TITLES[g])}</h3><div class="panel">{chart}</div></div>')
-    rows = "".join(
-        f"<tr><td>{r['greek']}</td><td>{_f(r['at_spot'])}</td><td>{_f(r['at_spot_before'])}</td>"
-        f"<td>{_f(r['flip'], '{:,.0f}')}</td><td>{_f(r['flip_before'], '{:,.0f}')}</td></tr>"
-        for r in summarize(now, before))
-    return (f'<h2>{sym} · spot {float(now["spot"]):,.2f}</h2>'
-            '<table><tr><th>greek</th><th>@spot now</th><th>@spot prior</th><th>flip now</th>'
-            f'<th>flip prior</th></tr>{rows}</table><div class="grid2">{"".join(charts)}</div>')
-
-
 def render(payloads: dict) -> str:
-    svg = _svg_mod()
-    body = "".join(_panel_html(s, d, svg) for s, d in payloads.items())
-    return f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Dealer Positioning</title><style>
-body{{background:{_BG};color:{_TXT};font:14px/1.45 -apple-system,Segoe UI,Roboto,sans-serif;margin:0}}
-.wrap{{max-width:1120px;margin:0 auto;padding:16px}} h1{{font-size:20px;margin:0 0 4px}}
-h2{{font-size:15px;margin:22px 0 6px;border-bottom:1px solid #232833;padding-bottom:4px}} h3{{font-size:12px;color:{_MUT};margin:10px 0 4px}}
-.grid2{{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:10px}} .panel{{background:{_PANEL};border-radius:6px;padding:8px}}
-table{{border-collapse:collapse;font-size:12px;width:100%;max-width:560px}} th,td{{padding:3px 8px;text-align:right;border-bottom:1px solid #1d232c}} th:first-child,td:first-child{{text-align:left}}
-.legend{{color:{_MUT};font-size:11px;margin-top:4px}} .k{{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 10px;vertical-align:middle}}
-.mut{{color:{_MUT}}} .foot{{color:{_MUT};font-size:11px;margin-top:18px}}
-</style></head><body><div class="wrap">
-<h1>DEALER POSITIONING · now vs {_WINDOW} sessions earlier</h1><div class="mut">built {date.today()} · both books priced on today's spot ladder</div>
-{body}
-<p class="foot">Calls+/puts− convention on the banked per-strike OI (index chains = 08:35 AM snapshot). An inferred dealer book, not cleared inventory — read the shape, zero-lines and how they moved, not the level. Gamma = $ delta per 1% move; charm = $ delta per day; vanna = $ delta per vol-pt; vega = $ per vol-pt; all $bn. Descriptor only (FlashAlpha rule 4).</p>
-</div></body></html>"""
+    """2026-12-04: the standard report look (trading_intel/report_style.py). Same books, kit line charts."""
+    from trading_intel import report_style as rs
+
+    spx = payloads.get("SPX") or next(iter(payloads.values()), {})
+    now0 = spx.get("now") or {}
+    rows0 = summarize(now0, spx.get("before")) if now0.get("found") else []
+    g0 = next((r for r in rows0 if r["greek"] == "gamma"), None)
+    neg = g0 is not None and (g0["at_spot"] or 0) < 0
+    title = ("Dealers short gamma at SPX spot" if neg else "Dealers long gamma at SPX spot") if g0 else "Dealer positioning"
+    tiles = [(f"{float(now0['spot']):,.0f}" if now0.get("found") else "–", "SPX")]
+    for r in rows0:
+        if r["greek"] in ("gamma", "vanna", "charm"):
+            tiles.append((_f(r["at_spot"]), f"{r['greek']} at spot (was {_f(r['at_spot_before'])})"))
+    pill = (f"Gamma flip {_f(g0['flip'], '{:,.0f}')} (was {_f(g0['flip_before'], '{:,.0f}')})", "r" if neg else "g") \
+        if g0 else None
+    hero = rs.hero(f"Dealer positioning · now vs {_WINDOW} sessions earlier · {date.today():%a %m/%d}", title,
+                   tiles[:4], pill)
+    secs = []
+    for sym, data in payloads.items():
+        now, before = data["now"], data["before"]
+        if not now.get("found"):
+            secs.append(rs.section(sym, "No per-strike book banked.", ""))
+            continue
+        p = now["profiles"]
+        grid = [float(x) for x in p["spot_ref"]]
+        rows = summarize(now, before)
+        kv = rs.kv((r["greek"], f"at spot <b>{_f(r['at_spot'])}</b> (was {_f(r['at_spot_before'])}) · flip "
+                    f"<b>{_f(r['flip'], '{:,.0f}')}</b> (was {_f(r['flip_before'], '{:,.0f}')})") for r in rows)
+        body = f'<div class="card">{kv}</div>'
+        for g in _GREEKS:
+            if g not in p:
+                continue
+            series = [(f"now {now.get('as_of')}", "b", [float(v) for v in p[g]["all"]])]
+            if before and g in before["profiles"]:
+                series.append((f"{before.get('as_of')} (prior)", "n", [float(v) for v in before["profiles"][g]["all"]]))
+            chart = rs.lines(series, grid, fmt="{:.1f}", zero=True, vline=float(now["spot"]),
+                             xfmt=lambda x: f"{x:,.0f}", h=120)
+            body += (f'<div class="cap" style="margin:8px 0 0"><b>{_TITLES[g]}</b></div>' + chart) if g == "gamma" \
+                else rs.details(_TITLES[g], chart)
+        secs.append(rs.section(f"{sym} · spot {float(now['spot']):,.2f}", "Both books priced on today's spot ladder.",
+                               body))
+    foot = ("Calls + / puts − on the banked per-strike open interest (index chains = 08:35 snapshot): an inferred dealer "
+            "book, not cleared inventory - read the shape, zero lines and how they moved. Gamma = $ delta per 1%; charm = "
+            "$ delta per day; vanna = $ delta per vol pt; vega = $ per vol pt; all $bn. Descriptor, not a signal.")
+    return rs.page("Dealer positioning", hero, secs, foot)
 
 
 def build(symbols: tuple[str, ...] = _SYMS, *, out_path: str | None = None, settings=None,

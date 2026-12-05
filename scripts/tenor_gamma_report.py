@@ -217,66 +217,10 @@ def svg_bars(
 
 
 def render_html(obj: dict) -> str:
-    g, v = obj.get("gamma") or {}, obj.get("vega") or {}
-    parts = []
-    if g:
-        series = [(lab, g["buckets"][k]["curve"], COLORS[k], False) for k, lab in BUCKETS]
-        series.append(("Total", g["total"]["curve"], COLORS["total"], True))
-        parts.append(
-            "<h2>Dealer gamma vs SPX level, by tenor</h2>"
-            f"<p class=sub>{html.escape(g['units'])} · each line = one tenor bucket, white filled = total</p>"
-            + legend()
-            + svg_lines(g["grid"], series, obj["spot"])
-        )
-        rows = "".join(
-            f"<tr><td><i style='background:{COLORS[k]}'></i>{lab}</td><td>{g['buckets'][k]['at_spot']:+.1f}</td>"
-            f"<td>{_pct(g['buckets'][k].get('share_pct'))}</td><td>{_lvl(g['buckets'][k]['zero_cross'])}</td>"
-            f"<td>{_n((obj.get('change_1w') or {}).get(k))}</td></tr>"
-            for k, lab in BUCKETS
-        )
-        t = g["total"]
-        rows += (
-            f"<tr class=tot><td>Total</td><td>{t['at_spot']:+.1f}</td><td>100%</td><td>{_lvl(t['zero_cross'])}</td>"
-            f"<td>{_n((obj.get('change_1w') or {}).get('total'))}</td></tr>"
-        )
-        parts.append(
-            "<table><tr><th>Tenor</th><th>At spot $bn</th><th>Share</th><th>Zero-cross</th>"
-            f"<th>vs 1 week ago</th></tr>{rows}</table>"
-        )
-    if v:
-        items = [(lab, v["buckets"][k]["naive"], COLORS[k]) for k, lab in BUCKETS]
-        parts.append(
-            "<h2>Dealer vega by tenor</h2>"
-            f"<p class=sub>{html.escape(v['units'])} · calls +, puts − (dealers long calls, short puts)</p>"
-            + svg_bars(items, unit=" $mn")
-        )
-        alt = [(lab, v["buckets"][k]["short_all"], COLORS[k]) for k, lab in BUCKETS]
-        parts.append(
-            "<p class=sub>Same book if customers own every option (dealers short calls and puts):</p>"
-            + svg_bars(alt, h=200, unit=" $mn")
-        )
-    fac = obj.get("factors") or {}
-    if fac.get("cards"):
-        cards = "".join(_fcard(c) for c in fac["cards"])
-        parts.append(f"<h2>Factor cards</h2><div class=grid>{cards}</div>")
-    read = "".join(f"<li>{html.escape(x)}</li>" for x in obj.get("read") or [])
-    return f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Tenor gamma {html.escape(str(obj.get('asof')))}</title><style>
-body{{background:#0A1426;color:#fff;font:17px/1.5 system-ui,Segoe UI,Arial;margin:0;padding:18px 22px;max-width:1000px}}
-h1{{font-size:28px;margin:0 0 4px}}h2{{font-size:22px;margin:22px 0 4px}}.sub{{color:#DCE6F2;font-size:16px;margin:2px 0 8px}}
-table{{border-collapse:collapse;width:100%;font-size:17px;margin:8px 0}}td,th{{padding:6px 8px;border-bottom:1px solid #2A3F66;text-align:right}}
-td:first-child,th:first-child{{text-align:left}}th{{color:#DCE6F2;font-weight:600}}tr.tot td{{font-weight:800}}
-i{{display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:8px;vertical-align:-2px}}
-.lg span{{margin-right:16px;font-size:16px}}ul{{padding-left:20px}}li{{margin:4px 0}}
-.grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:10px}}
-.fc{{background:#13213D;border:1px solid #2A3F66;border-radius:10px;padding:10px 12px;font-size:16px}}
-.fc b.z{{font-size:30px}}.badge{{border-radius:5px;padding:2px 8px;font-weight:800;color:#0A1426;font-size:14px}}
-.foot{{color:#DCE6F2;font-size:15px;margin-top:18px}}</style></head><body>
-<h1>{html.escape(obj.get('symbol','SPX'))} gamma &amp; vega by tenor · {html.escape(str(obj.get('asof')))}</h1>
-<p class=sub>End-of-day book · spot {obj.get('spot') or 0:,.2f} · built {html.escape(str(obj.get('generated')))} · history since {html.escape(str(obj.get('history_since')))}</p>
-<ul>{read}</ul>{''.join(parts)}
-<p class=foot>Naive dealer book: dealers long calls, short puts. Black-Scholes, rates and dividends zero, calendar time, each strike's own IV.
-Descriptive, {DISCLAIMER}.</p></body></html>"""
+    """2026-12-04: the standard report look (trading_intel/report_pages/tenor_gamma.py)."""
+    from trading_intel.report_pages.tenor_gamma import render
+
+    return render(obj)
 
 
 def legend() -> str:

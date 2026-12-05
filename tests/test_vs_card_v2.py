@@ -31,4 +31,4 @@ def test_tells_and_grading(tmp_path):
     assert sc["flip"] == {"n": 1, "fired": 1}
     html = V.block_html(V.lock_moved(V.levels(P, lv), None), V.levels(P, lv), V.trust(P, datetime(2026, 11, 14)),
                         tl, g, sc, V.close_pressure(-3.0))
-    assert "Tomorrow's tells" in html and "drift down" in html
+    assert "Tomorrow&#x27;s tells" in html and "drift down" in html

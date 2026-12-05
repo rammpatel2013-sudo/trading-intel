@@ -123,36 +123,39 @@ def _cum_svg(M):
     return "".join(o) + "</svg>"
 
 
+# ------------------------------------------------------------------ kit sections (2026-12-04)
+# The two charts keep their own SVG (tap-for-numbers rects); SC_CSS maps their classes onto the shared kit colours.
+SC_CSS = """
+.sc svg{overflow:hidden}.sc svg text{font:12px -apple-system,Segoe UI,Roboto,Arial,sans-serif;fill:var(--mut)}
+.sc .s-grid{stroke:var(--rule)}.sc .s-ink2{stroke:var(--mut)}.sc .f-band{fill:var(--b);opacity:.12}
+.sc .s-price{stroke:var(--b)}.sc .f-price{fill:var(--b)}.sc .f-gain{fill:var(--g)}.sc .f-loss{fill:var(--r)}
+.sc .s-gain{stroke:var(--g)}.sc .s-loss{stroke:var(--r)}.sc .s-card{stroke:var(--bg)}.sc .hit{fill:transparent}
+.sc text.lab{fill:var(--ink);font-weight:700}
+#tip{position:fixed;display:none;z-index:9;background:var(--card);border:1px solid var(--rule);border-radius:8px;
+padding:6px 8px;font-size:12px;max-width:240px}
+"""
+
+
 def _sec_money(D):
+    from trading_intel import report_style as rs
+
     M = D["money"]
-    tot = M["total"]
-    cls, ic, word = (("gain", "▲", "YES — up overall") if tot > 0 else
-                     ("loss", "▼", "NO — down overall") if tot < 0 else ("wait", "–", "Flat so far"))
-    if M["nights"] < D["min_nights"]:
-        word += " (early days)"
-    tp = M["today_pl"]
-    tiles = (_tile("Today", "–" if tp is None else money(tp), "no trades file" if tp is None else "%d trades" % M["today_n"])
-             + _tile("Up nights", "%d of %d" % (M["up_nights"], M["nights"]),
-                     "%d%%" % round(100.0 * M["up_nights"] / M["nights"]) if M["nights"] else "")
-             + _tile("Account", "–" if M["pct"] is None else "%+.1f%%" % M["pct"], BOOK_LABEL))
-    leg = _legend([("width:22px;height:3px;background:var(--gain)", "Running total"),
-                   ("width:10px;height:10px;border-radius:50%;background:var(--gain)", "Up day"),
-                   ("width:10px;height:10px;border-radius:50%;background:var(--loss)", "Down day")])
-    return ('<section class="sec1"><h2><span class="n">1</span>Is it making money?</h2>'
-            '<p class="lead">Practice trades that follow the map\'s rules, every day since %s.</p>'
-            '<span class="pill %s"><span class="ic">%s</span>%s</span>'
-            '<div class="hero"><span class="big">%s</span><span class="what">since %s · %d trades</span></div>'
-            '<div class="tiles">%s</div>%s%s'
-            '<p class="note">Paper trades: 1 contract each, real bid/ask prices, no real money. Not advice.</p></section>') % (
-        _e(D["since"]), cls, ic, _e(word), money(tot), _e(D["since"]), M["n"], tiles, _cum_svg(M), leg)
+    leg = _legend([("width:22px;height:3px;background:var(--g)", "Running total"),
+                   ("width:10px;height:10px;border-radius:50%;background:var(--g)", "Up day"),
+                   ("width:10px;height:10px;border-radius:50%;background:var(--r)", "Down day")])
+    return rs.section("Is it making money?", "Practice trades that follow the map's rules, every day since %s · %d "
+                      "trades. Paper: 1 contract each, real bid/ask, no real money." % (D["since"], M["n"]),
+                      '<div class="sc">%s</div>%s' % (_cum_svg(M), leg))
 
 
-# ------------------------------------------------------------------ 2 trade rules
 def _sec_strats(M):
+    from trading_intel import report_style as rs
+
     S = M["strats"]
-    mx = max([1] + [abs(s["pl"]) for s in S])
-    rows = []
+    items, texts, sub = [], [], []
     for s in S:
+        items.append((s["name"], float(s["pl"]), ""))
+        texts.append(money(s["pl"]))
         bits = ["%d trades" % s["n"]]
         if s["win"] is not None:
             bits.append("wins %d%%" % s["win"])
@@ -160,52 +163,39 @@ def _sec_strats(M):
             bits.append("avg " + money(s["avg"]))
         if s["few"]:
             bits.append("few trades so far")
-        up = s["pl"] >= 0
-        tip = "<b>%s</b><br>%d trades%s<br>Total %s%s" % (
-            _e(s["name"]), s["n"], " · wins %d%% (since Oct 28)" % s["win"] if s["win"] is not None else "",
-            money(s["pl"]), "<br>Average %s per trade" % money(s["avg"]) if s["avg"] is not None else "")
-        rows.append('<div class="brow" data-tip="%s"><div class="bname"><span>%s</span><span class="amt"><span class="%s">%s</span> %s</span></div>'
-                    '<div class="bsub">%s</div><div class="bsub">%s</div><div class="btrack"><span class="mid"></span>'
-                    '<span class="fill %s" style="width:%.1f%%"></span></div></div>' % (
-                        _e(tip), _e(s["name"]), "up" if up else "dn", "▲" if up else "▼", money(s["pl"]), _e(s["sub"]),
-                        _e(" · ".join(bits)), "g" if up else "l", abs(s["pl"]) / mx * 50))
-    return ('<section class="sec2"><h2><span class="n">2</span>Which trades make money?</h2>'
-            '<p class="lead">Seven fixed trade rules, best at the top. Green = made money, red = lost money.</p>'
-            '<div>%s</div><div class="axisrow"><span>◀ lost money</span><span>made money ▶</span></div></section>') % "".join(rows)
-
-
-# ------------------------------------------------------------------ 3 signals
-def _bar(v, color, op, top, unit):
-    if v is None:
-        return '<span class="t"></span><span class="val">–</span>'
-    return '<span class="t"><b style="width:%.1f%%;background:%s;opacity:%s"></b></span><span class="val">%s%s</span>' % (
-        min(100.0, v / top * 100), color, op, v, unit)
+        sub.append(("▲" if s["pl"] >= 0 else "▼", "g" if s["pl"] >= 0 else "r", s["name"],
+                    "%s · %s" % (s["sub"], " · ".join(bits))))
+    if not items:
+        return ""
+    return rs.section("Which trades make money?", "Seven fixed trade rules, best at the top. Green made money, red lost.",
+                      rs.diverge(items, lab_w=150, texts=texts) + rs.details("What each rule is", rs.rows(sub)))
 
 
 def _sec_signals(D):
+    from trading_intel import report_style as rs
+
     mn = D["min_nights"]
-    out = ['<section class="sec3"><h2><span class="n">3</span>Which map signals work?</h2>'
-           '<p class="rule">Each signal is checked against a <b>simple guess</b> anyone could make. <b>Working</b> = beats the '
-           'simple guess over %d+ nights. <b>Too early</b> = fewer than %d nights, or too close to call.</p>' % (mn, mn)]
-    for st, ic, label in (("gain", "✓", "Working"), ("wait", "⏳", "Too early to tell"), ("loss", "✕", "Not working")):
+    out = []
+    for st, ic, c, label in (("gain", "✓", "g", "Working"), ("wait", "⏳", "a", "Too early to tell"),
+                             ("loss", "✕", "r", "Not working")):
         lst = [s for s in D["signals"] if s["st"] == st]
         if not lst:
             continue
-        out.append('<div class="grp"><span class="pill %s"><span class="ic">%s</span>%s</span><span class="cnt">%d signal%s</span></div>'
-                   '<div class="cards">' % (st, ic, label, len(lst), "s" if len(lst) > 1 else ""))
+        out.append('<p class="cap" style="margin:8px 0 2px">%s %s · %d signal%s</p>' % (
+            ic, label, len(lst), "s" if len(lst) > 1 else ""))
         for s in lst:
             pct = s["kind"] == "pct"
             unit = "%" if pct else " pts"
-            vals = [v for v in (s["map"], s["base"]) if v is not None]
-            top = 100.0 if pct else max([1] + vals) * 1.15
-            lean = '<div class="lean">%s</div>' % _e(s["lean_text"]) if st == "wait" and s.get("lean_text") else ""
-            out.append('<div class="card %s"><h3>%s</h3><p class="what">%s</p>'
-                       '<div class="cmp"><span><b>Map</b></span>%s</div><div class="cmp"><span>%s</span>%s</div>%s'
-                       '<div class="foot">%s</div></div>' % (
-                           st, _e(s["name"]), _e(s["what"]), _bar(s["map"], "var(--c)", 1, top, unit), _e(s["baseName"]),
-                           _bar(s["base"], "var(--ink2)", 0.55, top, unit), lean, _e(s["foot"])))
-        out.append("</div>")
-    return "".join(out) + "</section>"
+            bars = rs.hbars([("Map", s["map"], c if st != "wait" else "b",
+                              "–" if s["map"] is None else "%s%s" % (s["map"], unit)),
+                             (s["baseName"], s["base"], "n", "–" if s["base"] is None else "%s%s" % (s["base"], unit))],
+                            lab_w=140)
+            lean = ('<div class="t" style="font-size:12px">%s</div>' % _e(s["lean_text"])
+                    if st == "wait" and s.get("lean_text") else "")
+            out.append('<div class="card"><b>%s</b> <span class="cap">%s</span>%s%s<div class="cap">%s</div></div>' % (
+                _e(s["name"]), _e(s["what"]), bars, lean, _e(s["foot"])))
+    return rs.section("Which map signals work?", "Each signal against a simple guess anyone could make. Working = beats "
+                      "it over %d+ nights; too early = fewer nights or too close to call." % mn, "".join(out))
 
 
 # ------------------------------------------------------------------ 4 today
@@ -264,135 +254,56 @@ def _day_svg(T):
 
 
 def _sec_today(T):
-    tiles = (_tile("Close", "–" if T["close"] is None else _num(T["close"]), "" if T["chg_pct"] is None else "%+.1f%%" % T["chg_pct"])
-             + _tile("Moved", "–" if T["moved"] is None else "%d pts" % round(T["moved"]), "low to high")
-             + _tile("Expected", "–" if T["expected"] is None else "±%d" % round(T["expected"]), "pts, by options"))
+    from trading_intel import report_style as rs
+
+    tiles = ('<div class="minis"><div class="mini"><div class="t">Moved, low to high</div><div class="v">%s</div></div>'
+             '<div class="mini"><div class="t">Options expected</div><div class="v">%s</div></div></div>') % (
+        "–" if T["moved"] is None else "%d pts" % round(T["moved"]),
+        "–" if T["expected"] is None else "±%d pts" % round(T["expected"]))
     if T["checks"]:
-        li = []
-        for c in T["checks"]:
-            mk = ("y", "right", OK) if c["ok"] is True else ("n", "wrong", NO) if c["ok"] is False else ("z", "no call", DASH)
-            li.append('<li><span class="mark %s" aria-label="%s">%s</span><div><b>%s</b><span class="tx">%s</span></div></li>' % (
-                mk + (_e(c["title"]), _e(c["text"]))))
-        checks = "".join(li)
+        checks = rs.rows(("✓" if c["ok"] is True else "✕" if c["ok"] is False else "–",
+                          "g" if c["ok"] is True else "r" if c["ok"] is False else "n",
+                          c["title"], c["text"]) for c in T["checks"])
     else:
-        checks = '<li><span></span><div class="empty">No checks today.</div></li>'
+        checks = '<p class="cap">No checks today.</p>'
     if len(T["path"]) < 5:
-        chart = '<div class="empty">No price chart for today.</div>'
+        chart = '<p class="cap">No price chart for today.</p>'
     else:
-        chart = _day_svg(T) + _legend([
-            ("width:22px;height:3px;background:var(--price)", "SPX price"),
-            ("width:18px;height:12px;background:var(--band)", "Morning close range"),
-            ("width:22px;border-top:3px dashed var(--ink2)", "Ceiling / floor"),
-            ("width:10px;height:10px;border-radius:50%;background:var(--gain)", "Trade won"),
-            ("width:10px;height:10px;border-radius:50%;background:var(--loss)", "Trade lost")])
-    return ('<section class="sec4"><h2><span class="n">4</span>Today</h2><div class="tiles">%s</div>'
-            '<ul class="checks">%s</ul>%s</section>') % (tiles, checks, chart)
+        chart = '<div class="sc">%s</div>' % _day_svg(T) + _legend([
+            ("width:22px;height:3px;background:var(--b)", "SPX"),
+            ("width:18px;height:12px;background:var(--b);opacity:.2", "Morning close range"),
+            ("width:22px;border-top:3px dashed var(--mut)", "Ceiling / floor"),
+            ("width:10px;height:10px;border-radius:50%;background:var(--g)", "Trade won"),
+            ("width:10px;height:10px;border-radius:50%;background:var(--r)", "Trade lost")])
+    return rs.section("Today", "SPX with the map's levels; dots are the practice trades.", chart + tiles + checks)
 
 
 # ------------------------------------------------------------------ page
 def render(D):
-    gl = "".join("<dt>%s</dt><dd>%s</dd>" % (_e(a), _e(b)) for a, b in GLOSSARY)
-    body = ('<main><header class="top"><div class="kick">SPX map · nightly scorecard</div><h1>%s</h1>'
-            '<p>How the cockpit\'s map did, in plain words.</p></header>%s%s%s%s'
-            '<section class="sec5"><details><summary>What the words mean</summary><dl>%s</dl></details></section>'
-            '<p class="foot2">Practice results on real prices, not advice. Open in a browser and tap a chart or row for exact '
-            'numbers. The full technical report is kept separately.</p></main><div id="tip"></div>') % (
-        _e(D["label"]), _sec_money(D), _sec_strats(D["money"]), _sec_signals(D), _sec_today(D["today"]), gl)
-    return ('<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
-            '<meta name="viewport" content="width=device-width,initial-scale=1">\n<title>%s</title>\n<style>%s</style>\n'
-            '</head>\n<body>\n%s\n<script>%s</script>\n</body>\n</html>\n') % (
-        _e("SPX Map Scorecard · " + D["label"]), CSS, body, JS)
+    """2026-12-04: the standard report look (trading_intel/report_style.py)."""
+    from trading_intel import report_style as rs
+
+    M, T = D["money"], D["today"]
+    tot = M["total"]
+    word, c = (("Up overall", "g") if tot > 0 else ("Down overall", "r") if tot < 0 else ("Flat so far", "n"))
+    if M["nights"] < D["min_nights"]:
+        word += " (early days)"
+    tp = M["today_pl"]
+    tiles = [(money(tot), "since %s" % D["since"]),
+             ("–" if tp is None else money(tp), "today" + ("" if tp is None else " · %d trades" % M["today_n"])),
+             ("%d/%d" % (M["up_nights"], M["nights"]), "up nights"),
+             ("–" if T["close"] is None else _num(T["close"]),
+              "SPX close" + ("" if T["chg_pct"] is None else " %+.1f%%" % T["chg_pct"]))]
+    hero = rs.hero("SPX map · nightly scorecard · %s" % D["label"], "Is the map making money? %s." % word, tiles,
+                   (("Account %+.1f%% %s" % (M["pct"], BOOK_LABEL)) if M["pct"] is not None else word, c))
+    gl = rs.details("What the words mean", rs.rows(("•", "n", a, b) for a, b in GLOSSARY))
+    secs = ["<style>%s</style>" % SC_CSS, _sec_money(D), _sec_today(T), _sec_strats(M), _sec_signals(D),
+            rs.section("Words", "", gl)]
+    foot = ("Practice results on real prices, not advice. Open in a browser and tap a chart for exact numbers."
+            '<div id="tip"></div><script>%s</script>' % JS)
+    return rs.page("SPX Map Scorecard · " + D["label"], hero, secs, foot)
 
 
-CSS = """
-:root{color-scheme:light;--bg:#eef1f5;--card:#ffffff;--ink:#0b0b0b;--ink2:#3d3c39;--line:#d7dce3;--grid:#e8ebef;
-  --price:#2a78d6;--band:#cde2fb;--gain:#0f8f84;--loss:#dc3f2c;--wait:#fab219;
-  --gainbg:#e3f3f1;--lossbg:#fbe9e6;--waitbg:#fff3d6;--head:#14243a;--headink:#ffffff;
-  --s1:#0f8f84;--s2:#2a78d6;--s3:#6250d6;--s4:#14243a}
-@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1012;--card:#1a1a19;--ink:#f0efec;--ink2:#c9c8be;--line:#34342f;--grid:#2a2a27;
-  --price:#3987e5;--band:#1d3b60;--gain:#14a39a;--loss:#e0533b;--wait:#fab219;
-  --gainbg:#10302d;--lossbg:#3a1a14;--waitbg:#3a2f12;--head:#1d3b60;--headink:#ffffff;
-  --s1:#14a39a;--s2:#3987e5;--s3:#9085e9;--s4:#5b6b80}}
-*{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
-main{max-width:780px;margin:0 auto;padding:14px 12px 70px}
-.top{background:var(--head);color:var(--headink);border-radius:16px;padding:18px 20px;margin-bottom:14px}
-.top .kick{font-size:14px;letter-spacing:.12em;text-transform:uppercase;opacity:.85;font-weight:700}
-.top h1{margin:2px 0 4px;font-size:30px;line-height:1.15}
-.top p{margin:0;font-size:17px;opacity:.92}
-section{background:var(--card);border-radius:16px;padding:18px 18px 16px;margin:14px 0;border-top:6px solid var(--sec)}
-.sec1{--sec:var(--s1)}.sec2{--sec:var(--s2)}.sec3{--sec:var(--s3)}.sec4{--sec:var(--s4)}.sec5{--sec:var(--line)}
-h2{margin:0 0 4px;font-size:25px;line-height:1.2;display:flex;align-items:center;gap:10px}
-h2 .n{flex:none;width:34px;height:34px;border-radius:50%;background:var(--sec);color:#fff;font-size:19px;display:flex;align-items:center;justify-content:center}
-.lead{margin:0 0 12px;color:var(--ink2);font-size:17px}
-.pill{display:inline-flex;align-items:center;gap:6px;font-weight:800;font-size:16px;padding:5px 12px;border-radius:99px;border:2px solid}
-.pill.gain{background:var(--gainbg);border-color:var(--gain)}.pill.loss{background:var(--lossbg);border-color:var(--loss)}.pill.wait{background:var(--waitbg);border-color:var(--wait)}
-.ic{font-weight:900}.gain .ic{color:var(--gain)}.loss .ic{color:var(--loss)}.wait .ic{color:#b07700}
-@media (prefers-color-scheme:dark){.wait .ic{color:var(--wait)}}
-.up{color:var(--gain)}.dn{color:var(--loss)}
-.hero{display:flex;flex-wrap:wrap;align-items:flex-end;gap:6px 18px;margin:10px 0 4px}
-.hero .big{font-size:52px;font-weight:800;line-height:1;letter-spacing:-.02em}
-.hero .what{font-size:18px;color:var(--ink2)}
-.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
-.tile{border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-width:0;overflow-wrap:anywhere}
-.tile .k{font-size:14px;color:var(--ink2);font-weight:600}
-.tile .v{font-size:24px;font-weight:800;line-height:1.2}
-.tile .s{font-size:14px;color:var(--ink2)}
-.note{font-size:15px;color:var(--ink2);margin:8px 0 0}
-svg{display:block;width:100%;height:auto;touch-action:pan-y}
-svg text{fill:var(--ink2);font-size:15px;font-family:inherit}
-svg text.lab{fill:var(--ink);font-weight:700}
-.f-gain{fill:var(--gain)}.f-loss{fill:var(--loss)}.f-price{fill:var(--price)}.f-band{fill:var(--band)}
-.s-gain{stroke:var(--gain)}.s-loss{stroke:var(--loss)}.s-price{stroke:var(--price)}.s-grid{stroke:var(--grid)}.s-ink2{stroke:var(--ink2)}.s-card{stroke:var(--card)}
-.hit{fill:transparent;stroke:none}
-.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:15px;margin:6px 0 2px;color:var(--ink2)}
-.legend i{display:inline-block;vertical-align:middle;margin-right:6px}
-.brow{padding:10px 0;border-top:1px solid var(--line)}
-.brow:first-child{border-top:0}
-.bname{font-weight:700;font-size:18px;display:flex;justify-content:space-between;gap:10px}
-.bname .amt{font-variant-numeric:tabular-nums;white-space:nowrap}
-.bsub{font-size:15px;color:var(--ink2)}
-.btrack{position:relative;height:14px;margin-top:4px}
-.btrack .mid{position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:var(--ink2);opacity:.5}
-.btrack .fill{position:absolute;top:0;height:14px}
-.btrack .fill.g{left:50%;background:var(--gain);border-radius:0 4px 4px 0}
-.btrack .fill.l{right:50%;background:var(--loss);border-radius:4px 0 0 4px}
-.axisrow{display:flex;justify-content:space-between;font-size:14px;color:var(--ink2);margin-top:2px}
-.rule{font-size:16px;color:var(--ink2);border-left:4px solid var(--sec);padding:2px 0 2px 10px;margin:0 0 12px}
-.grp{margin:14px 0 6px;display:flex;flex-wrap:wrap;align-items:center;gap:10px}
-.grp .cnt{font-size:15px;color:var(--ink2)}
-.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.card{border:2px solid var(--line);border-left:8px solid var(--c);border-radius:12px;padding:12px 14px;background:var(--cb);min-width:0}
-.card.gain{--c:var(--gain);--cb:var(--gainbg)}.card.loss{--c:var(--loss);--cb:var(--lossbg)}.card.wait{--c:var(--wait);--cb:var(--waitbg)}
-.card h3{margin:0 0 2px;font-size:19px}
-.card .what{font-size:15px;color:var(--ink2);margin:0 0 8px}
-.cmp{display:grid;grid-template-columns:minmax(78px,96px) minmax(0,1fr) 64px;align-items:center;gap:6px;font-size:15px;margin:3px 0}
-.cmp .t{height:12px;background:var(--grid);border-radius:4px;overflow:hidden}
-.cmp .t b{display:block;height:12px;border-radius:4px}
-.cmp .val{text-align:right;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
-.card .foot{font-size:14px;color:var(--ink2);margin-top:6px}
-.card .lean{font-size:15px;font-weight:700;margin-top:4px}
-.checks{list-style:none;margin:6px 0 12px;padding:0}
-.checks li{display:grid;grid-template-columns:34px minmax(0,1fr);gap:8px;padding:9px 0;border-top:1px solid var(--line)}
-.checks li:first-child{border-top:0}
-.mark{width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;line-height:1}
-.mark.y{background:var(--gain)}.mark.n{background:var(--loss)}.mark.z{background:var(--ink2)}
-.checks b{font-size:18px}
-.checks span.tx{display:block;font-size:15px;color:var(--ink2)}
-summary{cursor:pointer;font-weight:700;font-size:18px;padding:4px 0}
-dl{margin:6px 0 0}dt{font-weight:800;margin-top:10px}dd{margin:0;color:var(--ink2);font-size:16px}
-.foot2{font-size:14px;color:var(--ink2);text-align:center;margin-top:18px}
-.empty{font-size:16px;color:var(--ink2);padding:6px 0}
-#tip{position:fixed;z-index:9;pointer-events:none;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:10px;
-  padding:8px 11px;font-size:15px;line-height:1.35;box-shadow:0 6px 24px rgba(0,0,0,.18);max-width:260px;display:none}
-#tip b{font-size:16px}
-@media (max-width:560px){.cards{grid-template-columns:minmax(0,1fr)}.hero .big{font-size:44px}}
-@media (max-width:440px){main{padding:10px 8px 60px}section{padding:16px 12px 14px}.top{padding:16px}.top h1{font-size:26px}
-  h2{font-size:22px}.tiles{gap:6px}.tile{padding:8px}.tile .v{font-size:20px}.hero .big{font-size:40px}}
-"""
-
-# Tap-for-numbers only. Everything else on the page is already written in, so the page is complete without this.
 JS = """
 (function(){var tip=document.getElementById("tip");if(!tip||!document.addEventListener)return;
 function hide(){tip.style.display="none";var c=document.querySelectorAll(".cross");for(var i=0;i<c.length;i++)c[i].setAttribute("opacity","0");}

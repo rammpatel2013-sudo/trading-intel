@@ -22,8 +22,6 @@ from trading_intel.clients.telegram import TelegramClient
 from trading_intel.config import Settings, get_settings
 from trading_intel.memory.models import BreadthSnapshot, QuoteDaily
 from trading_intel.synthesis.brief_tape import tape_context
-from trading_intel.synthesis.brief_tape_render import tape_section
-from trading_intel.synthesis.render_utils import _esc, _fmt
 from trading_intel.timeutils import eastern_today
 
 log = structlog.get_logger(__name__)
@@ -129,6 +127,39 @@ def _breadth_week(session: Session, today: date) -> dict[str, Any] | None:
             "net_highs": sum((r.new_highs or 0) - (r.new_lows or 0) for r in rows[:-1])}
 
 
+def render(today: date, weeks: list[dict[str, Any]], bw: dict[str, Any] | None, week_lines: list[str],
+           stand: list[tuple[str, str]], tape: dict[str, Any]) -> str:
+    """2026-12-04: the standard report look (trading_intel/report_style.py)."""
+    from trading_intel import report_style as rs
+    from trading_intel.report_pages import tape as tape_page
+
+    p = tape.get("posture") or {}
+    word = str(p.get("word") or "selective")
+    tiles = [(f'{(w["chg"] or 0):+.1f}%', f'{w["symbol"]} {rs.num(w["close"], 0)}') for w in weeks[:4]]
+    hero = rs.hero(f"Sunday edition · week to {today - timedelta(days=2)}",
+                   "; ".join(p.get("why") or []) or "The week in one page.", tiles,
+                   (f"Posture: {word.upper()}", {"press": "g", "selective": "a", "stand aside": "r"}.get(word, "n")))
+    secs = []
+    if bw:
+        secs.append(rs.section(f"Breadth {bw['from']} → {bw['to']}", f"A-D line {bw['ad']:+.0f} · net new highs "
+                               f"{bw['net_highs']:+d} over the week.",
+                               rs.rows([
+                                   ("▲" if (bw["pct50"][1] or 0) >= (bw["pct50"][0] or 0) else "▼",
+                                    "g" if (bw["pct50"][1] or 0) >= (bw["pct50"][0] or 0) else "r",
+                                    f"Above 50-day {bw['pct50'][0]}% → {bw['pct50'][1]}%", ""),
+                                   ("▲" if (bw["pct200"][1] or 0) >= (bw["pct200"][0] or 0) else "▼",
+                                    "g" if (bw["pct200"][1] or 0) >= (bw["pct200"][0] or 0) else "r",
+                                    f"Above 200-day {bw['pct200'][0]}% → {bw['pct200'][1]}%", "")])))
+    if stand:
+        secs.append(rs.section("Where we stand", "The reads we compute every night, in one place.",
+                               rs.rows(("•", "n", k, v) for k, v in stand)))
+    if week_lines:
+        secs.append(rs.section("Coming week", "", rs.rows(("•", "a", x, "") for x in week_lines)))
+    secs += tape_page.sections(tape)
+    return rs.page(f"Sunday edition {today}", hero, secs, "Descriptive regime context only - not trading signals "
+                   "(rule 4). Banked rows only.")
+
+
 def build_html(session: Session, today: date | None = None) -> tuple[str, dict[str, Any]]:
     today = today or eastern_today()
     weeks = [w for s in ("SPX", "QQQ", "IWM", "RSP") if (w := _week_change(session, s, today))]
@@ -141,31 +172,7 @@ def build_html(session: Session, today: date | None = None) -> tuple[str, dict[s
         log.warning("sunday_edition.full_book_failed", exc_info=True)
     week_lines = coming_week(today)
     stand = where_we_stand(tape)
-    rows = "".join(f'<tr><td><b>{_esc(w["symbol"])}</b></td><td>{_fmt(w["close"], 2)}</td>'
-                   f'<td style="color:{"#16a34a" if (w["chg"] or 0) >= 0 else "#dc2626"}">'
-                   f'{(w["chg"] or 0):+.2f}%</td></tr>' for w in weeks)
-    bl = ""
-    if bw:
-        bl = (f'<p>Breadth {bw["from"]} → {bw["to"]}: above 50-day {bw["pct50"][0]}% → {bw["pct50"][1]}%, '
-              f'above 200-day {bw["pct200"][0]}% → {bw["pct200"][1]}%, A-D line {bw["ad"]:+.0f}, '
-              f'net new highs over the week {bw["net_highs"]:+d}.</p>')
-    cl = ('<p><b>Coming week:</b></p><ul>' + "".join(f"<li>{_esc(x)}</li>" for x in week_lines) + "</ul>"
-          if week_lines else "")
-    ws = ""
-    if stand:
-        ws = ('<div class="card"><b>Where we stand</b><table>'
-              + "".join(f'<tr><td class="note">{_esc(k)}</td><td><b>{_esc(v)}</b></td></tr>' for k, v in stand)
-              + "</table></div>")
-    html = f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sunday edition {today}</title><style>body{{font-family:system-ui;margin:16px;font-size:16px;color:#1a2027}}
-td{{padding:4px 10px}} .card{{background:#fff;border:1px solid #e2e7ee;border-radius:11px;padding:14px;margin:10px 0}}
-.note{{color:#475569;font-size:14px}} .lvl{{display:flex;flex-wrap:wrap;gap:8px}} .chip{{border:1px solid #e2e7ee;border-radius:8px;padding:6px 10px}}
-.chip .lab{{display:block;color:#64748b;font-size:12px}}</style></head><body>
-<h1>Sunday edition - week to {today - timedelta(days=2)}</h1>
-<div class="card"><b>The week</b><table>{rows}</table>{bl}{cl}</div>
-{ws}
-{tape_section({"tape": tape})}
-<p class="note">Descriptive regime context only - not trading signals (rule 4).</p></body></html>"""
+    html = render(today, weeks, bw, week_lines, stand, tape)
     return html, {"weeks": weeks, "breadth": bw, "posture": tape.get("posture")}
 
 

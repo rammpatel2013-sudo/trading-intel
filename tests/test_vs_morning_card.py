@@ -48,4 +48,4 @@ def test_caption_and_card_render():
     assert cap.startswith("SPX 7,592: dealers LONG gamma (83 pct) - moves get absorbed; flip 7,550.")
     assert "RED FLAG" in cap.splitlines()[1] and "-1%: dealers buy" in cap
     h = mc.card_html(P, [], {"balance": 7600.0, "up_test": None, "down_test": 7500.0, "band": 80.0}, "naive book")
-    assert "SPX morning card · 2026-11-16" in h and "Balance <b>7,600</b>" in h and "no SPX tape" in h and "<svg" in h
+    assert "SPX morning card · 2026-11-16" in h and "<b>7,600</b>" in h and "No SPX tape" in h and "<svg" in h

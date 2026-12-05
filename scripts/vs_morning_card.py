@@ -27,7 +27,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
@@ -120,97 +119,67 @@ def caption(P: dict) -> str:
     return ln1 + ("\n" + ln2 if ln2 else "")
 
 
-def svg_profile(P: dict, w: int = 1060, h: int = 300) -> str:
-    G, S = P["grid"], P["spot"]
-    xs = np.arange(G["n"]) * G["step"] + G["lo"]
-    m = (xs >= S * 0.975) & (xs <= S * 1.025)
-    xs = xs[m]
-    lines = [("full", "#3fd0ff", ""), ("ex0", "#ffa64d", "10,6")]
-    data = {k: np.array(P[k])[m] for k, *_ in lines}
-    sg = P.get("signed") or {}
-    if sg.get("ok"):
-        data["signed"] = np.array(sg["line"])[m]
-        lines.append(("signed", "#3ddc84", "3,5"))
-    lo, hi = min(0.0, *(v.min() for v in data.values())), max(0.0, *(v.max() for v in data.values()))
-    pad = (hi - lo) * 0.08 or 1.0
-    lo, hi = lo - pad, hi + pad
-    L, R, T, B = 60, 20, 14, 30
-    X = lambda v: L + (v - xs[0]) / (xs[-1] - xs[0]) * (w - L - R)  # noqa: E731
-    Y = lambda v: T + (hi - v) / (hi - lo) * (h - T - B)  # noqa: E731
-    out = [f'<svg viewBox="0 0 {w} {h}" width="{w}" height="{h}" xmlns="http://www.w3.org/2000/svg" font-family="system-ui,sans-serif">',
-           f'<line x1="{L}" x2="{w - R}" y1="{Y(0):.1f}" y2="{Y(0):.1f}" stroke="#fff" stroke-dasharray="4,4" stroke-width="1.5"/>']
-    step = next((s for s in (10, 25, 50, 100, 200) if (xs[-1] - xs[0]) / s <= 10), 200)
-    v = np.ceil(xs[0] / step) * step
-    while v <= xs[-1]:
-        out.append(f'<line x1="{X(v):.1f}" x2="{X(v):.1f}" y1="{T}" y2="{h - B}" stroke="rgba(255,255,255,.15)"/>'
-                   f'<text x="{X(v):.1f}" y="{h - 9}" fill="#e8edf2" font-size="15" text-anchor="middle">{v:,.0f}</text>')
-        v += step
-    for k, col, dash in lines:
-        pts = " ".join(f"{X(x):.1f},{Y(y):.1f}" for x, y in zip(xs, data[k], strict=True))
-        out.append(f'<polyline points="{pts}" fill="none" stroke="rgba(0,0,0,.7)" stroke-width="6"/>'
-                   f'<polyline points="{pts}" fill="none" stroke="{col}" stroke-width="3" stroke-dasharray="{dash}"/>')
-    out.append(f'<line x1="{X(S):.1f}" x2="{X(S):.1f}" y1="{T}" y2="{h - B}" stroke="#fff" stroke-width="2"/>'
-               f'<text x="{X(S) + 6:.1f}" y="{T + 16}" fill="#fff" font-size="16" font-weight="700">SPX {S:,.0f}</text>')
-    flips = [(P["flips"]["full"]["nearest"], "#3fd0ff", "full flip", 0), (P["flips"]["ex0"]["nearest"], "#ffa64d", "ex-0DTE flip", 1)]
-    if sg.get("ok"):
-        flips.append((sg["flips"]["nearest"], "#3ddc84", "signed flip", 2))
-    for x, col, lab, row in flips:
-        if x is not None and xs[0] <= x <= xs[-1]:
-            out.append(f'<circle cx="{X(x):.1f}" cy="{Y(0):.1f}" r="6" fill="{col}" stroke="#000" stroke-width="2"/>'
-                       f'<text x="{X(x) + 9:.1f}" y="{Y(0) + (-12 if row == 0 else 22 if row == 1 else 42):.1f}" fill="{col}" font-size="15" font-weight="700">{lab} {x:,.0f}</text>')
-    out.append(f'<text x="{L - 8}" y="{T + 13}" fill="#e8edf2" font-size="14" text-anchor="end">+{hi:.1f}</text>'
-               f'<text x="{L - 8}" y="{h - B - 2}" fill="#e8edf2" font-size="14" text-anchor="end">{lo:.1f}</text></svg>')
-    return "".join(out)
+def card_html(P: dict, orders: list[dict], lv: dict | None, lv_src: str, extra: str = "") -> str:
+    """2026-12-04: the standard report look (trading_intel/report_style.py), phone width. ``extra`` = v2 sections."""
+    from trading_intel import report_style as rs
 
-
-def card_html(P: dict, orders: list[dict], lv: dict | None, lv_src: str) -> str:
     f = lambda v: f"{v:,.0f}"  # noqa: E731
     S = P["spot"]
     full, ex0 = P["at_spot"]["full"], P["at_spot"]["ex0"]
-    word = lambda v: "LONG gamma" if v > 0 else "SHORT gamma"  # noqa: E731
     ordn = lambda p: "–" if p is None else f"{p}th"  # noqa: E731
     k = lambda v: f"{abs(v) / 1000:.0f}k" if abs(v) >= 10_000 else f"{abs(v) / 1000:.1f}k" if abs(v) >= 1000 else str(abs(v))  # noqa: E731
-    hedge = "".join(
-        f'<td><div class="m">{r["move_pct"]:+g}% → {f(r["spx"])}</div><div class="v" style="color:{"#3ddc84" if r["es"] >= 0 else "#ff5c5c"}">'
-        f'{"buy" if r["es"] >= 0 else "sell"} {k(r["es"])} ES</div><div class="x">ex-0DTE {"buy" if r["es_ex0"] >= 0 else "sell"} {k(r["es_ex0"])}</div></td>'
-        for r in P.get("hedge", []))
-    O = (P.get("odds") or {}).get("odds") or {}
-    cols = ["#ff5c5c", "#ff9a5c", "#7fb0ff", "#4fd1a5", "#3ddc84", "#2bb673"]
-    odds = ("".join(f'<div class="ob" style="flex:{max(b["odds_pct"], 0.6)} 1 0;background:{cols[i % 6]}"><b>{b["odds_pct"]}%</b><span>{E(b["range"])}</span></div>'
-                    for i, b in enumerate(O.get("buckets", []))) if O.get("found") else '<i>close odds not available</i>')
+    fl, fx = P["flips"]["full"]["nearest"], P["flips"]["ex0"]["nearest"]
+    sg = P.get("signed") or {}
+    title = "Dealers long gamma - moves get absorbed" if full > 0 else "Dealers short gamma - moves get chased"
+    tiles = [(f(S), "SPX"), (f(fl) if fl else "–", f"gamma flip · {ordn(P['pct']['full'])} pct"),
+             (f(fx) if fx else "–", f"ex-0DTE flip · {'long' if ex0 > 0 else 'short'}"),
+             (f(sg["flips"]["nearest"]) if sg.get("ok") and sg["flips"]["nearest"] else "–", "tape-signed flip")]
     ch = P.get("charm") or {}
-    rf = ch.get("red_flag") or {}
+    rf = (ch.get("red_flag") or {}).get("flag")
+    hero = rs.hero(f"SPX morning card · {P['session']} · book {P['book']['ts']}", title, tiles,
+                   ("Red flag: mixed charm near price - trust levels less", "r") if rf else
+                   ("No red flag", "g"))
+    G = P["grid"]
+    xs = [G["lo"] + i * G["step"] for i in range(G["n"])]
+    keep = [i for i, x in enumerate(xs) if S * 0.975 <= x <= S * 1.025]
+    ser = [("full book", "b", [P["full"][i] for i in keep]), ("ex-0DTE", "o", [P["ex0"][i] for i in keep])]
+    if sg.get("ok"):
+        ser.append(("tape-signed", "g", [sg["line"][i] for i in keep]))
+    prof = rs.lines(ser, [xs[i] for i in keep], fmt="{:.1f}", zero=True, vline=S, vline_label=f"SPX {f(S)}",
+                    xfmt=lambda x: f"{x:,.0f}", h=150)
+    hedge = rs.rows(("▲" if r["es"] >= 0 else "▼", "g" if r["es"] >= 0 else "r",
+                     f"{r['move_pct']:+g}% → {f(r['spx'])}: dealers {'buy' if r['es'] >= 0 else 'sell'} {k(r['es'])} ES",
+                     f"ex-0DTE {'buy' if r['es_ex0'] >= 0 else 'sell'} {k(r['es_ex0'])}") for r in P.get("hedge", []))
+    O = (P.get("odds") or {}).get("odds") or {}
+    cols = ["r", "o", "b", "g", "g", "g"]
+    odds = (rs.stack([(b["odds_pct"], cols[i % 6], f"{b['odds_pct']}%") for i, b in enumerate(O.get("buckets", []))])
+            + rs.chips((str(b["range"]), cols[i % 6]) for i, b in enumerate(O.get("buckets", [])))
+            if O.get("found") else '<p class="cap">Close odds not available.</p>')
     ctot = None
     if ch.get("total"):
-        i = int(round((S - P["grid"]["lo"]) / P["grid"]["step"]))
+        i = int(round((S - G["lo"]) / G["step"]))
         ctot = ch["total"][max(0, min(len(ch["total"]) - 1, i))]
-    rows = "".join(f'<tr><td>{E(o["name"])}</td><td>{E(str(o["legs"][0][0]))}</td><td>{o["size"]:,}</td><td>${o["premium"] / 1e6:.1f}M</td>'
-                   f'<td>{E(order_side(o))}</td><td>{"opening" if o.get("opening") else ("closing / mixed" if o.get("opening") is False else "–")}</td></tr>'
-                   for o in orders[:6]) or '<tr><td colspan="6"><i>no SPX tape for the last session</i></td></tr>'
-    lvt = ("–" if not lv else
-           f'Balance <b>{f(lv["balance"]) if lv["balance"] else "–"}</b> · up test <b>{f(lv["up_test"]) if lv["up_test"] else "–"}</b> · '
-           f'down test <b>{f(lv["down_test"]) if lv["down_test"] else "–"}</b> <i>(within ±{lv["band"]:.0f} pts; {E(lv_src)})</i>')
-    sg = P.get("signed") or {}
-    return f"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>SPX morning card {E(P['session'])}</title><style>
-body{{margin:0;background:#0b0f14;color:#f2f5f8;font:17px system-ui,sans-serif}} .c{{width:1100px;padding:16px 20px}}
-h1{{font-size:24px;margin:0 0 4px}} .s{{font-size:15px;color:#dfe6ee}} .big{{font-size:20px;margin:8px 0}} .F{{color:#3fd0ff}} .X{{color:#ffa64d}} .G{{color:#3ddc84}}
-table.h td{{border:1px solid #556;padding:5px 9px;background:#111820}} .m{{font-size:14px}} .v{{font-size:20px;font-weight:800}} .x{{font-size:14px}}
-.obar{{display:flex;gap:2px;height:52px;margin:6px 0}} .ob{{display:flex;flex-direction:column;justify-content:center;align-items:center;color:#000;border-radius:3px;overflow:hidden;min-width:0}} .ob b{{font-size:18px}} .ob span{{font-size:12px;white-space:nowrap}}
-table.t{{border-collapse:collapse;width:100%;font-size:16px}} table.t td,table.t th{{border-bottom:1px solid #334;padding:4px 6px;text-align:left}}
-.rf{{color:#ff8080;font-weight:700}} .ok{{color:#7be3a6}} h2{{font-size:18px;margin:12px 0 4px}}</style></head><body><div class="c">
-<h1>SPX morning card · {E(P['session'])}</h1>
-<div class="s">Book {E(P['book']['ts'])} ({E(P['book']['oi_note'])}) · written {E(P['written'])} · naive book unless marked signed · descriptor, not a signal</div>
-<div class="big">At <b>{f(S)}</b>: <span class="F"><b>{word(full)}</b> ({ordn(P['pct']['full'])} pct)</span>, flip <b>{f(P['flips']['full']['nearest']) if P['flips']['full']['nearest'] else '–'}</b> ·
-<span class="X">ex-0DTE <b>{word(ex0)}</b> ({ordn(P['pct']['ex0'])} pct), flip <b>{f(P['flips']['ex0']['nearest']) if P['flips']['ex0']['nearest'] else '–'}</b></span>
-{f' · <span class="G">signed flip <b>{f(sg["flips"]["nearest"])}</b></span>' if sg.get('ok') and sg['flips']['nearest'] else ''}</div>
-{svg_profile(P)}
-<h2>If SPX moves (ES contracts dealers trade to stay hedged)</h2><table class="h"><tr>{hedge}</tr></table>
-<h2>Close odds · front expiry {E(str(O.get('expiry', '–')))}</h2><div class="obar">{odds}</div>
-<h2>Charm &amp; levels</h2><div>{'Charm at price: dealers <b>' + ('sell' if (ctot or 0) >= 0 else 'buy') + f'</b> about ${abs(ctot or 0):.2f}bn of delta a day as time passes · ' if ctot is not None else ''}
-<span class="{'rf' if rf.get('flag') else 'ok'}">{'⚑ RED FLAG: mixed charm near price - trust levels less' if rf.get('flag') else '✓ no red flag'}</span></div>
-<div style="margin-top:4px">{lvt}</div>
-<h2>Largest trades last session (legs read together)</h2><table class="t"><tr><th>Order</th><th>Expiry</th><th>Size</th><th>Premium</th><th>Side</th><th>Open / close</th></tr>{rows}</table>
-</div></body></html>"""
+    lvl = rs.kv(([("Charm", f"dealers <b>{'sell' if (ctot or 0) >= 0 else 'buy'}</b> about ${abs(ctot or 0):.2f}bn of "
+                            "delta a day")] if ctot is not None else [])
+                + ([("Balance", f"<b>{f(lv['balance']) if lv['balance'] else '–'}</b>"),
+                    ("Tests", f"up <b>{f(lv['up_test']) if lv['up_test'] else '–'}</b> · down "
+                              f"<b>{f(lv['down_test']) if lv['down_test'] else '–'}</b> (±{lv['band']:.0f} pts; "
+                              f"{E(lv_src)})")] if lv else []))
+    orows = rs.rows(("▲" if "bought" in order_side(o) else "▼" if "sold" in order_side(o) else "•",
+                     "g" if "bought" in order_side(o) else "r" if "sold" in order_side(o) else "n",
+                     f"{o['name']} · ${o['premium'] / 1e6:.1f}M", f"{o['legs'][0][0]} · {o['size']:,} · {order_side(o)}"
+                     + (" · opening" if o.get("opening") else " · closing / mixed" if o.get("opening") is False else ""))
+                    for o in orders[:6]) or '<p class="cap">No SPX tape for the last session.</p>'
+    secs = [rs.section("Dealer gamma vs SPX level", "Blue = whole book, orange = without today's expiry; zero = flip.",
+                       prof),
+            rs.section("If SPX moves", "ES contracts dealers trade to stay hedged.", hedge),
+            rs.section(f"Close odds · front expiry {O.get('expiry', '–')}", "", odds),
+            rs.section("Charm and levels", "", f'<div class="card">{lvl}</div>'),
+            extra,
+            rs.section("Largest trades last session", "Legs of one order read together.", orows)]
+    foot = (f"Book {E(P['book']['ts'])} ({E(P['book']['oi_note'])}) · written {E(P['written'])}. Naive book unless "
+            "marked signed. Descriptor, not a signal.")
+    return rs.page(f"SPX morning card {P['session']}", hero, secs, foot)
 
 
 # ---------------------------------------------------------------- DB side
@@ -314,14 +283,15 @@ def main() -> None:
         st_path.write_text(json.dumps({"session": P["session"], "levels": lvl, "prev_levels": keep_prev, "tells": tl}), encoding="utf-8")
     except Exception as exc:  # noqa: BLE001 - the card renders without v2
         print("vs_morning_card.v2_failed", exc)
-    stem.with_suffix(".html").write_text(card_html(P, orders, lv, src).replace("</div></body>", v2 + "</div></body>", 1), encoding="utf-8")
+    stem.with_suffix(".html").write_text(card_html(P, orders, lv, src, v2), encoding="utf-8")
     png = stem.with_suffix(".png")
     from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
         b = pw.chromium.launch()
-        pg = b.new_page(viewport={"width": 1140, "height": 900})
+        pg = b.new_page(viewport={"width": 390, "height": 900}, java_script_enabled=False, color_scheme="light",
+                        device_scale_factor=2)
         pg.goto(stem.with_suffix(".html").as_uri())
-        pg.locator(".c").screenshot(path=str(png))
+        pg.screenshot(path=str(png), full_page=True)
         b.close()
     cap = caption(P)
     print("vs_morning_card.done", png, "|", cap.replace("\n", " | "))

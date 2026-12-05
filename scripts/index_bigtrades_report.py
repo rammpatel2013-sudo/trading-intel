@@ -24,7 +24,6 @@ Run:
 """
 from __future__ import annotations
 
-import html as _html
 from datetime import date
 from pathlib import Path
 
@@ -191,103 +190,16 @@ def _directional_read(outrights: list[dict]) -> tuple[int, str]:
     return lean, txt
 
 
-# ── mobile HTML ──────────────────────────────────────────────────────────────
-_TEMPLATE = r"""<!DOCTYPE html><html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<title>Index Big Trades</title><style>
-:root{--bg:#08090a;--card:#111618;--card2:#0d1214;--edge:#1c2427;--grn:#2fe0a6;--red:#ff5d6a;
---amb:#f4b942;--blu:#5db4ff;--vio:#b493ff;--txt:#e9eef0;--mut:#6c777d;--mono:"SF Mono",ui-monospace,"Roboto Mono",Menlo,monospace;}
-*{box-sizing:border-box;margin:0;padding:0}
-body{background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
--webkit-font-smoothing:antialiased;display:flex;justify-content:center;padding:14px 11px 40px}
-.app{width:100%;max-width:440px}
-.num{font-family:var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
-.head{padding:2px 4px 12px}
-.head h1{font-size:19px;font-weight:800;letter-spacing:.3px}
-.head .sub{font-size:11.5px;color:var(--mut);margin-top:3px}
-.chip{display:inline-block;font-size:9.5px;font-weight:700;letter-spacing:.5px;padding:3px 7px;border-radius:20px;margin-left:6px}
-.chip.live{background:rgba(47,224,166,.13);color:var(--grn)}
-.card{background:var(--card);border:1px solid var(--edge);border-radius:15px;padding:13px 14px;margin-bottom:10px}
-.lbl{font-size:10px;letter-spacing:1.5px;color:var(--mut);font-weight:700;text-transform:uppercase;margin-bottom:9px}
-.pos{display:flex;gap:9px}
-.pos .c{flex:1;background:var(--card2);border:1px solid var(--edge);border-radius:11px;padding:10px 11px}
-.pos .sym{font-size:11px;color:var(--mut);font-weight:700;letter-spacing:.5px}
-.pos .rg{font-size:15px;font-weight:800;margin:4px 0 2px}
-.pos .rg.long{color:var(--grn)}.pos .rg.short{color:var(--red)}
-.pos .mt{font-size:10.5px;color:var(--mut)}.pos .mt b{color:var(--txt);font-family:var(--mono)}
-.read{background:linear-gradient(180deg,rgba(93,180,255,.08),rgba(93,180,255,.02));border-color:#26414f}
-.read .big{font-size:13.5px;line-height:1.55;color:#dbe9f2}.read .big b{color:#fff}
-.tally{display:flex;gap:8px;margin-top:11px}
-.tally .t{flex:1;text-align:center;background:var(--card2);border:1px solid var(--edge);border-radius:10px;padding:8px 3px}
-.tally .t .v{font-size:17px;font-weight:800;font-family:var(--mono)}
-.tally .t .k{font-size:8.5px;color:var(--mut);letter-spacing:.4px;margin-top:2px}
-.tally .t .v.vio{color:var(--vio)}.tally .t .v.blu{color:var(--blu)}.tally .t .v.amb{color:var(--amb)}
-.st{padding:10px 2px;border-bottom:1px solid #141a1c}.st:last-child{border-bottom:0}
-.st .r1{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
-.st .nm{font-size:13px;font-weight:700;line-height:1.3}
-.st .pr{font-size:13px;font-weight:800;font-family:var(--mono);flex-shrink:0}
-.st .r2{margin-top:4px;font-size:10.5px;color:var(--mut)}
-.st .legs{margin-top:5px;font-size:10.5px;color:#9aa4a9;font-family:var(--mono);line-height:1.5}
-.tag{display:inline-block;font-size:8.5px;font-weight:700;letter-spacing:.4px;padding:2px 5px;border-radius:5px;margin-right:5px}
-.tag.spread{background:rgba(180,147,255,.15);color:var(--vio)}
-.tag.roll{background:rgba(93,180,255,.14);color:var(--blu)}
-.tag.fin{background:rgba(108,119,125,.16);color:#9aa4a9}
-.tag.dir{background:rgba(47,224,166,.14);color:var(--grn)}
-.tag.sw{background:rgba(244,185,66,.14);color:var(--amb)}
-.side{display:inline-block;font-size:9px;font-weight:800;letter-spacing:.5px;padding:2px 6px;border-radius:6px}
-.side.buy{background:rgba(47,224,166,.14);color:var(--grn)}.side.sell{background:rgba(255,93,106,.14);color:var(--red)}
-.foot{padding:2px 4px;margin-top:6px}.foot p{font-size:10px;color:#5a656a;line-height:1.6;margin-bottom:5px}
-</style></head><body><div class="app">__BODY__</div></body></html>"""
-
-
-def _structure_card(s: dict) -> str:
-    tags = ""
-    if s["type"] in ("vertical", "fly", "condor", "spread", "risk-reversal", "combo"):
-        tags += f'<span class="tag spread">{s["type"].upper()}</span>'
-    if s["type"] == "calendar":
-        tags += '<span class="tag roll">ROLL</span>'
-    if s["is_financing"]:
-        tags += '<span class="tag fin">FINANCING · neutral</span>'
-    if s["has_sweep"]:
-        tags += '<span class="tag sw">SWEEP</span>'
-    legs = "<br>".join(
-        f'{int(l.get("size") or 0):,}× {int(l["strike"]):,}{"C" if str(l.get("opt_kind")).lower()=="call" else "P"} '
-        f'{str(l.get("expiration"))[:10]} · Δ{float(l.get("delta") or 0):.2f} '
-        f'<span style="opacity:.6">[{str(l.get("aggressor_side"))[:1].upper()}]</span>'
-        for l in s["legs"]
-    )
-    return (
-        f'<div class="st"><div class="r1"><div class="nm">{_html.escape(s["label"] or "")}</div>'
-        f'<div class="pr">{_fmt_prem(s["premium"])}</div></div>'
-        f'<div class="r2">{s["tenor"]} · {s["n"]} legs'
-        f'{" · size-matched pair" if s["size_matched"] else ""}</div>'
-        f'<div>{tags}</div><div class="legs">{legs}</div></div>'
-    )
-
-
-def _outright_card(s: dict) -> str:
-    l = s["legs"][0]
-    side = str(l.get("aggressor_side") or "mid").lower()
-    side = side if side in ("buy", "sell") else "mid"
+# ── page (2026-12-04: the standard report look, trading_intel/report_style.py) ─────────
+def _leg_txt(l: dict) -> str:
     k = "C" if str(l.get("opt_kind")).lower() == "call" else "P"
-    tags = ""
-    if s["is_financing"]:
-        tags += '<span class="tag fin">FINANCING</span>'
-    elif s["is_directional"]:
-        tags += '<span class="tag dir">DIRECTIONAL</span>'
-    if s["has_sweep"]:
-        tags += '<span class="tag sw">SWEEP</span>'
-    return (
-        f'<div class="st"><div class="r1"><div class="nm">{s["root"]} {int(l["strike"]):,}{k} '
-        f'<span style="color:var(--mut);font-weight:600;font-size:11px">· {s["tenor"]} · {str(l.get("expiration"))[:10]}</span></div>'
-        f'<div class="pr">{_fmt_prem(s["premium"])}</div></div>'
-        f'<div class="r2">{int(l.get("size") or 0):,}× · Δ{float(l.get("delta") or 0):.2f} · '
-        f'IV {float(l.get("iv") or 0)*100:.0f}% &nbsp; <span class="side {side}">{side.upper()}?</span></div>'
-        f'<div style="margin-top:5px">{tags}</div></div>'
-    )
+    return (f'{int(l.get("size") or 0):,}× {int(l["strike"]):,}{k} {str(l.get("expiration"))[:10]} · '
+            f'Δ{float(l.get("delta") or 0):.2f} [{str(l.get("aggressor_side"))[:1].upper()}]')
 
 
 def build_html(prints: list[dict], positioning: dict, *, asof: date, now_str: str, top: int = 22) -> str:
+    from trading_intel import report_style as rs
+
     idx = [p for p in prints if str(p.get("root", "")).upper() in INDEX_ROOTS
            and float(p.get("premium") or 0) >= PREMIUM_FLOOR.get(str(p.get("root")).upper(), 1e9)]
     structures = group_structures(idx, asof)
@@ -296,55 +208,47 @@ def build_html(prints: list[dict], positioning: dict, *, asof: date, now_str: st
     outrights = [s for s in structures if not s["is_multi"]]
     dir_outrights = [s for s in outrights if s["is_directional"]]
     lean, lean_txt = _directional_read(dir_outrights)
-
     n_spread = sum(1 for s in multi if s["type"] != "calendar")
     n_roll = sum(1 for s in multi if s["type"] == "calendar")
-
-    # positioning strip
-    pos_cards = ""
-    for sym in ("SPX", "SPY"):
-        pz = positioning.get(sym)
-        if not pz:
-            continue
-        longg = pz.get("spot", 0) >= pz.get("flip", 0)
-        pos_cards += (
-            f'<div class="c"><div class="sym">{sym}</div>'
-            f'<div class="rg {"long" if longg else "short"}">{"LONG γ" if longg else "SHORT γ"}</div>'
-            f'<div class="mt">flip <b>{pz.get("flip",0):,.0f}</b> · EOD {pz.get("as_of","")}</div></div>'
-        )
-
-    read = (
-        f'The big dollars are <b>structures</b>, not directional bets — '
-        f'<b>{n_spread}</b> spread{"s" if n_spread!=1 else ""} and <b>{n_roll}</b> deep-ITM '
-        f'roll{"s" if n_roll!=1 else ""} (financing, directionally neutral). '
-        f'The only standalone directional flow ({len(dir_outrights)} print{"s" if len(dir_outrights)!=1 else ""}): {lean_txt}. '
-        f'<b>Per-leg buy/sell is which side lifted that leg — not the trade\'s direction; matched sizes = one structure.</b>'
-    )
-
-    mcards = "".join(_structure_card(s) for s in multi[:top])
-    ocards = "".join(_outright_card(s) for s in outrights[:top])
-
-    body = (
-        f'<div class="head"><h1>Index Big Trades <span class="chip live">● STRUCTURES</span></h1>'
-        f'<div class="sub">SPX · SPY · QQQ · grouped by structure · {now_str}</div></div>'
-        f'<div class="card"><div class="lbl">Dealer positioning · last EOD book</div>'
-        f'<div class="pos">{pos_cards}</div></div>'
-        f'<div class="card read"><div class="lbl">The read</div><div class="big">{read}</div>'
-        f'<div class="tally">'
-        f'<div class="t"><div class="v vio">{n_spread}</div><div class="k">SPREADS/FLIES</div></div>'
-        f'<div class="t"><div class="v blu">{n_roll}</div><div class="k">ROLLS</div></div>'
-        f'<div class="t"><div class="v">{len(outrights)}</div><div class="k">OUTRIGHTS</div></div>'
-        f'<div class="t"><div class="v amb">{len(dir_outrights)}</div><div class="k">DIRECTIONAL</div></div>'
-        f'</div></div>'
-        f'<div class="card"><div class="lbl">Structures · spreads · flies · rolls</div>{mcards or "<div class=r2 style=color:#6c777d>none</div>"}</div>'
-        f'<div class="card"><div class="lbl">Outrights · single-leg (side caveated)</div>{ocards or "<div class=r2 style=color:#6c777d>none</div>"}</div>'
-        f'<div class="foot">'
-        f'<p>Legs clustered by (root, ±2s); matched size = one structure. FINANCING = deep-ITM call (synthetic long) or LEAP. '
-        f'ROLL = same strike, two expiries (close near / open far).</p>'
-        f'<p>Side shown as <b>[B]/[S]?</b> — OBSERVED aggressor per leg, NOT reliable trade direction. '
-        f'Positioning flips from the last EOD get_profile book. Descriptor only — not advice.</p></div>'
-    )
-    return _TEMPLATE.replace("__BODY__", body)
+    tone = "g" if lean > 0 else "r" if lean < 0 else "n"
+    tiles = [(str(n_spread), "spreads / flies"), (str(n_roll), "rolls (financing)"), (str(len(outrights)), "outrights"),
+             (str(len(dir_outrights)), "directional")]
+    hero = rs.hero(f"Index big trades · SPX SPY QQQ · {now_str}", "Big dollars are structures, not bets"
+                   if len(dir_outrights) <= n_spread + n_roll else "Directional prints lead the tape", tiles,
+                   (f"Directional flow: {lean_txt}", tone))
+    pos = [(sym, f"<b>{'LONG' if pz.get('spot', 0) >= pz.get('flip', 0) else 'SHORT'} gamma</b> · flip "
+            f"{pz.get('flip', 0):,.0f} · EOD {rs.esc(str(pz.get('as_of', '')))}")
+           for sym in ("SPX", "SPY") if (pz := positioning.get(sym))]
+    srows = []
+    for st in multi[:top]:
+        tags = [st["type"]] + (["financing"] if st["is_financing"] else []) + (["sweep"] if st["has_sweep"] else []) \
+            + (["size-matched"] if st["size_matched"] else [])
+        srows.append(("◆", "p" if st["type"] != "calendar" else "b", f"{st['label'] or st['type']} · "
+                      f"{_fmt_prem(st['premium'])}", f"{st['tenor']} · {st['n']} legs · {', '.join(tags)}"))
+    legs = "".join(f'<div class="card"><b>{rs.esc(st["label"] or st["type"])}</b><br>'
+                   + "<br>".join(rs.esc(_leg_txt(l)) for l in st["legs"]) + "</div>" for st in multi[:top])
+    orows = []
+    for st in outrights[:top]:
+        l = st["legs"][0]
+        side = str(l.get("aggressor_side") or "mid").lower()
+        k = "C" if str(l.get("opt_kind")).lower() == "call" else "P"
+        tag = "financing" if st["is_financing"] else "directional" if st["is_directional"] else ""
+        orows.append(("▲" if side == "buy" else "▼" if side == "sell" else "•",
+                      "g" if side == "buy" else "r" if side == "sell" else "n",
+                      f"{st['root']} {int(l['strike']):,}{k} · {_fmt_prem(st['premium'])}",
+                      f"{st['tenor']} · {str(l.get('expiration'))[:10]} · {int(l.get('size') or 0):,}× · "
+                      f"Δ{float(l.get('delta') or 0):.2f} · IV {float(l.get('iv') or 0) * 100:.0f}% · "
+                      f"{side}?{' · ' + tag if tag else ''}"
+                      + (" · sweep" if st["has_sweep"] else "")))
+    secs = [rs.section("Dealer positioning", "Last end-of-day book.", rs.kv(pos)) if pos else "",
+            rs.section("Structures", "Spreads, flies and rolls - legs read together.",
+                       (rs.rows(srows) + rs.details("Legs", legs)) if srows else '<p class="cap">None.</p>'),
+            rs.section("Outrights", "Single leg. ▲/▼ = which side lifted the print, not the trade's direction.",
+                       rs.rows(orows) if orows else '<p class="cap">None.</p>')]
+    foot = ("Legs clustered by root within ±2 s; matched size = one structure. Financing = deep-ITM call or LEAP; roll = "
+            "same strike, two expiries. Aggressor side per leg is observed but is not reliable trade direction. "
+            "Descriptor only - not advice.")
+    return rs.page("Index big trades", hero, secs, foot)
 
 
 # ── live fetch + positioning (vendor imports inside; not needed for tests) ────

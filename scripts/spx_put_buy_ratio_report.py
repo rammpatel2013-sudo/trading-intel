@@ -143,35 +143,11 @@ def pct(v):
     return "–" if v is None else "%.0f%%" % (100 * v)
 
 
-def html(rows: list[dict], day: str) -> str:
-    r = rows[-1]
-    css = ("body{background:#0d1117;color:#e6edf3;font:18px/1.55 system-ui,Segoe UI,Arial,sans-serif;margin:0;padding:24px 16px}"
-           "main{max-width:1100px;margin:0 auto}h1{font-size:30px;margin:0 0 6px}h2{font-size:23px;margin:28px 0 8px}"
-           ".card{background:#151b23;border:1px solid #2b333d;border-radius:10px;padding:14px 18px;margin:10px 0;font-size:20px}"
-           "table{border-collapse:collapse;width:100%;font-size:17px}th,td{border-bottom:1px solid #2b333d;padding:6px 8px;text-align:right}"
-           "th:first-child,td:first-child{text-align:left}th{color:#c9d4e3}.sub{color:#c9d4e3;font-size:17px}")
-    h = ["<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>",
-         f"<title>SPX Put Buy Ratio {day}</title><style>{css}</style></head><body><main>",
-         f"<h1>SPX out-of-the-money put buying · {day}</h1>",
-         "<div class='sub'>Share of OTM put premium that customers BOUGHT (50% = balanced). Zero vendor calls. Descriptive, not a signal.</div>",
-         f"<div class='card'>{read(r)}</div>",
-         "<table><tr><th>measure</th><th>today</th><th>vs own 20 days</th><th>what it is</th></tr>",
-         f"<tr><td>Convex split (premium)</td><td>{pct(r['cvx_prem'])}</td><td>{'–' if r['z_cvx'] is None else '%+.1f' % r['z_cvx']}</td>"
-         "<td style='text-align:left'>Every SPX OTM put trade 0–11 DTE; Convex's buy/sell split (its guess on mid prints).</td></tr>",
-         f"<tr><td>Convex split (contracts)</td><td>{pct(r['cvx_vol'])}</td><td></td><td style='text-align:left'>Same, counted in contracts.</td></tr>",
-         f"<tr><td>Tape, quote-checked</td><td>{pct(r['tape'])}</td><td>{'–' if r['z_tape'] is None else '%+.1f' % r['z_tape']}</td>"
-         f"<td style='text-align:left'>{r['tape_n']} prints from $5k that traded AT the bid or AT the ask; spreads and financing removed.</td></tr>",
-         f"<tr><td>Do they agree?</td><td>{'–' if r['agree'] is None else ('yes' if r['agree'] else 'NO')}</td><td></td>"
-         "<td style='text-align:left'>Both on the same side of 50%. A NO means mid-price guesses are driving the Convex number.</td></tr>",
-         f"<tr><td>25Δ 30-day risk reversal</td><td>{'–' if r['rr'] is None else '%.2f' % r['rr']}</td><td>{'–' if r['d_rr'] is None else 'Δ %+.2f' % r['d_rr']}</td>"
-         "<td style='text-align:left'>Put IV minus call IV. Rising = put skew getting steeper.</td></tr></table>",
-         "<h2>History</h2><table><tr><th>date</th><th>SPX</th><th>Convex split</th><th>z</th><th>tape</th><th>prints</th><th>agree</th><th>RR</th></tr>"]
-    for x in reversed(rows[-30:]):
-        h.append(f"<tr><td>{x['date']}</td><td>{x['spot']:,.0f}</td><td>{pct(x['cvx_prem'])}</td><td>{'–' if x['z_cvx'] is None else '%+.1f' % x['z_cvx']}</td>"
-                 f"<td>{pct(x['tape'])}</td><td>{x['tape_n']}</td><td>{'–' if x['agree'] is None else ('yes' if x['agree'] else 'no')}</td>"
-                 f"<td>{'–' if x['rr'] is None else '%.2f' % x['rr']}</td></tr>")
-    h.append("</table></main></body></html>")
-    return "".join(h)
+def html(rows: list[dict], day: str) -> str:  # noqa: ARG001 - day kept for callers
+    """2026-12-04: the standard report look (trading_intel/report_pages/put_buy.py)."""
+    from trading_intel.report_pages.put_buy import render
+
+    return render(rows, read)
 
 
 def main(argv=None) -> int:

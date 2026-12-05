@@ -126,14 +126,18 @@ def close_pressure(ctot: float | None) -> str:
 
 def block_html(lm: dict[str, str], lvl: dict[str, float], tr: dict, tl: list[dict], graded: list[dict],
                score: dict, cp: str) -> str:
-    col = {"high": "#3ddc84", "medium": "#ffd23f", "low": "#ff5c5c"}[tr["word"]]
-    chips = " · ".join(f'{E(k.replace("_", " "))} <b>{v:,.0f}</b> <i>({E(lm.get(k, "new"))})</i>' for k, v in lvl.items())
-    tlh = "".join(f'<li>If <b>{E(t["if"])}</b> → {E(t["then"])}</li>' for t in tl)
-    gh = "".join(f'<li>{"✔" if g["fired"] else "✘"} {E(g["if"])} (close {g["close"]:,.0f})</li>' for g in graded)
-    sch = " · ".join(f'{E(k)} {v["fired"]}/{v["n"]}' for k, v in score.items()) or "no history yet"
-    return f"""<h2>Levels vs yesterday</h2><div>{chips or '–'}</div>
-<h2>Trust: <span style="color:{col}">{tr['word'].upper()}</span></h2><div style="font-size:15px">{E('; '.join(tr['why']))}</div>
-<div style="margin-top:6px">{E(cp)}</div>
-<h2>Tomorrow's tells</h2><ul style="margin:2px 0">{tlh or '<li>–</li>'}</ul>
-<h2>Yesterday's tells, graded</h2><ul style="margin:2px 0">{gh or '<li>first card - nothing to grade</li>'}</ul>
-<div style="font-size:14px;color:#cbd5e1">Running hit rate per tell: {E(sch)}</div>"""
+    """2026-12-04: sections in the standard report look (trading_intel/report_style.py)."""
+    from trading_intel import report_style as rs
+
+    tone = {"high": "g", "medium": "a", "low": "r"}[tr["word"]]
+    chips = rs.chips((f"{k.replace('_', ' ')} {v:,.0f} ({lm.get(k, 'new')})",
+                      "g" if lm.get(k) == "locked" else "a" if lm.get(k) == "moved" else "n") for k, v in lvl.items())
+    sch = " · ".join(f"{k} {v['fired']}/{v['n']}" for k, v in score.items()) or "no history yet"
+    tells = rs.rows(("◆", "b", f"If {t['if']}", f"→ {t['then']}") for t in tl) or '<p class="cap">–</p>'
+    gr = rs.rows(("✓" if g["fired"] else "✗", "g" if g["fired"] else "r", g["if"], f"close {g['close']:,.0f}")
+                 for g in graded) or '<p class="cap">First card - nothing to grade.</p>'
+    return (rs.section("Levels vs yesterday", "", chips or '<p class="cap">–</p>')
+            + rs.section(f"Trust: {tr['word']}", "; ".join(tr["why"]),
+                         f'<div class="card"><span class="dot {tone}"></span>{E(cp)}</div>')
+            + rs.section("Tomorrow's tells", "", tells)
+            + rs.section("Yesterday's tells, graded", f"Running hit rate per tell: {sch}", gr))

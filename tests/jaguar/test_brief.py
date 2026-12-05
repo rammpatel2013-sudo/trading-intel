@@ -59,7 +59,7 @@ def test_build_degrades_and_renders():
     html, b = brief.build_jaguar_brief(
         _BareSession(), settings=_FakeSettings(), llm=_FakeLLM(), cvforge=None, core=CORE
     )
-    assert html.startswith("<!doctype html>")
+    assert html.lower().startswith("<!doctype html>")
     tickers = {t["ticker"] for t in b["trades"]}
     assert {"BSX", "HRI"} <= tickers
     assert "EBAY" not in tickers  # weekend-research name, not a flow callout

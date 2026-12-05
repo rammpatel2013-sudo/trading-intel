@@ -40,44 +40,45 @@ def _rev(x: float | None) -> str:
 
 
 def _mm(x: float | None) -> str:
-    return "—" if x is None else f"${x / 1e6:+.1f}M"
+    return "—" if x is None else ("+" if x >= 0 else "−") + f"${abs(x) / 1e6:.1f}M"
 
 
-def _tier_cls(rank: int) -> str:
-    return {1: "t1", 2: "t2", 3: "t3"}.get(rank, "t4")
+def _line(r: dict[str, Any]) -> tuple[str, str, str, str]:
+    bias = r.get("bias") or ""
+    themes = ", ".join(str(t) for t in (r.get("themes") or [])[:3])
+    return ("▲" if bias == "bullish" else "▼" if bias == "bearish" else "•",
+            "g" if bias == "bullish" else "r" if bias == "bearish" else "n",
+            f'{r["symbol"]} · {r.get("date") or ""} · {r.get("tier") or ""}',
+            f'angle {r.get("angle") or 0:+.2f} · flow {_mm(r.get("flow"))} · EPS {_rev(r.get("revision"))}'
+            + (f" · {themes}" if themes else ""))
 
 
 def _render(rows: list[dict[str, Any]], *, as_of: str) -> str:
-    body = ""
-    for r in rows:
-        themes = ", ".join(str(t) for t in (r.get("themes") or [])[:3])
-        body += (
-            f'<tr class="{_tier_cls(r["tier_rank"])}"><td class="s">{_html.escape(r["symbol"])}</td>'
-            f'<td>{_html.escape(str(r.get("date") or ""))}</td>'
-            f'<td>{_html.escape(r.get("bias") or "")}</td>'
-            f'<td>{r.get("angle"):+.2f}</td>'
-            f'<td>{_mm(r.get("flow"))}</td>'
-            f'<td>{_rev(r.get("revision"))}</td>'
-            f'<td>{_html.escape(r.get("tier") or "")}</td>'
-            f'<td class="th">{_html.escape(themes)}</td></tr>'
-        )
-    if not body:
-        body = '<tr><td colspan="8" style="color:#8a93a0">No reporters with a research angle this week.</td></tr>'
-    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Earnings Alignment {as_of}</title>
-<style>body{{font:14px/1.5 -apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1a2027;background:#f4f6f9;margin:0;padding:22px 14px 50px}}
-.wrap{{max-width:820px;margin:0 auto}}h1{{font-size:19px;color:#12233d;margin:0 0 2px}}.sub{{color:#5b6673;font-size:12.5px;margin-bottom:14px}}
-table{{width:100%;border-collapse:collapse;background:#fff;border:1px solid #e2e7ee;border-radius:10px;overflow:hidden;font-variant-numeric:tabular-nums}}
-th,td{{text-align:right;padding:8px 9px;border-bottom:1px solid #eef1f6}}th{{background:#12233d;color:#fff;font-size:10.5px;letter-spacing:.4px;text-transform:uppercase}}
-td.s,th.s,td.th,th.th{{text-align:left}}td.s{{font-weight:700}}td.th{{color:#8a93a0;font-size:12px}}
-tr.t1{{background:#eaf7ef}}tr.t2{{background:#f2f9f4}}tr.t3{{background:#fbf8ec}}
-.note{{color:#5b6673;font-size:12px;margin-top:12px}}</style></head><body><div class="wrap">
-<h1>🎯 Earnings-Week Alignment</h1>
-<div class="sub">{as_of} · this week's reporters ranked where research angle + option flow + EPS revision agree</div>
-<table><thead><tr><th class="s">Name</th><th>Reports</th><th>Bias</th><th>Angle</th><th>Flow Δ$</th><th>EPS rev</th><th>Tier</th><th class="th">Themes</th></tr></thead>
-<tbody>{body}</tbody></table>
-<div class="note">Tier 1 = angle + flow + upward EPS revision all agree (highest-quality asymmetric setup). Descriptive ranking only — never a trade signal (rule 4).</div>
-</div></body></html>"""
+    """2026-12-04: the standard report look (trading_intel/report_style.py). Was a wide 8-column table."""
+    from trading_intel import report_style as rs
+
+    t1 = [r for r in rows if r["tier_rank"] == 1]
+    t2 = [r for r in rows if r["tier_rank"] == 2]
+    bull = sum(1 for r in rows if r.get("bias") == "bullish")
+    tiles = [(str(len(rows)), "reporters with an angle"), (str(len(t1)), "tier 1: all three agree"),
+             (str(len(t2)), "tier 2"), (f"{bull}/{len(rows) - bull}", "bullish / bearish")]
+    head = (f"{len(t1)} name{'s' if len(t1) != 1 else ''} where angle, flow and EPS revision all agree"
+            if rows else "No reporters with a research angle this week")
+    hero = rs.hero(f"Earnings-week alignment · {as_of}", head, tiles)
+    secs = []
+    if rows:
+        rest = [r for r in rows if r["tier_rank"] > 2]
+        secs.append(rs.section("Ranked", "Tier 1 first. Green = bullish research angle, red = bearish.",
+                               rs.rows(_line(r) for r in rows if r["tier_rank"] <= 2)
+                               + rs.details(f"Other reporters ({len(rest)})", rs.rows(_line(r) for r in rest))))
+        flows = [r for r in rows if r.get("flow") is not None][:12]
+        if flows:
+            secs.append(rs.section("Option flow by name", "Net premium change, $ millions.",
+                                   rs.diverge([(r["symbol"], (r["flow"] or 0) / 1e6, "") for r in flows], unit="M",
+                                              lab_w=60)))
+    foot = ("Tier 1 = angle + flow + upward EPS revision all agree (highest-quality asymmetric setup). Descriptive "
+            "ranking only - never a trade signal (rule 4).")
+    return rs.page(f"Earnings Alignment {as_of}", hero, secs, foot)
 
 
 def _summary(rows: list[dict[str, Any]], *, as_of: str) -> str:

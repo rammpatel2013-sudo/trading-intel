@@ -21,6 +21,33 @@ from trading_intel.etf_flows.registry import meta_for
 E = html.escape
 
 
+def load_rows(session, since: date) -> dict[str, list[SharesRow]]:  # noqa: ANN001
+    """Share counts with a price per row. 2026-12-04: the collector leaves ``nav`` empty on purpose ("joined
+    downstream from the price layer") but nothing joined it, so every $ flow was None and the page was blank.
+    Price = the fund's own close that day (quotes_daily); days with no close (weekends) are dropped."""
+    from sqlalchemy import select
+
+    from trading_intel.memory.models import LetfSharesSnapshot
+
+    snaps = session.execute(select(LetfSharesSnapshot).where(LetfSharesSnapshot.ts >= since)).scalars().all()
+    syms = sorted({r.symbol for r in snaps})
+    closes: dict[tuple[str, date], float] = {}
+    if syms:
+        from sqlalchemy import text
+
+        for sym, d, c in session.execute(text(
+                "select symbol, date, close from quotes_daily where symbol = any(:s) and date >= :d"),
+                {"s": syms, "d": since}).all():
+            closes[(sym, d)] = float(c)
+    by: dict[str, list[SharesRow]] = defaultdict(list)
+    for r in sorted(snaps, key=lambda x: (x.symbol, x.ts)):
+        nav = r.nav if r.nav is not None else closes.get((r.symbol, r.ts))
+        if nav is None:
+            continue
+        by[r.symbol].append(SharesRow(ts=r.ts, shares_outstanding=int(r.shares_outstanding), nav=float(nav)))
+    return by
+
+
 def summarize(rows_by_sym: dict[str, list[SharesRow]], days: int = 20) -> dict:
     by_day: dict[date, dict[str, float]] = defaultdict(lambda: {"bull": 0.0, "bear": 0.0})
     reb: dict[str, float] = defaultdict(float)
@@ -47,47 +74,21 @@ def summarize(rows_by_sym: dict[str, list[SharesRow]], days: int = 20) -> dict:
 
 
 def render(sm: dict) -> str:
-    rows = sm["days"]
-    mx = max((max(abs(b), abs(r)) for _, b, r in rows), default=1) or 1
-    w, h = 760, 260
-    bw = w / max(len(rows), 1)
-    bars = []
-    for i, (d, b, r) in enumerate(rows):
-        x = i * bw
-        for j, (v, col, lab) in enumerate(((b, "#16a34a", "bull funds"), (r, "#dc2626", "bear funds"))):
-            hh = abs(v) / mx * (h / 2 - 20)
-            y = h / 2 - hh if v >= 0 else h / 2
-            bars.append(f'<rect x="{x + 2 + j * bw * 0.45:.1f}" y="{y:.1f}" width="{bw * 0.42:.1f}" height="{hh:.1f}" fill="{col}">'
-                        f'<title>{E(d)} {lab}: {v / 1e6:+,.0f}M net creations</title></rect>')
-    reb = "".join(f'<tr><td><b>{E(k)}</b></td><td style="color:{"#16a34a" if v > 0 else "#dc2626"};font-size:20px">'
-                  f'{"buy" if v > 0 else "sell"} ${abs(v) / 1e6:,.0f}M</td></tr>' for k, v in list(sm["rebalance"].items())[:8])
-    last = rows[-1] if rows else None
-    lean = "" if not last else ("leaning BULL" if last[1] - last[2] > 0 else "leaning BEAR")
-    return f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>LETF flows {E(str(sm.get('as_of')))}</title><style>body{{font-family:system-ui;margin:14px;font-size:17px}}td{{padding:6px 12px}}</style></head><body>
-<h1>Leveraged ETF flows - {E(str(sm.get('as_of')))}</h1>
-<p style="font-size:20px">Latest day: the leveraged crowd is <b>{lean}</b>. Bars: money put INTO (above the line) or taken OUT of
-(below) bull funds (green) and bear / inverse funds (red), last {len(rows)} days.</p>
-<svg viewBox="0 0 {w} {h}" width="100%" style="max-width:{w}px"><line x1="0" x2="{w}" y1="{h / 2}" y2="{h / 2}" stroke="#334155"/>{"".join(bars)}</svg>
-<h2>Forced rebalance at today's close (by underlying)</h2><p>Leveraged funds must trade this in the underlying near 16:00 to reset leverage: buy after up days, sell after down days.</p>
-<table>{reb or '<tr><td>no data</td></tr>'}</table><p style="color:#64748b">Descriptor, not a signal.</p></body></html>"""
+    """2026-12-04: the standard report look (trading_intel/report_pages/letf_flow.py)."""
+    from trading_intel.report_pages.letf_flow import render as page
+
+    return page(sm)
 
 
 def main() -> None:
     a = argparse.ArgumentParser()
     a.add_argument("--no-telegram", action="store_true")
     args = a.parse_args()
-    from sqlalchemy import select
-
     from trading_intel.config import get_settings
     from trading_intel.memory.db import make_session_factory
-    from trading_intel.memory.models import LetfSharesSnapshot
     s = get_settings()
-    by: dict[str, list[SharesRow]] = defaultdict(list)
     with make_session_factory(s)() as session:
-        for r in session.execute(select(LetfSharesSnapshot).where(
-                LetfSharesSnapshot.ts >= date.today() - timedelta(days=45))).scalars():
-            by[r.symbol].append(SharesRow(ts=r.ts, shares_outstanding=int(r.shares_outstanding), nav=r.nav))
+        by = load_rows(session, date.today() - timedelta(days=45))
     sm = summarize(by)
     out = Path("reports/letf")
     out.mkdir(parents=True, exist_ok=True)

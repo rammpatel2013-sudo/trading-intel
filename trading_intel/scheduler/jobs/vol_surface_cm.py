@@ -41,6 +41,8 @@ from trading_intel.scheduler.jobs.iv_tenor_snapshots import (
 )
 from trading_intel.timeutils import eastern_now, is_trading_session
 
+_BAD_RUNG_PTS = 3.0  # same gap market.vol_surface_cm.rung_ok uses (vol pts)
+
 log = structlog.get_logger(__name__)
 
 _UQ_COLS = ["symbol", "ts", "dte", "delta", "side"]
@@ -92,13 +94,17 @@ def build_rows(
                 j = int(np.argmin(np.abs(dte - rung)))
                 if 0 <= j < len(surface.expiries):
                     near_expiry = surface.expiries[j]
+            rung_rows: list[dict] = []
+            atm: dict[str, float] = {}
             for di, d in enumerate(surface.deltas):
                 iv_call = cm_interp(dte, surface.iv_call[:, di], rung)
                 iv_put = cm_interp(dte, surface.iv_put[:, di], rung)
+                if abs(float(d) - 50.0) < 1e-9:
+                    atm = {k: v for k, v in (("call", iv_call), ("put", iv_put)) if v is not None}
                 for side, iv in (("call", iv_call), ("put", iv_put)):
                     if iv is None:
                         continue
-                    records.append(
+                    rung_rows.append(
                         {
                             "symbol": symbol,
                             "ts": as_of,
@@ -110,6 +116,13 @@ def build_rows(
                             "near_expiry": near_expiry,
                         }
                     )
+            # 2026-12-04: a rung whose 50-delta call and put IV disagree is a broken forward (12/01 SPX 30d: call
+            # 52% vs put 10%) - don't bank it; the reader skipped such rungs but raw series (skew, RR) did not.
+            if len(atm) == 2 and abs(atm["call"] - atm["put"]) * 100 > _BAD_RUNG_PTS:
+                log.warning("vol_surface_cm.rung_broken", symbol=symbol, dte=int(rung),
+                            call=round(atm["call"], 4), put=round(atm["put"], 4))
+                continue
+            records.extend(rung_rows)
     return records
 
 

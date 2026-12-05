@@ -110,7 +110,7 @@ def _cone(spot, lo, hi, marks):
     spot, lo, hi = _num(spot), _num(lo), _num(hi)
     if not (spot and lo and hi) or hi <= lo:
         return '<div class="na">expected move unavailable</div>'
-    W, pad = 620, 46
+    W, pad = 360, 28
     x = lambda v: round(pad + (v - lo) / (hi - lo) * (W - 2 * pad), 1)
     out = [f'<svg viewBox="0 0 {W} 70" width="100%">',
            f'<line x1="{pad}" y1="36" x2="{W-pad}" y2="36" class="axis"/>']
@@ -120,7 +120,7 @@ def _cone(spot, lo, hi, marks):
         if v is None or v < lo or v > hi:
             continue
         xv = x(v)
-        up = not any(abs(xv - px) < 48 for px in placed)
+        up = not any(abs(xv - px) < 40 for px in placed)
         placed.append(xv)
         ly, ty = (14, 24) if up else (58, 68)
         out += [f'<line x1="{xv}" y1="22" x2="{xv}" y2="50" class="{cls}"/>',
@@ -134,7 +134,7 @@ def _line_svg(series, cls, *, H=54):
     vals = [v for v in (_num(s) for s in series) if v is not None]
     if len(vals) < 3:
         return None
-    W, pad = 620, 6
+    W, pad = 360, 4
     mn, mx = min(vals), max(vals)
     rng = (mx - mn) or 1.0
     n = len(vals)
@@ -145,7 +145,7 @@ def _line_svg(series, cls, *, H=54):
 
 def _spark(series, cls="pu"):
     p = _line_svg(series, cls)
-    return f'<svg viewBox="0 0 620 54" width="100%">{p}</svg>' if p else '<div class="na">no history</div>'
+    return f'<svg viewBox="0 0 360 54" width="100%">{p}</svg>' if p else '<div class="na">no history</div>'
 
 
 def _dual_spark(a, b, ca="pu", cb="bx"):
@@ -157,7 +157,7 @@ def _dual_spark(a, b, ca="pu", cb="bx"):
     allv = av + bv
     mn, mx = min(allv), max(allv)
     rng = (mx - mn) or 1.0
-    W, H, pad = 620, 60, 6
+    W, H, pad = 360, 60, 4
 
     def poly(vals, cls):
         if len(vals) < 3:
@@ -174,7 +174,7 @@ def _price_svg(closes, ma_window):
     closes = [_num(c) for c in closes if _num(c) is not None]
     if len(closes) < 6:
         return '<div class="na">price history unavailable</div>'
-    W, H, pad = 620, 150, 10
+    W, H, pad = 360, 120, 6
     lo, hi = min(closes), max(closes)
     rng = (hi - lo) or 1.0
     n = len(closes)
@@ -206,7 +206,7 @@ def _candles(ohlc, ma_window, *, show=60):
     ma_full = [None if i + 1 < ma_window else sum(closes_full[i + 1 - ma_window:i + 1]) / ma_window
                for i in range(len(bars))]
     bars_s, ma_s = bars[-show:], ma_full[-show:]
-    W, H, pad = 620, 150, 10
+    W, H, pad = 360, 120, 6
     hi = max(b[1] for b in bars_s)
     lo = min(b[2] for b in bars_s)
     rng = (hi - lo) or 1.0
@@ -335,59 +335,34 @@ def _qa_list(qa):
 
 
 def _hbars(items, unit=""):
-    items = [(l, _num(v), c) for l, v, c in items if _num(v) is not None]
+    """2026-12-04: the kit's signed bars (phone-size text)."""
+    from trading_intel import report_style as rs
+
+    items = [(l, _num(v)) for l, v, _ in items if _num(v) is not None]
     if not items:
         return '<div class="na">no data</div>'
-    mx = max(abs(v) for _, v, _ in items) or 1.0
-    W, rowh, pad = 620, 22, 66
-    out = [f'<svg viewBox="0 0 {W} {rowh*len(items)+6}" width="100%">']
-    for i, (lab, v, cls) in enumerate(items):
-        yy = i * rowh + 4
-        w = round(abs(v) / mx * (W - pad - 66), 1)
-        out += [f'<text x="0" y="{yy+13}" class="bl">{_esc(lab)}</text>',
-                f'<rect x="{pad}" y="{yy+3}" width="{w}" height="12" rx="2" class="{cls}"/>',
-                f'<text x="{pad+w+5}" y="{yy+13}" class="bv">{v:g}{unit}</text>']
-    return "".join(out) + "</svg>"
-
+    return rs.diverge([(str(l), float(v), "") for l, v in items], lab_w=64,
+                      texts=[(rs.big(v) if abs(v) >= 1000 else f"{v:g}") + unit for _, v in items])
 
 def _movebars(moves):
-    """Signed % bars centred on a zero line (past-earnings reactions)."""
+    """Signed % bars on a zero line (past-earnings reactions). 2026-12-04: the kit's bars."""
+    from trading_intel import report_style as rs
+
     moves = [(l, _num(v)) for l, v in moves if _num(v) is not None]
     if not moves:
         return '<div class="na">no past-earnings history</div>'
-    mx = max(abs(v) for _, v in moves) or 1.0
-    W, bw, base = 620, 620 / max(len(moves), 1), 42
-    out = [f'<svg viewBox="0 0 {W} 74" width="100%"><line x1="0" y1="{base}" x2="{W}" y2="{base}" class="axis0"/>']
-    for i, (lab, v) in enumerate(moves):
-        cx = bw * i + bw / 2
-        h = round(abs(v) / mx * 30, 1)
-        up = v >= 0
-        yy = base - h if up else base
-        cls = "up" if up else "dn"
-        out += [f'<rect x="{cx-13:.1f}" y="{yy}" width="26" height="{h}" rx="2" class="{cls}"/>',
-                f'<text x="{cx:.1f}" y="{(yy-3) if up else (yy+h+11):.1f}" text-anchor="middle" class="bv">{v:+.0f}%</text>',
-                f'<text x="{cx:.1f}" y="70" text-anchor="middle" class="bl">{_esc(lab)}</text>']
-    return "".join(out) + "</svg>"
-
+    return rs.diverge([(str(l), float(v), "") for l, v in moves], unit="%", lab_w=64, d=0)
 
 def _scorebars(scores):
+    """2026-12-04: the kit's bars; green 67+, blue 50+, amber 38+, coral below."""
+    from trading_intel import report_style as rs
+
     rows = [(l, v) for l, v in scores if v is not None]
     if not rows:
         return '<div class="na">scores unavailable</div>'
-    W, rowh = 620, 26
-    out = [f'<svg viewBox="0 0 {W} {rowh*len(rows)+4}" width="100%">']
-    for i, (lab, v) in enumerate(rows):
-        yy = i * rowh + 4
-        cls = "sg" if v >= 67 else "sb" if v >= 50 else "sa" if v >= 38 else "sr"
-        w = round(v / 100 * (W - 150), 1)
-        out += [f'<text x="0" y="{yy+15}" class="bl">{_esc(lab)}</text>',
-                f'<rect x="118" y="{yy+4}" width="{W-150}" height="13" rx="3" class="trk"/>',
-                f'<rect x="118" y="{yy+4}" width="{w}" height="13" rx="3" class="{cls}"/>',
-                f'<text x="{W-24}" y="{yy+15}" text-anchor="end" class="bv {cls}t">{int(v)}</text>']
-    return "".join(out) + "</svg>"
+    return rs.hbars([(str(l), float(v), "g" if v >= 67 else "b" if v >= 50 else "a" if v >= 38 else "r",
+                      str(int(v))) for l, v in rows], ref=50, ref_label="50", lab_w=100)
 
-
-# ── scores ─────────────────────────────────────────────────────────────────
 def _tech_score(ind):
     close, s20, s50 = _num(ind.get("close")), _num(ind.get("sma20")), _num(ind.get("sma50"))
     rsi, mh = _num(ind.get("rsi14")), _num(ind.get("macd_hist"))
@@ -809,119 +784,119 @@ def _render(sym, ev, d, llm, settings):
            "<b>Fresh OI</b>: calls opening + puts covering = bullish repositioning; the reverse = hedging. "
            "<b>Gamma</b>: long-gamma damps normal days but a thin front-week lets the earnings gap over-realize, then damp.")
 
-    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>{sym} — Swing Earnings Dossier</title>
-<style>
-:root{{--bg:#0f1216;--panel:#171b21;--p2:#1d222a;--ink:#e7ebf0;--mut:#9aa4b2;--line:#2a313b;--ac:#4f9cf0;--ac2:#f0a02a;--gn:#39b878;--rd:#e2564a;--pu:#a98bf0}}
-*{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,Segoe UI,Roboto,Arial,sans-serif}}
-.wrap{{max-width:800px;margin:0 auto;padding:20px 16px 60px}}h1{{font-size:22px;margin:0}}.tk{{color:var(--ac)}}
-.sub{{color:var(--mut);font-size:13px}}.lead{{font-size:14px;margin:10px 0}}
-h2{{font-size:13px;text-transform:uppercase;letter-spacing:.05em;margin:22px 0 8px;color:var(--ac);border-bottom:1px solid var(--line);padding-bottom:5px}}h2 span{{color:var(--mut)}}
-.card{{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:13px 15px;margin:9px 0}}
-.grid{{display:grid;grid-template-columns:1fr 1fr;gap:7px}}
-.kv{{display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px dashed var(--line);font-size:13.5px}}.kv .k{{color:var(--mut)}}.kv b{{color:var(--ink)}}
-table{{width:100%;border-collapse:collapse;font-size:13px}}td{{padding:5px 7px;border-bottom:1px solid var(--line);vertical-align:top}}td:first-child{{color:var(--mut)}}
-.mut{{color:var(--mut);font-size:12px}}.na{{color:var(--mut);font-size:13px}}.up{{color:var(--gn)}}.dn{{color:var(--rd)}}.neu{{color:var(--ac2)}}
-.cap{{font-size:11px;color:var(--mut);margin:6px 0 2px}}.leg{{font-size:11px;color:var(--mut)}}.leg .i{{color:var(--pu)}}.leg .r{{color:var(--ac)}}
-.warn{{background:rgba(226,86,74,.09);border-left:3px solid var(--rd);border-radius:0 8px 8px 0;padding:9px 12px;margin:8px 0;font-size:13px}}
-.ai{{background:var(--p2);border-left:3px solid var(--ac);border-radius:0 8px 8px 0;padding:9px 12px;margin:8px 0;font-size:13px;white-space:pre-wrap}}
-.angle{{background:var(--p2);border-left:3px solid var(--gn);border-radius:0 8px 8px 0;padding:9px 12px;margin:8px 0;font-size:13px;white-space:pre-wrap}}
-.qa{{background:var(--p2);border:1px solid var(--line);border-radius:8px;padding:8px 11px;margin:6px 0}}
-.qh{{font-size:12px;color:var(--ac);font-weight:600;margin-bottom:3px}}
-.qq{{font-size:13px;margin:2px 0}}.qq b{{color:var(--mut)}}.qan{{font-size:13px;margin:2px 0;color:#cdd5df}}.qan b{{color:var(--gn)}}
-.chip{{display:inline-block;font-size:10px;text-transform:uppercase;letter-spacing:.04em;padding:1px 7px;border-radius:20px;border:1px solid var(--line);vertical-align:middle}}
-.chip.up{{color:var(--gn);border-color:#2c5a44}}.chip.dn{{color:var(--rd);border-color:#5a2f2c}}.chip.neu{{color:var(--ac2);border-color:#5a4a2c}}
-svg text{{fill:var(--mut);font-size:9px}}svg text.mk{{fill:var(--ink);font-weight:700}}svg text.mv{{fill:var(--mut)}}svg text.bl{{fill:var(--mut);font-size:10.5px}}svg text.bv{{fill:#cdd5df;font-size:10.5px}}
-.axis{{stroke:#39425090;stroke-width:6;stroke-linecap:round}}.axis0{{stroke:#39425080;stroke-width:1}}
-line.sp,circle.sp{{stroke:#e7ebf0;fill:#e7ebf0;stroke-width:2}}line.cw,circle.cw{{stroke:#f0a02a;fill:#f0a02a}}line.up,circle.up{{stroke:#39b878;fill:#39b878}}line.dn,circle.dn{{stroke:#e2564a;fill:#e2564a}}line.fl,circle.fl{{stroke:#a98bf0;fill:#a98bf0}}line.cu{{stroke:#39b878}}line.cd{{stroke:#e2564a}}
-rect.gx{{fill:#4f9cf0}}rect.up{{fill:#39b878}}rect.dn{{fill:#e2564a}}rect.trk{{fill:#232a33}}rect.sg{{fill:#39b878}}rect.sb{{fill:#4f9cf0}}rect.sa{{fill:#f0a02a}}rect.sr{{fill:#e2564a}}rect.rcu{{fill:#39b878}}rect.rcd{{fill:#e2564a}}
-text.sgt{{fill:#39b878}}text.sbt{{fill:#8cc0f5}}text.sat{{fill:#f0a02a}}text.srt{{fill:#e2564a}}
-polyline.pu{{fill:none;stroke:#a98bf0;stroke-width:2}}polyline.bx{{fill:none;stroke:#4f9cf0;stroke-width:1.6}}circle.pud{{fill:#a98bf0}}
-path.ma{{fill:none;stroke:#f0a02a;stroke-width:1.2;stroke-dasharray:4 3}}path.px{{fill:none;stroke:#4f9cf0;stroke-width:1.6}}circle.pxd{{fill:#4f9cf0}}polyline.ma{{fill:none;stroke:#f0a02a;stroke-width:1.1;stroke-dasharray:4 3}}
-.foot{{color:var(--mut);font-size:11px;margin-top:22px;border-top:1px solid var(--line);padding-top:10px}}
-</style></head><body><div class="wrap">
-<h1><span class="tk">{sym}</span> — Swing Earnings Dossier</h1>
-<div class="sub">auto-generated {eastern_today().isoformat()}{rpt} · CVForge / trading-intel · sector: {_esc(sec.get('name'))}</div>
-<div class="lead"><b>Read:</b> {_esc(oneread)}.</div>
+    # 2026-12-04: the standard report look (trading_intel/report_style.py). The charts keep their own SVG; SD_CSS maps
+    # their classes onto the kit colours (light + dark).
+    from trading_intel import report_style as rs
 
-<h2>1 · Expected move <span>· what's priced</span></h2>
-<div class="card">
-<div class="grid">
-<div class="kv"><span class="k">Spot</span><b>${_f(spot)}</b></div><div class="kv"><span class="k">Implied move</span><b>±{_f(empct)}%</b></div>
-<div class="kv"><span class="k">Straddle band</span><b>${_f(lo,0)}–${_f(hi,0)}</b></div><div class="kv"><span class="k">Consensus</span><b>{_esc(est_line)}</b></div>
-</div>
-{f'<div class="warn">Earnings-week ATM IV ≈ {atm*100:.0f}%. Steep post-print crush — see the vol-crush scenario below.</div>' if atm else ''}
-<div style="margin-top:8px">{cone}</div><div class="cap">IV into the print (30-day ATM)</div>{ivspark}</div>
+    def box(inner: str) -> str:
+        return f'<div class="sd">{inner}</div>'
 
-<h2>2 · Price &amp; stage <span>· weekly + 4h</span></h2>
-<div class="card">
-<div class="cap">Weekly (price + 30-wk MA)</div>{sect("weekly")}
-<div class="cap">4-hour (price + ~150p MA)</div>{sect("4h")}
-<table style="margin-top:8px"><tr><td class="mut">Timeframe</td><td class="mut">Weinstein stage</td><td class="mut">Read</td></tr>{_stage_rows()}</table></div>
+    tiles = [(f"±{_f(empct)}%", "implied move"), (f"${_f(spot)}", "spot"),
+             ("–" if atm is None else f"{atm*100:.0f}%", "ATM IV"),
+             ("–" if ivpct is None else f"p{ivpct:.0f}", "IV in its 12-mo range")]
+    tone = None
+    if vr.get("label"):
+        tone = ((f"{vr['label']}", "a") if "rich" in vr["label"] else (f"{vr['label']}", "g") if "cheap" in vr["label"]
+                else (f"{vr['label']}", "n"))
+    hero = rs.hero(f"Swing earnings dossier · {eastern_today().isoformat()}{_html.unescape(rpt)} · {sec.get('name') or ''}",
+                   f"{sym}: {oneread}", tiles, tone)
+    secs = [f"<style>{SD_CSS}</style>"]
+    secs.append(rs.section("1 · Expected move", "What's priced.", box(
+        f'<div class="grid"><div class="kv"><span class="k">Spot</span><b>${_f(spot)}</b></div>'
+        f'<div class="kv"><span class="k">Implied move</span><b>±{_f(empct)}%</b></div>'
+        f'<div class="kv"><span class="k">Straddle band</span><b>${_f(lo,0)}–${_f(hi,0)}</b></div>'
+        f'<div class="kv"><span class="k">Consensus</span><b>{_esc(est_line)}</b></div></div>'
+        + (f'<div class="warn">Earnings-week ATM IV ≈ {atm*100:.0f}%. Steep post-print crush — see the vol-crush '
+           f'scenario below.</div>' if atm else '')
+        + f'<div style="margin-top:8px">{cone}</div><div class="cap">IV into the print (30-day ATM)</div>{ivspark}')))
+    secs.append(rs.section("2 · Price & stage", "Weekly + 4h.", box(
+        f'<div class="cap">Weekly (price + 30-wk MA)</div>{sect("weekly")}'
+        f'<div class="cap">4-hour (price + ~150p MA)</div>{sect("4h")}'
+        f'<table style="margin-top:8px"><tr><td class="mut">Timeframe</td><td class="mut">Weinstein stage</td>'
+        f'<td class="mut">Read</td></tr>{_stage_rows()}</table>')))
+    secs.append(rs.section("3 · Dealer-gamma map", "Thin front-week = the gap over-realizes, then damps.", box(
+        f'<div class="grid"><div class="kv"><span class="k">Net GEX</span><b>{_f(gexterm.get("gex_total"),0)}</b></div>'
+        f'<div class="kv"><span class="k">Regime</span><b>{_esc(regime)}</b></div>'
+        f'<div class="kv"><span class="k">Flip</span><b>{_lvl(flip)}</b></div>'
+        f'<div class="kv"><span class="k">Call / Put wall</span><b>{_lvl(cw)} / {_lvl(pw)}</b></div>'
+        f'<div class="kv"><span class="k">Dealer delta</span><b>{_f(dex,0)}</b></div></div>'
+        f'<div class="cap">GEX by expiry</div>{gbars}'
+        + (f'<div class="mut" style="margin-top:6px"><b>Meaning:</b> {ginsight}</div>' if ginsight else ''))))
+    secs.append(rs.section("4 · Options positioning", "How to read it.", box(
+        f'<div class="kv"><span class="k">25Δ skew (RR)</span><b>{_f(rr,3)} · {_esc(sksum.get("label"))}'
+        f'{"" if rrpc is None else f" · p{rrpc*100:.0f}"}</b></div>'
+        f'<div class="kv"><span class="k">IV vs RV (VRP)</span><b>{_esc(vr.get("label"))}</b></div>'
+        f'<div class="kv"><span class="k">Flow tilt · PCR</span><b>{_esc(flow.get("tilt"))} · '
+        f'{_f(flow.get("put_call_ratio"))}</b></div>'
+        f'<div class="cap">Fresh OI (day-over-day Δ by side)</div>{oibars}'
+        + (f'<div class="mut" style="margin-top:6px"><b>Meaning:</b> {pinsight}</div>' if pinsight else '')
+        + (f'<div class="ai"><b>AI read:</b> {ai_pos}</div>' if ai_pos else ''))
+        + rs.details("How to read skew, VRP, OI, gamma", f'<div class="card">{HOW}</div>')))
+    secs.append(rs.section("5 · IV vs realized vol", cyc_line, box(
+        f'{ivrv}<div class="leg"><span class="i">— IV (30-day ATM, ~12 mo)</span> &nbsp; '
+        '<span class="r">— RV (20-day realized)</span></div><div class="mut" style="margin-top:4px">IV above RV = '
+        'options rich; the gap collapses into the print, then crushes after.</div>')))
+    secs.append(rs.section("6 · Notable option trade", "", rs.rows([("•", "b", "Biggest fresh OI", notable)])))
+    secs.append(rs.section("7 · Earnings KPI scorecard", "Grade the print.", box(
+        kpi_html + (f'<div class="kv" style="margin-top:6px"><span class="k">Guidance</span><b>{_esc(guide)}</b></div>'
+                    if cur else '') + (f'<div class="na" style="margin-top:6px">{_esc(one)}</div>' if one else ''))))
+    tr_body = ((f'<div class="cap">{_esc(tr["label"] if tr else "")} — tone read (3 engines)</div>{tone_panel}'
+                if tone_panel else ('<div class="na">No transcript on file.</div>' if not (ai_tx or angle) else ''))
+               + (f'<div class="cap" style="margin-top:10px">AI highlights</div><div class="ai">{ai_tx}</div>'
+                  if ai_tx else ''))
+    extra = (qa_html + (f'<div class="cap" style="margin-top:8px">Hidden-Angle note</div><div class="angle">'
+                        f'{_esc(angle)}</div>' if angle else ''))
+    secs.append(rs.section("8 · Transcript read", "Look for: net-retention tone, the margin bridge, guidance "
+                           "confidence, and AI converting to dollars, not just usage.",
+                           box(tr_body) + rs.details("Analyst Q&A and research note", box(extra)) if extra
+                           else box(tr_body)))
+    secs.append(rs.section("9 · Past-earnings reactions", f"Next-session % move on the last reports vs ±{_f(empct)}% "
+                           "implied now.", box(movebars)))
+    secs.append(rs.section("10 · Short interest", "", rs.rows([("•", "n", "Short interest", si_line)])))
+    secs.append(rs.section("11 · Factor scores", "Heuristic 0–100 composites from positioning + KPI + sector "
+                           "momentum - not the deployed factor model.", box(scorebars)))
+    secs.append(rs.section("12 · Scenario playbook", "Including the vol-crush case.", rs.rows([
+        ("▲", "g", "Bull (beat + raise)", f"toward {_lvl(hi)} / call wall {_lvl(cw)}"),
+        ("•", "a", "Base (in-line)", f"pin near flip {_lvl(flip)}"),
+        ("▼", "r", "Bear (miss)", f"toward {_lvl(lo)} / put wall {_lvl(pw)}")])
+        + '<p class="cap" style="margin:8px 0 2px">If IV reverts to its mean right after the print:</p>'
+        + box(crush_html)))
+    foot = ("Sources: CVForge/trading-intel — straddle · walls · gex_term · gamma_history · skew · technicals · "
+            "oi_changes · vol_richness · watchlist_flow · research_note · aggs(weekly/4h) · transcript · kpi/short "
+            "interest/estimate tables. AI text = local Ollama (rule 7). Blank = source not populated. Not investment "
+            "advice; descriptive of positioning (rule 4).")
+    return rs.page(f"{sym} — Swing Earnings Dossier", hero, secs, foot)
 
-<h2>3 · Dealer-gamma map <span>· the path</span></h2>
-<div class="card">
-<div class="grid">
-<div class="kv"><span class="k">Net GEX</span><b>{_f(gexterm.get('gex_total'),0)}</b></div><div class="kv"><span class="k">Regime</span><b>{_esc(regime)}</b></div>
-<div class="kv"><span class="k">Flip</span><b>{_lvl(flip)}</b></div><div class="kv"><span class="k">Call / Put wall</span><b>{_lvl(cw)} / {_lvl(pw)}</b></div>
-<div class="kv"><span class="k">Dealer delta (DEX)</span><b>{_f(dex,0)}</b></div>
-</div>
-<div class="cap">GEX by expiry — thin front-week = gap over-realizes, then damps (EM-break)</div>{gbars}
-{f'<div class="mut" style="margin-top:6px"><b>Meaning:</b> {ginsight}</div>' if ginsight else ''}</div>
 
-<h2>4 · Options positioning <span>· how to read it</span></h2>
-<div class="card">
-<div class="kv"><span class="k">25Δ skew (RR)</span><b>{_f(rr,3)} · {_esc(sksum.get('label'))}{'' if rrpc is None else f' · p{rrpc*100:.0f}'}</b></div>
-<div class="kv"><span class="k">IV vs RV (VRP)</span><b>{_esc(vr.get('label'))}</b></div>
-<div class="kv"><span class="k">Flow tilt · PCR</span><b>{_esc(flow.get('tilt'))} · {_f(flow.get('put_call_ratio'))}</b></div>
-<div class="cap">Fresh OI (day-over-day Δ by side)</div>{oibars}
-{f'<div class="mut" style="margin-top:6px"><b>Meaning:</b> {pinsight}</div>' if pinsight else ''}
-{f'<div class="ai"><b>AI read:</b> {ai_pos}</div>' if ai_pos else ''}
-<div class="mut" style="margin-top:6px">{HOW}</div></div>
-
-<h2>5 · IV vs realized vol <span>· where in the cycle</span></h2>
-<div class="card">{ivrv}
-<div class="leg"><span class="i">— IV (30-day ATM, ~12 mo)</span> &nbsp; <span class="r">— RV (20-day realized)</span></div>
-<div class="mut" style="margin-top:6px"><b>Cycle:</b> {cyc_line}</div>
-<div class="mut" style="margin-top:2px">IV above RV = vol-risk-premium (options rich); the gap collapses into the print, then crushes after.</div></div>
-
-<h2>6 · Notable option trade <span>· worth flagging</span></h2>
-<div class="card"><div class="kv"><span class="k">Biggest fresh OI</span><b>{_esc(notable)}</b></div></div>
-
-<h2>7 · Earnings KPI scorecard <span>· grade the print</span></h2>
-<div class="card">{kpi_html}
-{f'<div class="kv" style="margin-top:6px"><span class="k">Guidance</span><b>{_esc(guide)}</b></div>' if cur else ''}
-{f'<div class="na" style="margin-top:6px">{_esc(one)}</div>' if one else ''}</div>
-
-<h2>8 · Transcript read <span>· tone · Q&amp;A · what to watch</span></h2>
-<div class="card">
-{f'<div class="cap">{_esc(tr["label"] if tr else "")} — tone read (3 engines)</div>{tone_panel}' if tone_panel else ('<div class="na">No transcript on file.</div>' if not (ai_tx or angle) else '')}
-{qa_html}
-{f'<div class="cap" style="margin-top:10px">AI highlights</div><div class="ai">{ai_tx}</div>' if ai_tx else ''}
-{f'<div class="cap" style="margin-top:8px">Hidden-Angle note</div><div class="angle">{_esc(angle)}</div>' if angle else ''}
-<div class="mut" style="margin-top:8px"><b>What to look for:</b> net-retention tone (bottoming vs guiding lower), the margin bridge (temporary AI-investment vs structural), guidance confidence, and whether AI/product is converting to <i>dollars</i>, not just usage.</div></div>
-
-<h2>9 · Past-earnings reactions <span>· realized moves</span></h2>
-<div class="card">{movebars}<div class="mut" style="margin-top:4px">Next-session % move on the last reports — the reality check vs the ±{_f(empct)}% now implied.</div></div>
-
-<h2>10 · Short interest &amp; institutional</h2>
-<div class="card"><div class="kv"><span class="k">Short interest</span><b>{_esc(si_line)}</b></div>
-<div class="mut" style="margin-top:4px">13F / Form-4 via edgartools = roadmap (FMP premium-gates them).</div></div>
-
-<h2>11 · Factor scores</h2>
-<div class="card">{scorebars}
-<div class="mut" style="margin-top:6px">Heuristic composites (0–100) from positioning + KPI + sector-SPDR momentum — not the deployed factor model.</div></div>
-
-<h2>12 · Scenario playbook <span>· incl. vol-crush</span></h2>
-<div class="card">
-<div class="kv"><span class="k up">Bull (beat + raise)</span><b>toward {_lvl(hi)} / call wall {_lvl(cw)}</b></div>
-<div class="kv"><span class="k neu">Base (in-line)</span><b>pin near flip {_lvl(flip)}</b></div>
-<div class="kv"><span class="k dn">Bear (miss)</span><b>toward {_lvl(lo)} / put wall {_lvl(pw)}</b></div>
-<div class="cap" style="margin-top:8px">Vol-crush case — IF IV reverts to its mean right after the print:</div>
-{crush_html}</div>
-
-<div class="foot">Sources: CVForge/trading-intel — straddle · walls · gex_term · gamma_history · skew · technicals · oi_changes · vol_richness · watchlist_flow · research_note · aggs(weekly/4h) · transcript · kpi/short_interest/estimate tables. AI text = local Ollama (rule 7). Blank = source not populated. Not investment advice; descriptive of positioning (rule 4).</div>
-</div></body></html>"""
+SD_CSS = """
+.sd{font-size:13px}.sd .grid{display:grid;grid-template-columns:1fr 1fr;gap:2px 10px}
+.sd .kv{display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px dashed var(--rule);font-size:13px}
+.sd .kv .k{color:var(--mut);font-weight:600}.sd table{width:100%;border-collapse:collapse;font-size:12px}
+.sd td{padding:4px 5px;border-bottom:1px solid var(--rule);vertical-align:top}.sd td:first-child{color:var(--mut)}
+.sd .mut,.sd .na{color:var(--mut);font-size:12px}.sd .up{color:var(--g)}.sd .dn{color:var(--r)}.sd .neu{color:var(--a)}
+.sd .cap{margin:6px 0 2px;font-size:11px}.sd .leg{font-size:11px;color:var(--mut)}.sd .leg .i{color:var(--p)}
+.sd .leg .r{color:var(--b)}
+.sd .warn{border-left:3px solid var(--r);background:var(--card);border-radius:0 8px 8px 0;padding:6px 10px;margin:6px 0}
+.sd .ai,.sd .angle{background:var(--card);border-left:3px solid var(--b);border-radius:0 8px 8px 0;padding:6px 10px;
+margin:6px 0;white-space:pre-wrap}.sd .angle{border-left-color:var(--g)}
+.sd .qa{background:var(--card);border-radius:8px;padding:6px 10px;margin:5px 0}.sd .qh{font-size:12px;color:var(--b);
+font-weight:700}.sd .qq,.sd .qan{margin:2px 0}.sd .qq b{color:var(--mut)}.sd .qan b{color:var(--g)}
+.sd .chip{font-size:10px;padding:0 6px;margin:0 0 0 4px}.sd .chip.up{border-color:var(--g)}
+.sd .chip.dn{border-color:var(--r)}.sd .chip.neu{border-color:var(--a)}
+.sd svg text{fill:var(--mut);font-size:9px}.sd svg text.mk{fill:var(--ink);font-weight:700}.sd svg text.bl{font-size:10.5px}
+.sd svg text.bv{fill:var(--ink);font-size:10.5px}
+.sd .axis{stroke:var(--rule);stroke-width:6;stroke-linecap:round}.sd .axis0{stroke:var(--rule);stroke-width:1}
+.sd line.sp,.sd circle.sp{stroke:var(--ink);fill:var(--ink);stroke-width:2}.sd line.cw,.sd circle.cw{stroke:var(--o);
+fill:var(--o)}.sd line.up,.sd circle.up{stroke:var(--g);fill:var(--g)}.sd line.dn,.sd circle.dn{stroke:var(--r);
+fill:var(--r)}.sd line.fl,.sd circle.fl{stroke:var(--p);fill:var(--p)}.sd line.cu{stroke:var(--g)}.sd line.cd{stroke:var(--r)}
+.sd rect.gx{fill:var(--b)}.sd rect.up{fill:var(--g)}.sd rect.dn{fill:var(--r)}.sd rect.trk{fill:var(--rule)}
+.sd rect.sg{fill:var(--g)}.sd rect.sb{fill:var(--b)}.sd rect.sa{fill:var(--a)}.sd rect.sr{fill:var(--r)}
+.sd rect.rcu{fill:var(--g)}.sd rect.rcd{fill:var(--r)}.sd text.sgt{fill:var(--g)}.sd text.sbt{fill:var(--b)}
+.sd text.sat{fill:var(--a)}.sd text.srt{fill:var(--r)}
+.sd polyline.pu{fill:none;stroke:var(--p);stroke-width:2}.sd polyline.bx{fill:none;stroke:var(--b);stroke-width:1.6}
+.sd circle.pud{fill:var(--p)}.sd path.ma,.sd polyline.ma{fill:none;stroke:var(--o);stroke-width:1.2;stroke-dasharray:4 3}
+.sd path.px{fill:none;stroke:var(--b);stroke-width:1.6}.sd circle.pxd{fill:var(--b)}
+"""
 
 
 # ── PNG preview (best-effort) ───────────────────────────────────────────────
@@ -934,7 +909,7 @@ def _rasterize(html_path):
     try:
         with sync_playwright() as p:
             b = p.chromium.launch(args=["--no-sandbox"])
-            pg = b.new_page(viewport={"width": 800, "height": 1400})
+            pg = b.new_page(viewport={"width": 390, "height": 844}, device_scale_factor=2)
             pg.goto("file://" + os.path.abspath(str(html_path)))
             pg.wait_for_timeout(500)
             pg.screenshot(path=str(png), full_page=True)
