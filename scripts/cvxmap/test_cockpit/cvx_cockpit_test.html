@@ -1171,6 +1171,36 @@ body.phone #navPhone{display:inline-flex;align-items:center;justify-content:cent
 #focCard .fc-h{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;cursor:pointer}#focCard .fc-h b{font-size:15px}
 #focCard .fc-chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}#focCard .fc-chip{padding:2px 8px;border-radius:5px;background:#132a50;white-space:nowrap}
 #focCard ul{margin:4px 0 0 18px;padding:0}#focCard .fc-note{color:var(--mute);font-size:12px}
+/* 2026-12-05 three-index tile (above the index picker) + Exposure By greek / Far-dated flow */
+#trioTile{flex:1 1 100%;order:-1;margin:-4px 0 2px;font-size:14px}
+#trioTile .trbar{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;cursor:pointer;padding:3px 2px;color:var(--ink)}
+#trioTile .trbar:hover .trname{color:#fff}
+#trioTile .trarrow{font-size:15px;color:var(--r4);width:14px}
+#trioTile .trname{font-weight:700;color:#DCE6F2}
+#trioTile .tok{color:#5FE0C0}#trioTile .tno{color:#FFB347}
+#trioTile .trgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:4px}
+#trioTile .trcard{background:var(--pane);border-top:3px solid;border-radius:6px;padding:5px 10px 6px}
+#trioTile .trcard h3{margin:0 0 3px;font-size:16px}
+#trioTile .trrow{display:flex;justify-content:space-between;gap:8px;font-size:14px;line-height:1.45}
+#trioTile .trrow span{color:#C9D3E0}#trioTile .treq{color:#999;font-weight:400}
+#trioTile .trread{font-size:14px;line-height:1.45;margin-top:5px;color:var(--ink)}
+#trioTile .trnote{color:#9AA8BA;font-size:12px}
+@media (max-width:760px){#trioTile .trgrid{grid-template-columns:1fr}}
+.extoggle .exvsep{display:inline-block;width:14px}
+#exView{margin:0 0 8px}#exView button{font-size:13px;padding:4px 12px}
+.gkgrid{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media (max-width:1000px){.gkgrid{grid-template-columns:1fr}}
+.gkcol .gksub{text-align:center;font-size:12px;color:#AFC0D8;margin:0 0 6px}
+.gksum{text-align:center;font-size:15px}
+.fftab{width:100%;border-collapse:collapse;font-size:13px}
+.fftab th{font-weight:600;color:#AFC0D8;text-align:left;padding:2px 4px;border-bottom:1px solid var(--rule)}
+.fftab td{padding:2px 4px;border-bottom:1px solid rgba(255,255,255,.05);white-space:nowrap}
+.fftab .r{text-align:right}.fftab tr.ffq td{background:rgba(255,210,63,.07)}
+.fftab td.ffbar{width:38%;min-width:90px}.fftab td.ffbar span{display:inline-block;width:50%;height:11px;vertical-align:middle;position:relative}
+.fftab td.ffbar span.l i{position:absolute;right:0;top:0;bottom:0;background:#5FE0C0}
+.fftab td.ffbar span.r i{position:absolute;left:0;top:0;bottom:0;background:#FF6B6B}
+.fftab td.ffspark{display:flex;align-items:flex-end;gap:2px;height:18px}.fftab td.ffspark i{display:inline-block;width:5px}
+.ffpk ul{margin:4px 0 0 16px;padding:0;font-size:13px;line-height:1.5}.ffpk .ffm{color:#8796AA;font-size:12px}
 </style>
 </head>
 <body>
@@ -1275,6 +1305,7 @@ body.phone #tabDtrade .dtgrid{grid-template-columns:1fr}
   </nav>
   <div id="navShade" hidden></div>
   <header>
+    <section id="trioTile" hidden aria-label="SPX, SPY and QQQ together"></section>
     <button id="navPhone" type="button" aria-label="Pages" title="Pages">&#9776;</button>
     <div class="tabs" role="group" aria-label="Symbol" id="symTabs">
       <button data-sym="SPX" aria-pressed="true">SPX</button>
@@ -1545,6 +1576,7 @@ body.phone #tabDtrade .dtgrid{grid-template-columns:1fr}
   </main>
   <main id="tabExposure" class="tab" hidden>
     <div class="exwrap">
+      <div class="extoggle" id="exView"></div>
       <section class="exhead" id="exHead"></section>
       <section class="exsec" id="exSummary"></section>
       <div class="extoggle" id="exToggle"></div>
@@ -1955,6 +1987,8 @@ body.phone #tabDtrade .dtgrid{grid-template-columns:1fr}
           <dt>Total (call | put)</dt><dd>Each strike&rsquo;s put side (left) and call side (right) drawn separately: how big each side is.</dd>
           <dt>Net</dt><dd>One bar per strike with calls and puts combined.</dd>
           <dt>Delta / Gamma / Open interest / Vanna</dt><dd>Four ladders. PW / CW mark the walls, &ldquo;Spot&rdquo; marks price. <b>Vanna</b> is in $ millions per one vol point: how much dealers must buy or sell if implied volatility rises one point.</dd>
+          <dt>By index / By greek / Far-dated flow</dt><dd>(2026-12-05) Three views. <b>By index</b> is the page as it was (the index picked at the top). <b>By greek</b>: pick Gamma, Delta, OI or Vanna and see SPX, SPY and QQQ side by side, each on its own strikes &plusmn;1.4% around its own price (SPX every 5 points, SPY and QQQ every 1), Total or Net, today&rsquo;s expiry or every expiry to 31 days (start-of-day OI). <b>Far-dated flow</b>: expiries more than 31 days out (quarterlies, monthlies, LEAPS) from our own tape over the last 5 sessions &mdash; bought vs sold by expiry, spread share, net by day and the biggest packages. Built each evening (job far_flow).</dd>
+          <dt>SPX &middot; SPY &middot; QQQ tile (top of every page)</dt><dd>(2026-12-05) Above the index picker: one card per index &mdash; dealers long or short gamma, the zero line projected to the close, price above or below it, the vol flip (vanna zero), the magnet in reach and flow since the open &mdash; plus one line saying whether all three agree. The arrow folds it to that one line. Tested: a magnet spread over 40 SPX points came before a ~1.7&times; wider next hour (14 sessions); in the last 30 minutes price moved toward its zero line about 3 days in 4 (26 sessions, small sample). Magnet direction and flow agreement did not call direction.</dd>
           <dt>Note</dt><dd>Uses the standard assumption (customers own the puts and have sold the calls), not measured positions. The Week book is on the Map page, not here.</dd>
         </dl>
 
@@ -4302,7 +4336,7 @@ function render(){
   sb.style.color=amFallback()||st.amSrc!=="doc"?OWN_COL:"";
   const se=series(st.sym); const {d,book}=currentBook(se);
   if(st.sel==null&&book){ const b=bursts(se)[0]; st.sel=b?b.k:book.pin; }
-  renderHeader(d,book,se); renderRead(se,book); try{ rangeRender(); }catch(e){ console.error(e); } try{ whRender(); }catch(e){ console.error(e); }   // 2026-11-13 Range card
+  renderHeader(d,book,se); renderRead(se,book); try{ rangeRender(); }catch(e){ console.error(e); } try{ trioTileRender(); }catch(e){ console.error(e); } try{ whRender(); }catch(e){ console.error(e); }   // 2026-11-13 Range card
   if(st.tab==="flow"){ renderMap(se,book); renderLadder(se,book);
     if(!st.max){ renderFlow2(se,d,book); if(st.focus!=="map"){ renderPicker(se,d); renderWatch(se); renderContract(se,d); } renderReads(se,book); } }
   else if(st.tab==="strikes"){ renderStrikeBig(se,d); if(st.stkOld) renderStrikes(se,d); }
@@ -8798,7 +8832,221 @@ function exK(v){ return Math.abs(v)>=1e6?(v/1e6).toFixed(1)+"M":Math.abs(v)>=1e3
 let exMode=load("exMode","total"); if(!["total","net"].includes(exMode)) exMode="total"; // "total" | "net"
 document.getElementById("exToggle").addEventListener("click",e=>{ const b=e.target.closest("button[data-ex]"); if(!b) return; exMode=b.dataset.ex; save("exMode",exMode); exRender(); });
 
+/* ── 2026-12-05 (Mithil): three-index tile above the index picker + Exposure views "By greek" and "Far-dated flow" ──
+   Tile: "positive or negative gamma, and flow always agree on all three, so seeing them together is key" - SPX / SPY /
+   QQQ cards (gamma side, zero line, price vs zero line, vol flip, magnet, flow since open) + one agreement line; the
+   arrow collapses it to that one line (remembered). Display only, from live.json (no new feed, Map unchanged).
+   By greek: "select gamma, then I see gamma exposure of SPX, SPY and QQQ: total, net, 0DTE and all expiry" - each index
+   on its own strikes, centred on its own live price (±1.4%: SPX 5 pts, SPY / QQQ 1 pt). Source book30_live.json (the
+   same minute pull, 0-31 days, start-of-day OI); 0DTE IV from live.json, other expiries the vendor IV re-timed.
+   Far-dated flow: data/far_flow.json (job far_flow, nightly from the tape): expiries > 31 days, last 5 sessions.
+   Tested facts quoted in the tile come from project docs claude/trifecta-agreement-test-20261205.md and
+   claude/trifecta-last30-test-20261205.md. */
+const TR_SYMS=["SPX","SPY","QQQ"], TR_COL={SPX:"#FFD23F",SPY:"#4FC3F7",QQQ:"#FF79C6"};
+function trPhi(x){ return Math.exp(-x*x/2)/2.5066282746310002; }
+function trCdf(x){ const t=1/(1+0.2316419*Math.abs(x)), y=trPhi(x)*t*(0.31938153+t*(-0.356563782+t*(1.781477937+t*(-1.821255978+t*1.330274429)))); return x>=0?1-y:y; }
+function trProfile(rows,Sx,T,kind){
+  let g=0; const sT=Math.sqrt(T);
+  for(const r of rows){
+    for(const [iv0,q,sg] of [[r.cIV,(r.cOI||0)+(r.cV||0),1],[r.pIV,(r.pOI||0)+(r.pV||0),-1]]){
+      if(!q||!(iv0>0)) continue;
+      const iv=Math.min(3,Math.max(0.03,iv0)), d1=(Math.log(Sx/r.k)+0.5*iv*iv*T)/(iv*sT);
+      g+= kind==="g" ? sg*q*trPhi(d1)/(Sx*iv*sT) : sg*q*(-trPhi(d1)*(d1-iv*sT)/iv);
+    }
+  }
+  return g;
+}
+function trCross(rows,S,T,kind){
+  let prev=null, px=null, best=null;
+  for(let f=-0.015; f<=0.01501; f+=0.0002){
+    const x=S*(1+f), v=trProfile(rows,x,T,kind);
+    if(prev!==null && v!==0 && Math.sign(v)!==Math.sign(prev)){
+      const z=px-prev*(x-px)/(v-prev); if(best===null||Math.abs(z-S)<Math.abs(best-S)) best=z; }
+    prev=v; px=x;
+  }
+  return best;
+}
+function trCalc(d,spx){
+  const rows=(d.rows||[]).filter(r=>r&&r.k>0), S=d.spot||0;
+  if(!rows.length||!S) return null;
+  const T=Math.max(d.T_greeks||0,10/525600), T10=10/525600, ratio=spx/S;
+  const g=rows.map(r=>({k:r.k,v:(r.gex||0)+(r.gexV||0)}));
+  const net=g.reduce((a,x)=>a+x.v,0);
+  const iv=d.iv>0?Math.min(d.iv,3):0.2, reach=Math.max(0.003,iv*Math.sqrt(T))*S;
+  const pos=g.filter(x=>x.v>0&&Math.abs(x.k-S)<=reach);
+  const mag=pos.length?pos.reduce((a,x)=>x.v>a.v?x:a,pos[0]).k:null;
+  const zero=trCross(rows,S,T10,"g"), vflip=trCross(rows,S,T,"v");
+  let flow=0;
+  for(const r of rows) flow+=(((r.cVb||0)-(r.cVs||0))*(r.cD||0)+((r.pVb||0)-(r.pVs||0))*(r.pD||0))*100*S;
+  return {S,ratio,net,mag,zero,vflip,flow,eq:v=>v==null?null:v*ratio};
+}
+function trUsd(v){ const a=Math.abs(v); return (v<0?"−":"+")+"$"+(a>=1e9?(a/1e9).toFixed(1)+"B":a>=1e6?(a/1e6).toFixed(0)+"M":(a/1e3).toFixed(0)+"K"); }
+const TRT={ts:null,C:null};
+function trAll(){ const L=st.live||{}, spxD=L.SPX; if(!spxD||!spxD.spot) return null;
+  if(TRT.ts===L.ts&&TRT.C) return TRT.C; const C={};
+  for(const s of TR_SYMS){ try{ if(L[s]) C[s]=trCalc(L[s],spxD.spot); }catch(e){ console.error(e); } }
+  TRT.ts=L.ts; TRT.C=C; return C; }
+let trOpen=load("trOpen",(window.innerWidth||1200)<760?"0":"1")==="1";   // phone: starts folded
+function trioTileRender(){
+  const el=document.getElementById("trioTile"); if(!el) return;
+  const C=trAll(); if(!C){ el.hidden=true; return; } el.hidden=false;
+  const have=TR_SYMS.filter(s=>C[s]); if(!have.length){ el.hidden=true; return; }
+  const f0=(v,dp)=>v==null?"–":(+v).toFixed(dp), n=have.length;
+  const longs=have.filter(s=>C[s].net>=0).length, buys=have.filter(s=>C[s].flow>=0).length;
+  const sides=have.filter(s=>C[s].zero!=null).map(s=>C[s].S<C[s].zero?1:-1), below=sides.filter(v=>v>0).length;
+  const mags=have.map(s=>C[s].eq(C[s].mag)).filter(v=>v!=null), spread=mags.length===3&&n===3?Math.max(...mags)-Math.min(...mags):null;
+  const agree=(k,tot,a,b)=>k===tot||k===0?`<b class="tok">${tot} of ${tot} ${k===tot?a:b}</b>`:`<b class="tno">split ${k}–${tot-k}</b>`;
+  let line=`Gamma: ${agree(longs,n,"long","short")} · Flow since open: ${agree(buys,n,"buying","selling")}`;
+  if(sides.length) line+=` · Price vs zero line: ${agree(below,sides.length,"below","above")}`;
+  line+=` · Magnet spread: <b>${spread==null?"–":f0(spread,0)+" SPX pts"}</b>`;
+  const hm=(((st.live&&st.live.ts)||"").match(/T(\d\d:\d\d)/)||[])[1]||"";
+  let h=`<div class="trbar" role="button" tabindex="0" aria-expanded="${trOpen}" title="SPX · SPY · QQQ together (0DTE). Click to ${trOpen?"collapse":"open"}."><span class="trarrow">${trOpen?"▾":"▸"}</span><span class="trname">SPX · SPY · QQQ</span><span>${line}</span></div>`;
+  if(trOpen){
+    let cards="";
+    for(const s of have){ const c=C[s], dp=s==="SPX"?0:2, up=c.net>=0, side=c.zero==null?"–":(c.S<c.zero?"below":"above");
+      const eq=v=>s!=="SPX"&&v!=null?` <span class="treq">≈${f0(c.eq(v),0)}</span>`:"";
+      cards+=`<div class="trcard" style="border-top-color:${TR_COL[s]}"><h3 style="color:${TR_COL[s]}">${s} ${f0(c.S,dp)}</h3>`
+        +`<div class="trrow"><span>Gamma</span><b style="color:${up?EX_UP:EX_DN}">${up?"Long":"Short"}</b></div>`
+        +`<div class="trrow"><span>Zero line (to close)</span><b>${f0(c.zero,dp)}${eq(c.zero)}</b></div>`
+        +`<div class="trrow"><span>Price vs zero line</span><b>${side}</b></div>`
+        +`<div class="trrow"><span>Vol flip (vanna 0)</span><b>${f0(c.vflip,dp)}${eq(c.vflip)}</b></div>`
+        +`<div class="trrow"><span>Magnet (in reach)</span><b>${f0(c.mag,dp)}${eq(c.mag)}</b></div>`
+        +`<div class="trrow"><span>Flow since open</span><b style="color:${c.flow>=0?EX_UP:EX_DN}">${c.flow>=0?"Buying":"Selling"} ${trUsd(c.flow)}</b></div></div>`; }
+    let read=spread==null?"A magnet is missing (none in reach).":spread>40?`<b class="tno">Magnet spread over 40: expect a wider hour</b> (tested: next-hour range ~1.7× wider, 14 sessions).`:"Magnet spread under 40: normal hour.";
+    if(hm>="15:30"&&sides.length) read+=` Last 30 min: price moved toward its zero line about 3 days in 4 (26 sessions, small sample) — ${below===sides.length?"all below → leans up":below===0?"all above → leans down":"split"}.`;
+    h+=`<div class="trgrid">${cards}</div><div class="trread">${read} <span class="trnote">Magnet direction and flow agreement did NOT call direction when tested; read them as context. 0DTE, OI + today's volume, naive dealer sign · ${hm||"–"} ET</span></div>`;
+  }
+  el.innerHTML=h;
+}
+document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest("#trioTile .trbar"); if(!b) return; trOpen=!trOpen; save("trOpen",trOpen?"1":"0"); trioTileRender(); });
+document.addEventListener("keydown",e=>{ if((e.key==="Enter"||e.key===" ")&&e.target.closest&&e.target.closest("#trioTile .trbar")){ e.preventDefault(); trOpen=!trOpen; save("trOpen",trOpen?"1":"0"); trioTileRender(); } });
+
+/* ── Exposure views ── */
+let exView=load("exView","index"); if(!["index","greek","far"].includes(exView)) exView="index";
+let exGk=load("exGk","gamma"); if(!["gamma","delta","oi","vanna"].includes(exGk)) exGk="gamma";
+let exGkMode=load("exGkMode","net"); if(!["total","net"].includes(exGkMode)) exGkMode="net";
+let exGkBook=load("exGkBook","0dte"); if(!["0dte","all"].includes(exGkBook)) exGkBook="0dte";
+const EXG={d:null,at:0,busy:false,err:""}, EXF={d:null,at:0,busy:false,err:""}, EXG_W=0.014;
+document.getElementById("exView").addEventListener("click",e=>{ const b=e.target.closest("button"); if(!b) return;
+  if(b.dataset.exv){ exView=b.dataset.exv; save("exView",exView); }
+  if(b.dataset.gk){ exGk=b.dataset.gk; save("exGk",exGk); }
+  if(b.dataset.gm){ exGkMode=b.dataset.gm; save("exGkMode",exGkMode); }
+  if(b.dataset.gb){ exGkBook=b.dataset.gb; save("exGkBook",exGkBook); }
+  exRender(); });
+function exViewBar(){
+  const B=(attr,v,cur,lbl,tip)=>`<button data-${attr}="${v}" aria-pressed="${v===cur}" class="${v===cur?"active":""}"${tip?` title="${tip}"`:""}>${lbl}</button>`;
+  let h=B("exv","index",exView,"By index","One index (the picker above): delta, gamma, OI and vanna side by side")
+    +B("exv","greek",exView,"By greek","One greek: SPX, SPY and QQQ side by side, each on its own strikes around its own price")
+    +B("exv","far",exView,"Far-dated flow","Expiries more than 31 days out (quarterlies, monthlies, LEAPS) from our tape, last 5 sessions - built each evening");
+  if(exView==="greek"){
+    h+=`<span class="exvsep"></span>`+B("gk","gamma",exGk,"Gamma")+B("gk","delta",exGk,"Delta")+B("gk","oi",exGk,"OI")+B("gk","vanna",exGk,"Vanna")
+      +`<span class="exvsep"></span>`+B("gm","total",exGkMode,"Total (call | put)")+B("gm","net",exGkMode,"Net")
+      +`<span class="exvsep"></span>`+B("gb","0dte",exGkBook,"0DTE")+B("gb","all",exGkBook,"All (0–31 days)"); }
+  exSet("exView",h);
+}
+function exFetch(o,file,ms){ const now=Date.now(); if(o.busy||now-o.at<ms) return; o.busy=true; o.at=now;
+  fetch(file,{cache:"no-cache"}).then(r=>r.ok?r.json():null).then(j=>{ o.busy=false; o.err=j?"":file+" not found";
+    if(j&&(!o.d||j.ts!==o.d.ts||j.asof!==o.d.asof)){ o.d=j; if(st.tab==="exposure") exRender(); } else if(!j&&st.tab==="exposure") exRender(); })
+    .catch(e=>{ o.busy=false; o.err=String(e); }); }
+function exUsd(v){ const a=Math.abs(v); if(a<0.5) return "0"; return (v<0?"−":"")+"$"+(a>=1e9?(a/1e9).toFixed(2)+"B":a>=1e6?(a/1e6).toFixed(a>=1e8?0:1)+"M":a>=1e3?(a/1e3).toFixed(0)+"K":a.toFixed(0)); }
+function exCnt(v){ const a=Math.abs(v); return (v<0?"−":"")+(a>=1e6?(a/1e6).toFixed(1)+"M":a>=1e3?(a/1e3).toFixed(a>=1e4?0:1)+"K":a.toFixed(0)); }
+const EXG_UNIT={gamma:["Gamma","$ per 1% move · dealers long calls / short puts (naive)",exUsd],
+  delta:["Delta","$ delta of open contracts · calls +, puts −",exUsd],
+  oi:["Open interest","contracts at the start of the day",exCnt],
+  vanna:["Vanna","$ delta per vol point · dealers long calls / short puts (naive)",exUsd]};
+function exGreekCalc(sym){ // {S,step,rows:[{k,c,p}],nexp} or {err}
+  const B=EXG.d&&EXG.d.syms&&EXG.d.syms[sym], L=st.live&&st.live[sym];
+  if(!B||!B.exps) return {err:"no 30-day book for "+sym};
+  const S=(L&&L.spot)||B.spot; if(!(S>0)) return {err:"no price"};
+  const step=B.step||(sym==="SPX"?5:1), lo=S*(1-EXG_W), hi=S*(1+EXG_W), ts=(st.live&&st.live.ts)||EXG.d.ts;
+  const now=Date.parse(ts), ivm=new Map(((L&&L.rows)||[]).map(r=>[r.k,r])), T0=Math.max((L&&L.T_greeks)||0,10/525600), iv0=(L&&L.iv>0)?Math.min(L.iv,3):0.2;
+  const acc=new Map(); let nexp=0;
+  for(const x of B.exps){
+    if(exGkBook==="0dte"?x.dte!==0:!(x.dte>=0&&x.dte<=31)) continue;
+    let T, re=1;
+    if(x.dte===0) T=T0;
+    else { const tau=(Date.parse(x.exp_t||(x.e+"T16:00"))-now)/60000; if(!(tau>0)) continue; T=tau/525600; re=Math.sqrt(x.dte*1440/tau); }
+    nexp++; const sT=Math.sqrt(T);
+    for(let i=0;i<x.k.length;i++){ const k=x.k[i]; if(k<lo-step||k>hi+step) continue;
+      const cO=x.cOI[i]||0, pO=x.pOI[i]||0; if(!cO&&!pO) continue;
+      let a=acc.get(k); if(!a){ a={k,c:0,p:0}; acc.set(k,a); }
+      if(exGk==="oi"){ a.c+=cO; a.p+=pO; continue; }
+      let sg;
+      if(x.dte===0){ const r=ivm.get(k); const ci=r&&r.cIV>0?r.cIV:0, pi=r&&r.pIV>0?r.pIV:0; sg=k>=S?(ci||pi):(pi||ci); if(!(sg>0)) sg=iv0; }
+      else { const ci=x.cIVv[i]||0, pi=x.pIVv[i]||0, v=k>=S?(ci||pi):(pi||ci); sg=v>0?v*re:0; }
+      if(!(sg>0)) continue; sg=Math.min(3,Math.max(0.02,sg));
+      const d1=(Math.log(S/k)+0.5*sg*sg*T)/(sg*sT), ph=trPhi(d1);
+      if(exGk==="gamma"){ const g=ph/(S*sg*sT)*S*S*0.01*100; a.c+=g*cO; a.p-=g*pO; }
+      else if(exGk==="vanna"){ const v=-ph*(d1-sg*sT)/sg*0.01*S*100; a.c+=v*cO; a.p-=v*pO; }
+      else { const dc=trCdf(d1); a.c+=dc*S*100*cO; a.p+=(dc-1)*S*100*pO; } } }
+  if(!acc.size) return {err:"no strikes near "+sym+" price"};
+  const rows=[]; for(let k=Math.ceil(lo/step)*step;k<=hi+1e-9;k+=step){ const kk=+k.toFixed(4); rows.push(acc.get(kk)||{k:kk,c:0,p:0}); }   // every strike, empty ones too
+  return {S,step,rows,nexp};
+}
+function exGreekRender(){
+  exFetch(EXG,"book30_live.json",60e3);
+  const [title,unit,fmt]=EXG_UNIT[exGk], net=exGkMode==="net";
+  exSet("exHead",`<h2>Exposure — ${title} · SPX · SPY · QQQ</h2>`); exSet("exToggle","");
+  if(!EXG.d){ exSet("exSummary",`<div class="exnote">${EXG.err?esc(EXG.err):"Loading book30_live.json …"}</div>`); exSet("exDesc",""); exSet("exButterfly",""); exSet("exFoot",""); return; }
+  let cols="", sums=[];
+  for(const s of TR_SYMS){ const R=exGreekCalc(s), dp=s==="SPX"?0:2;
+    if(R.err){ cols+=`<section class="exsec gkcol"><div class="bfcol-title" style="color:${TR_COL[s]}">${s}</div><div class="exnote">${esc(R.err)}</div></section>`; continue; }
+    const val=r=>exGk==="oi"?r.c-r.p:r.c+r.p;
+    const tot=R.rows.reduce((a,r)=>a+val(r),0), big=R.rows.reduce((a,r)=>Math.abs(val(r))>Math.abs(val(a))?r:a,R.rows[0]);
+    const mx=Math.max(1e-9,...R.rows.map(r=>net?Math.abs(val(r)):Math.max(Math.abs(r.c),Math.abs(r.p))));
+    const near=R.rows.reduce((a,r)=>Math.abs(r.k-R.S)<Math.abs(a.k-R.S)?r:a,R.rows[0]).k;
+    let zero=null; if(exGk!=="oi") for(let i=1;i<R.rows.length;i++){ const v0=val(R.rows[i-1]), v1=val(R.rows[i]); if(v0&&v1&&Math.sign(v0)!==Math.sign(v1)){ const z=(R.rows[i-1].k+R.rows[i].k)/2; if(zero==null||Math.abs(z-R.S)<Math.abs(zero-R.S)) zero=z; } }
+    sums.push(`${s} ${exGk==="oi"?"calls − puts":"net"} <b style="color:${tot>=0?EX_UP:EX_DN}">${fmt(tot)}</b>`);
+    let rows="";
+    for(const r of [...R.rows].reverse()){
+      let lp=0, rp=0, lv="", rv="";
+      if(net){ const v=val(r); if(v<0){ lp=-v/mx*100; lv=fmt(v); } else { rp=v/mx*100; rv=v?fmt(v):""; } }
+      else { lp=Math.abs(r.p)/mx*100; rp=Math.abs(r.c)/mx*100; lv=r.p?fmt(exGk==="oi"?r.p:r.p):""; rv=r.c?fmt(r.c):""; }
+      const spot=r.k===near, zl=zero!=null&&Math.abs(r.k-zero)<R.step/2+1e-9;
+      rows+=`<div class="bfrow${spot?" bfspot":""}" title="${s} ${exN(r.k,dp)}: calls ${fmt(r.c)} · puts ${fmt(r.p)} · net ${fmt(val(r))}">`
+        +`<div class="bf-left">${lv?`<span class="bfval">${lv}</span>`:""}<div class="bfbar" style="width:${lp.toFixed(1)}%;background:${EX_DN}"></div></div>`
+        +`<div class="bf-strike">${spot?"▶ ":""}${exN(r.k,dp)}</div>`
+        +`<div class="bf-right"><div class="bfbar" style="width:${rp.toFixed(1)}%;background:${EX_UP}"></div>${rv?`<span class="bfval">${rv}</span>`:""}</div></div>`; }
+    cols+=`<section class="exsec gkcol"><div class="bfcol-title" style="color:${TR_COL[s]}">${s} ${exN(R.S,dp)}</div>`
+      +`<div class="gksub">${net?"Net":"Total: puts ← | → calls"} · biggest ${exN(big.k,dp)} (${fmt(val(big))})${zero!=null?` · sign flips near ${exN(zero,dp)}`:""} · ${R.nexp} expir${R.nexp===1?"y":"ies"}</div>${rows}</section>`; }
+  exSet("exSummary",`<div class="gksum">${sums.join(" &nbsp;·&nbsp; ")}</div>`);
+  exSet("exDesc",`<b>${title}</b> (${unit}) · ${exGkBook==="0dte"?"today's expiry only":"today's expiry + every expiry to 31 days"} · each index on its own strikes, ±1.4% around its own live price (SPX every 5 pts, SPY / QQQ every 1 pt), each column scaled to its own biggest bar - compare shapes, not sizes · OI = start of day (the vendor's OI is fixed for the session) · 0DTE IV from the live chain, later expiries the vendor IV re-timed to the real time left · ▶ = nearest strike to price.`);
+  exSet("exButterfly",`<div class="gkgrid">${cols}</div>`);
+  exSet("exFoot",`30-day book ${esc((EXG.d.ts||"").slice(11,16))} ET · live chain ${esc(((st.live&&st.live.ts)||"").slice(11,16))} ET · a description, not a signal`);
+}
+function exFarRender(){
+  exFetch(EXF,"far_flow.json",300e3);
+  exSet("exHead",`<h2>Far-dated flow — SPX · SPY · QQQ, expiries more than 31 days out</h2>`); exSet("exToggle","");
+  const F=EXF.d;
+  if(!F){ exSet("exSummary",`<div class="exnote">${EXF.err?esc(EXF.err)+" - the far_flow job writes it each evening":"Loading far_flow.json …"}</div>`); exSet("exDesc",""); exSet("exButterfly",""); exSet("exFoot",""); return; }
+  const ses=F.sessions||[], mon=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  const lab=e=>{ const [y,m,d]=e.split("-").map(Number); return `${mon[m-1]} ${d} '${String(y).slice(2)}`; };
+  const quarter=e=>{ const [y,m,d]=e.split("-").map(Number); return [3,6,9,12].includes(m)&&d>=15&&d<=21; };
+  let cols="";
+  for(const s of TR_SYMS){ const X=F.syms&&F.syms[s];
+    if(!X){ cols+=`<section class="exsec gkcol"><div class="bfcol-title" style="color:${TR_COL[s]}">${s}</div><div class="exnote">No far-dated prints.</div></section>`; continue; }
+    const ex=[...X.exps].sort((a,b)=>a.e<b.e?-1:1), mx=Math.max(1,...ex.map(e=>Math.max(e.buy,e.sell)));
+    const dmx=Math.max(1,...ex.flatMap(e=>e.net.map(Math.abs)));
+    let t=`<table class="fftab"><thead><tr><th>Expiry</th><th>Days</th><th class="r">Bought ← | → Sold</th><th class="r">Net</th><th class="r">Spread</th><th>By day</th></tr></thead><tbody>`;
+    for(const e of ex){ const n=e.buy-e.sell, np=e.buy_prem-e.sell_prem;
+      const spark=e.net.map(v=>`<i style="height:${Math.max(1,Math.round(Math.abs(v)/dmx*14))}px;background:${v>=0?EX_UP:EX_DN}" title="${v>=0?"+":""}${v}"></i>`).join("");
+      t+=`<tr${quarter(e.e)?' class="ffq"':""} title="${s} ${e.e}: bought ${e.buy} ($${(e.buy_prem/1e6).toFixed(1)}M) · sold ${e.sell} ($${(e.sell_prem/1e6).toFixed(1)}M) · unsigned (mid / no quote) ${e.unsigned} · net premium ${exUsd(np)}">`
+        +`<td>${lab(e.e)}${quarter(e.e)?" <b>Q</b>":""}</td><td>${e.dte}</td>`
+        +`<td class="ffbar"><span class="l"><i style="width:${(e.buy/mx*100).toFixed(0)}%"></i></span><span class="r"><i style="width:${(e.sell/mx*100).toFixed(0)}%"></i></span></td>`
+        +`<td class="r" style="color:${n>=0?EX_UP:EX_DN}">${n>=0?"+":""}${exCnt(n)}</td><td class="r">${e.spread_pct==null?"–":e.spread_pct.toFixed(0)+"%"}</td><td class="ffspark">${spark}</td></tr>`; }
+    t+=`</tbody></table>`;
+    const pk=(X.pkgs||[]).slice(0,8).map(p=>`<li><b>${lab(p.e)}</b> ${esc(p.shape)} ${esc(p.legs)} · ${exCnt(p.lots)}× · <span style="color:${p.side==="bought"?EX_UP:p.side==="sold"?EX_DN:"#aaa"}">${p.side}</span> ${exUsd(p.prem)} <span class="ffm">${esc(p.d.slice(5))} ${esc(p.t)}</span></li>`).join("");
+    const di=X.deep_itm&&X.deep_itm.n?`<div class="gksub">+ ${X.deep_itm.n} deep in-the-money package${X.deep_itm.n>1?"s":""} (${exCnt(X.deep_itm.lots)} lots) not listed</div>`:"";
+    cols+=`<section class="exsec gkcol"><div class="bfcol-title" style="color:${TR_COL[s]}">${s}</div>${t}${di}${pk?`<div class="ffpk"><div class="gksub">Biggest packages (one side per package)</div><ul>${pk}</ul></div>`:""}</section>`; }
+  exSet("exSummary",`<div class="gksum">${TR_SYMS.filter(s=>F.syms&&F.syms[s]).map(s=>{ const e=F.syms[s].exps, b=e.reduce((a,x)=>a+x.buy,0), so=e.reduce((a,x)=>a+x.sell,0), top=[...e].sort((x,y)=>(y.buy+y.sell)-(x.buy+x.sell))[0];
+    return `${s} bought <b style="color:${EX_UP}">${exCnt(b)}</b> · sold <b style="color:${EX_DN}">${exCnt(so)}</b> · busiest ${top?lab(top.e):"–"}`; }).join(" &nbsp;|&nbsp; ")}</div>`);
+  exSet("exDesc",`Our tape (prints of $5k and up), sessions ${esc(ses[0]||"")} to ${esc(ses[ses.length-1]||"")} · <b>bought / sold</b> = where each print traded against its quote (at or near the ask = a buyer, the bid = a seller); prints at mid or with no quote are left out (hover a row: "unsigned") · <b>Spread</b> = share printed as spread legs · <b>By day</b> = net contracts each session, oldest first · <b>Q</b> = quarterly (3rd Friday of Mar / Jun / Sep / Dec) · packages = spread legs joined one side per package; packages with every leg 3%+ in the money (box / financing type) are counted, not listed. Who traded, not where price goes.`);
+  exSet("exButterfly",`<div class="gkgrid">${cols}</div>`);
+  exSet("exFoot",`far_flow.json built ${esc(F.asof||"–")} ET · ${esc(F.rule||"")}`);
+}
+
 function exRender(){
+  exViewBar(); if(exView==="greek"){ exGreekRender(); return; } if(exView==="far"){ exFarRender(); return; }   // 2026-12-05
   const d=st.live&&st.live[st.sym];
   if(!d||!d.rows||!d.rows.length){
     exSet("exHead",`<h2>Exposure Board — ${esc(st.sym)}</h2>`);
