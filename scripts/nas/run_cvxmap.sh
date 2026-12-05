@@ -77,7 +77,7 @@ case "${1:-}" in
   stop)
     {
       echo "=== $(date '+%Y-%m-%d %H:%M:%S') cvxmap STOP ==="
-      for n in cvxmap-collect cvxmap-write cvxmap-doc cvxmap-blocks cvxmap-sides cvxmap-focus cvxmap-ledger cvxmap-ledgeram; do
+      for n in cvxmap-collect cvxmap-write cvxmap-doc cvxmap-blocks cvxmap-sides cvxmap-focus cvxmap-ledger cvxmap-ledger2 cvxmap-ledgeram; do
           "$DOCKER" rm -f "$n" >/dev/null 2>&1 && echo "  stopped $n" || echo "  $n not running"
       done
       echo "  (serve left up so the cockpit stays readable)"
@@ -95,8 +95,24 @@ case "${1:-}" in
       DATE_ARG="${2:-}"
       CMD="python scripts/cvxmap/pos_ledger.py"
       [ -n "$DATE_ARG" ] && CMD="$CMD --date $DATE_ARG"
-      run_one cvxmap-ledger "-e TI_DIR=/app" "$CMD"
-      echo "  ledger job launched"
+      # 2026-12-05: ledger v2 (old vs new sign side by side) runs right AFTER the old one in the same container - it
+      # reads the pos_days rows the old job just wrote. ";" not "&&": v2 still runs if the old job fails.
+      CMD2="python scripts/cvxmap/pos_ledger_v2.py"
+      [ -n "$DATE_ARG" ] && CMD2="$CMD2 --date $DATE_ARG"
+      run_one cvxmap-ledger "-e TI_DIR=/app" "$CMD; $CMD2"
+      echo "  ledger job launched (old + v2)"
+    } >> "$LOG" 2>&1
+    ;;
+  ledger2)
+    # One-shot (2026-12-05): rebuild ledger v2 (pos_days_v2 / pos_ledger_v2 / data/ledger_v2_score.json) for every tape
+    # session from a start day (default 20261112, the first day of the unbroken tape). ~2 min. Safe to re-run.
+    #     sudo bash /var/services/homes/drmithil/trading-intel/scripts/nas/run_cvxmap.sh ledger2 [YYYYMMDD]
+    {
+      echo "=== $(date '+%Y-%m-%d %H:%M:%S') cvxmap LEDGER v2 BACKFILL ==="
+      "$DOCKER" network create "$NETWORK" 2>/dev/null || true
+      "$DOCKER" network connect "$NETWORK" "$PG_CONTAINER" 2>/dev/null || true
+      run_one cvxmap-ledger2 "" "python scripts/cvxmap/pos_ledger_v2.py --backfill ${2:-20261112}"
+      echo "  ledger v2 backfill launched (docker logs -f cvxmap-ledger2)"
     } >> "$LOG" 2>&1
     ;;
   s12backfill)
@@ -187,7 +203,7 @@ case "${1:-}" in
     done
     ;;
   *)
-    echo "usage: run_cvxmap.sh start|stop|stopall|ledger [YYYYMMDD]|s12backfill|focusup|serveup|status" >&2
+    echo "usage: run_cvxmap.sh start|stop|stopall|ledger [YYYYMMDD]|ledger2 [YYYYMMDD]|s12backfill|focusup|serveup|status" >&2
     exit 2
     ;;
 esac
