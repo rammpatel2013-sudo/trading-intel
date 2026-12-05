@@ -15,6 +15,9 @@
 #   sudo bash /var/services/homes/drmithil/trading-intel/scripts/nas/run_wide.sh vixdays          # 2026-11-21 VIX map C4: replay
 #        only the VIX pulls of every stored day before today, oldest first (volume by VIX level + zones), in the
 #        background at low priority; progress in scripts/cvxmap/data/vixdays.log
+#   sudo bash /var/services/homes/drmithil/trading-intel/scripts/nas/run_wide.sh swdays [N]       # 2026-12-04 switches: bank
+#        the wing-speed history (scripts/cvxmap/switches.py --backfill N, default 20) from the last N stored raw days,
+#        in the background at low priority; progress in scripts/cvxmap/data/swdays.log
 REPO_DIR="/var/services/homes/drmithil/trading-intel"
 DATA_DIR="${REPO_DIR}/scripts/cvxmap/data"
 DOCKER="/usr/local/bin/docker"
@@ -63,8 +66,18 @@ case "${1:-}" in
       && echo "  started ${NAME}-vix (log: ${DATA_DIR}/vixdays.log)" | tee -a "$LOG" \
       || echo "  FAILED to start ${NAME}-vix" | tee -a "$LOG"
     ;;
+  swdays)
+    N="${2:-20}"
+    echo "=== $(date '+%Y-%m-%d %H:%M:%S') switches wing history backfill (last ${N} raw days) ===" | tee -a "$LOG"
+    "$DOCKER" rm -f "${NAME}-sw" >/dev/null 2>&1 || true
+    "$DOCKER" run -d --rm --name "${NAME}-sw" \
+        -v "${REPO_DIR}/scripts:/app/scripts" -e "PYTHONPATH=/app" \
+        "$IMAGE" sh -c "nice -n 15 python scripts/cvxmap/switches.py --backfill ${N} >> /app/scripts/cvxmap/data/swdays.log 2>&1" >/dev/null \
+      && echo "  started ${NAME}-sw (log: ${DATA_DIR}/swdays.log)" | tee -a "$LOG" \
+      || echo "  FAILED to start ${NAME}-sw" | tee -a "$LOG"
+    ;;
   *)
-    echo "usage: run_wide.sh start | stop | status | days [YYYYMMDD ...] | vixdays"
+    echo "usage: run_wide.sh start | stop | status | days [YYYYMMDD ...] | vixdays | swdays [N]"
     exit 2
     ;;
 esac

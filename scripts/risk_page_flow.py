@@ -12,6 +12,11 @@ areas/spx-daily-flow-playbook.md) and show it on the cockpit. Four parts, all ge
 collect() reads the DB (no vendor call) and writes data/flowtab.json; risk_page.main() calls it before building the
 page, risk_page.write() only reads the file (so tests and the risk_tab / fuse_tab rebuilds never touch the DB).
 Static SVG + HTML, no script. Descriptor only (rule 4): $ are order-of-magnitude on assumed AUM.
+
+2026-12-04 (Mithil "Build all", flow lean): collect() also stores trading_intel.flows.flow_lean.collect() under "lean"
+(five rule-following players stacked into one lean + a 63-session calendar with OPEX / VIX expiry / quarter-end /
+1M + 3M roll-offs and half / year-end sessions). flow_body() draws the lean band on top and the 63-session strip in
+place of the 21-session line. The cockpit's intraday switches (scripts/cvxmap/switches.py) read "lean" from here.
 """
 from __future__ import annotations
 
@@ -27,7 +32,14 @@ FLOW_CSS = (".fl3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap
             ".lad{width:100%;border-collapse:collapse;font-size:14px;margin-top:6px} .lad td{padding:4px 4px;border-top:1px solid #E5E7EB}"
             ".lad td:first-child{font-weight:700;width:64px;font-variant-numeric:tabular-nums} .lad .n{color:#4A4F57}"
             ".flk{font-size:14px;color:#4A4F57;margin-top:2px}"
-            ".card.big .fl3 b{font-size:28px} .card.big .lad{font-size:16px}")
+            ".card.big .fl3 b{font-size:28px} .card.big .lad{font-size:16px}"
+            ".lean{border-radius:8px;padding:9px 12px;margin:6px 0 8px;border:2px solid} .lean h5{margin:0;font-size:19px}"
+            ".lean .gt{font-size:14px;color:#2E3238;margin:2px 0 6px} .lean ul{list-style:none;margin:0;padding:0}"
+            ".lean li{display:grid;grid-template-columns:14px minmax(0,1fr);gap:6px;font-size:15px;padding:3px 0;"
+            "border-top:1px solid #E5E7EB} .lean li i{width:11px;height:11px;border-radius:50%;margin-top:5px}"
+            ".lean li b{font-weight:600} .lean li span{display:block;font-size:14px;color:#4A4F57}"
+            ".lean .use{font-size:15px;margin-top:6px} .card.big .lean li{font-size:17px}"
+            ".lean li em{display:none;font-style:normal;font-size:14px;color:#2E3238} .card.big .lean li em{display:block}")
 
 
 def _f(v):
@@ -90,7 +102,14 @@ def collect(data_dir: Path) -> dict:
         vix_rows = [tuple(r) for r in s.execute(select(VixData.date, VixData.vix, VixData.vix9d, VixData.vix3m,
                                                        VixData.vrp).order_by(VixData.date)).all()]
         dates, closes = em._index_series(s, "SPX", limit=60)
+        try:   # 2026-12-04 flow lean; a failure leaves the rest of the card as it was
+            from trading_intel.flows.flow_lean import collect as lean_collect
+
+            lean = lean_collect(s)
+        except Exception as e:  # noqa: BLE001
+            lean = {"error": f"{type(e).__name__}: {str(e)[:160]}"}
     o = assemble(vc, cta, bl, [(r[0], _f(r[1]), _f(r[2]), _f(r[3]), _f(r[4])) for r in vix_rows], dates, closes)
+    o["lean"] = lean
     o["built"] = date.today().isoformat()
     tmp = data_dir / "flowtab.json.tmp"
     tmp.write_text(json.dumps(o, default=str), encoding="utf-8")
@@ -180,6 +199,24 @@ def _ladder(fl: dict) -> str:
         f'<tr><td style="color:{c}">{v:,.0f}</td><td>{t}</td></tr>' for v, c, t in rows if v) + "</table>")
 
 
+_DOT = {"g": GRN, "r": RED, "a": AMB, "n": "#9AA1AA"}
+
+
+def lean_html(ln: dict) -> str:
+    """The lean band: headline + gate, one row per player (dot = helps / hurts / caution / nothing), day + swing use."""
+    if not ln or not ln.get("layers"):
+        return ""
+    t = (ln.get("tone") or ["", "n"])[1]
+    col = {"g": GRN, "r": RED}.get(t, "#8A919A")
+    bg = {"g": "#EAF5EE", "r": "#FBECEA"}.get(t, "#F3F4F6")
+    rows = "".join(f'<li><i style="background:{_DOT.get(x["state"], "#9AA1AA")}"></i><div><b>{esc(x["name"])}: '
+                   f'{esc(x.get("short") or "")}</b><span>{esc(x["value"])}</span><em>{esc(x["line"])}</em></div></li>'
+                   for x in ln["layers"])
+    return (f'<div class="lean" style="border-color:{col};background:{bg}"><h5 style="color:{col}">{esc(ln["headline"])}'
+            f'</h5><div class="gt">{esc(ln.get("gate") or "")}</div><ul>{rows}</ul>'
+            f'<div class="use">{esc(ln.get("day") or "")}<br>{esc(ln.get("swing") or "")}</div></div>')
+
+
 def flow_body(fl: dict) -> str:
     if not fl or not (fl.get("vc") or {}).get("path"):
         return ""
@@ -205,8 +242,20 @@ def flow_body(fl: dict) -> str:
              f'one 5% day: {_bn(vc.get("shock"))}</i></div></div>')
     leaves = " · ".join(f'{_md(b["date"])} ({b["move"]:+.1f}%) leaves {_md(b["leaves_1m"])}'
                         for b in vc.get("big_days") or [])
-    return (tiles + '<div class="yr">Vol-control buying if days stay small (cumulative)</div>'
-            + _cal(fl, 420, 170, "sm") + _cal(fl, 1150, 300, "lg")
+    ln = fl.get("lean") or {}
+    cal = ln.get("calendar") or []
+    if cal:
+        from trading_intel.flows.flow_lean import legend_text, strip_svg
+
+        pal = {"ink": INK, "mut": AX, "rule": "#EEF0F3", "buy": BLU, "buy2": "#9DB3E6", "out1": BLU, "out3": "#7A4FB0",
+               "opex": AMB, "hol": "#8A96A8"}
+        chart = (f'<div class="yr">Next {len(cal)} sessions: vol-control buying if days stay small, and the dates that '
+                 f'matter</div>' + strip_svg(cal, pal, 420, 230, "sm", 13) + strip_svg(cal, pal, 1150, 320, "lg", 13)
+                 + f'<div class="flk">{esc(legend_text())}</div>')
+    else:
+        chart = '<div class="yr">Vol-control buying if days stay small (cumulative)</div>' + _cal(fl, 420, 170, "sm") \
+            + _cal(fl, 1150, 300, "lg")
+    return (lean_html(ln) + tiles + chart
             + (f'<div class="flk">{leaves}</div>' if leaves else "")
             + '<div class="yr">Price ladder · what each level triggers</div>' + _ladder(fl)
             + f'<div class="flk">closes of {esc(fl.get("asof"))} · lines from the position book of {esc(fl.get("lines_date"))} · '

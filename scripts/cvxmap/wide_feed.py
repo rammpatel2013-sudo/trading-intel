@@ -105,6 +105,10 @@ try:
     import surface_feed as SF                       # Surface tab (2026-11-10); the Orbs feed runs without it
 except Exception:                                   # pragma: no cover
     SF = None
+try:
+    import switches as SW                           # 2026-12-04 cockpit intraday switches; the Orbs feed runs without it
+except Exception:                                   # pragma: no cover
+    SW = None
 
 
 def log(msg):
@@ -418,6 +422,7 @@ class Day:
         self.surf = {}
         self.sframes = {}       # 2026-11-12 Surface replay: sym -> [(bucket minute, payload)]
         self.sf_dirty = False
+        self.sw = SW.Tracker(ymd) if SW is not None else None   # 2026-12-04 intraday switches (SPX wing put)
 
     def feed(self, rec):
         pull = rec.get("pull")
@@ -451,6 +456,11 @@ class Day:
                     self.keep_frame(s, t)
                 except Exception as exc:
                     log("surface %s %s: %s" % (s, t, str(exc)[:120]))
+            if s == "SPX" and self.sw is not None:
+                try:   # 2026-12-04 switches.py: SPX spot + the 3-7 DTE ~3% OTM put each minute; never stops the feed
+                    self.sw.observe(t, d["spot"], SW.pick_wing(expiry_books(s, d, self.today, now), d["spot"]))
+                except Exception as exc:
+                    log("switches %s: %s" % (t, str(exc)[:120]))
             sl, px = self.slots[s], self.px[s]
             if sl and sl[-1]["t"] == t:
                 sl[-1] = blk
@@ -467,6 +477,11 @@ class Day:
                 self.write_live(s)      # the newest minute goes out before anything else is done
                 if s in self.surf:
                     L.atomic_write(os.path.join(DATA, "surface_live_%s.json" % s), self.surf[s])
+            if "SPX" in got and self.sw is not None and SW.due(self.sw, t):
+                try:   # 2026-12-04 data/switches_live.json every 5 minutes (+ the day's history after 16:00)
+                    SW.write(self.sw, now)
+                except Exception as exc:
+                    log("switches write %s: %s" % (t, str(exc)[:120]))
         self.n_recs += 1
         return True
 

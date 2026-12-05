@@ -913,6 +913,8 @@ def build_server(
     stage_scan_tools.register(mcp, settings, session_factory)
     from trading_intel.mcp import safety_tools  # how safe to trade? (2026-12-03)
     safety_tools.register(mcp, settings, session_factory)
+    from trading_intel.mcp import lean_tools  # flow lean + 63-session calendar (2026-12-04)
+    lean_tools.register(mcp, settings, session_factory)
     from trading_intel.mcp import bars_tools  # intraday candles get_bars (2026-12-04)
     bars_tools.register(mcp, settings, session_factory)
 

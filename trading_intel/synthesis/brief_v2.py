@@ -54,6 +54,31 @@ def _hero(ctx: dict[str, Any]) -> str:
     return rs.hero(f"Daily brief · {_day(ctx)} · before the open", title, tiles, tone)
 
 
+def _lean(ctx: dict[str, Any]) -> str:
+    """2026-12-04: the rule-following funds (vol-control, CTA, dealer hedges) + the calm / front-stress gates, and the
+    63-session flow calendar (trading_intel/flows/flow_lean.py)."""
+    ln = ctx.get("flow_lean") or {}
+    if not ln.get("layers"):
+        return ""
+    from trading_intel.flows.flow_lean import legend_text, strip_svg
+
+    ic = {"g": "●", "r": "●", "a": "●", "n": "○"}
+    items = [(ic.get(x["state"], "○"), x["state"], f'{x["name"]}: {x.get("short") or ""}', x["value"])
+             for x in ln["layers"]]
+    tone = ln.get("tone") or ["", "n"]
+    head = (f'<div class="card"><b>{rs.esc(ln["headline"])}</b> <span class="tone {tone[1]}">{rs.esc(tone[0])}</span>'
+            f'<br><span class="cap">{rs.esc(ln.get("gate") or "")}</span></div>')
+    pal = {"ink": "var(--ink)", "mut": "var(--mut)", "rule": "var(--rule)", "buy": "var(--b)", "buy2": "var(--n)",
+           "out1": "var(--b)", "out3": "var(--o)", "opex": "var(--a)", "hol": "var(--n)"}
+    cal = ln.get("calendar") or []
+    chart = (strip_svg(cal, pal, rs.W, 200, "c") + f'<p class="cap">{rs.esc(legend_text())}</p>') if cal else ""
+    use = rs.rows([("▸", "n", ln.get("day") or "", ""), ("▸", "n", ln.get("swing") or "", "")])
+    return rs.section("Which way the rule-following funds lean",
+                      "Funds that trade on rules, not on price: who buys or sells, and when.",
+                      head + rs.rows(items) + use
+                      + (f'<h2 style="margin-top:8px">Flow calendar · next {len(cal)} sessions</h2>' + chart if chart else ""))
+
+
 def _ladder(ctx: dict[str, Any]) -> str:
     card = ctx.get("odte_card") or {}
     if not card.get("found"):
@@ -191,5 +216,5 @@ def render_v2(ctx: dict[str, Any]) -> str:
             f"{rs.esc(str((ctx.get('data_dates') or {}).get('vix') or ''))}. Dealer side assumed from open interest "
             f"(customers long puts / short calls) - a read, not cleared positions. Not a signal.")
     return rs.page(f"Daily brief {ctx.get('as_of')}", _hero(ctx),
-                   [_ladder(ctx), _if_then(ctx), _board(ctx), _mag7(ctx), _flows(ctx), _rails(ctx), _vol(ctx),
+                   [_lean(ctx), _ladder(ctx), _if_then(ctx), _board(ctx), _mag7(ctx), _flows(ctx), _rails(ctx), _vol(ctx),
                     _calendar(ctx), _folded(ctx)], foot)

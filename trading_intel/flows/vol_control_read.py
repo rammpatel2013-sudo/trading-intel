@@ -102,6 +102,25 @@ def big_days(dates: Sequence[date], closes: Sequence[float], *, window: int = 63
     return out
 
 
+def calm_path(dates: Sequence[date], closes: Sequence[float], n: int = 21, *,
+              aum_usd: float = 350e9) -> list[dict]:
+    """Every session from here moves CALM_PCT (alternating sign): RV21, exposure and cumulative flow on each of the
+    next ``n`` sessions. 2026-12-04: split out of read() so the flow calendar can run 63 sessions (3-month window);
+    read() still uses 21 and its output is unchanged."""
+    r = _rets(closes)
+    w = exposure(r)
+    if w is None:
+        return []
+    out, path, day = [], list(r), dates[-1]
+    for k in range(1, n + 1):
+        path.append(CALM_PCT if k % 2 else -CALM_PCT)
+        wk = exposure(path)
+        day = sessions_after(day, 1)
+        out.append({"session": k, "date": day.isoformat(), "rv21": round(rv(path, 21) * 100.0, 2),
+                    "exposure": round(wk, 4), "flow_usd": (wk - w) * aum_usd})
+    return out
+
+
 def read(dates: Sequence[date], closes: Sequence[float], *, aum_usd: float = 350e9) -> dict | None:
     c = [float(x) for x in closes]
     if len(c) < 70 or len(dates) != len(c):
@@ -110,14 +129,7 @@ def read(dates: Sequence[date], closes: Sequence[float], *, aum_usd: float = 350
     rv21, rv63, w = rv(r, 21), rv(r, 63), exposure(r)
     if rv21 is None or w is None:
         return None
-    calm = []
-    path = list(r)
-    for k in range(1, 22):
-        path.append(CALM_PCT if k % 2 else -CALM_PCT)
-        wk = exposure(path)
-        calm.append({"session": k, "date": sessions_after(dates[-1], k).isoformat(),
-                     "rv21": round(rv(path, 21) * 100.0, 2), "exposure": round(wk, 4),
-                     "flow_usd": (wk - w) * aum_usd})
+    calm = calm_path(dates, c, 21, aum_usd=aum_usd)
     first_buy = next((x for x in calm if x["flow_usd"] > 0.02 * aum_usd), None)
     w_shock = exposure(list(r) + [math.log(1.0 + SHOCK)])
     bigs = big_days(dates, c)

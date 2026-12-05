@@ -1043,6 +1043,17 @@ def _apply_pre_open_spot(indices: list[dict[str, Any]], pre: dict[str, Any] | No
         })
 
 
+def _flow_lean_block(session: Session) -> dict[str, Any] | None:
+    """2026-12-04: which way the rule-following funds lean + the 63-session flow calendar (flows/flow_lean.py)."""
+    try:
+        from trading_intel.flows.flow_lean import collect
+
+        return collect(session)
+    except Exception:  # noqa: BLE001 - the brief must never fail on this section
+        log.warning("daily_brief.flow_lean_failed", exc_info=True)
+        return None
+
+
 def _rv_rolloff_block(session: Session, vix: dict[str, Any]) -> dict[str, Any] | None:
     """2026-12-02: realized-vol roll-off calendar (which big days leave the RV window, and when)."""
     try:
@@ -1362,6 +1373,7 @@ def build_brief_context(session: Session, settings: Settings | None = None) -> d
         "odte_card": card,
         "spot_vol": _spot_vol(session),
         "rv_rolloff": _rv_rolloff_block(session, vix),
+        "flow_lean": _flow_lean_block(session),
         "data_dates": _data_dates(session, vix),
         "recap": recap,
         "indices": indices,
