@@ -49,8 +49,8 @@ def test_job_scores_a_session(session: Session):
                            oi=21000, iv=0.2, source="convex_am_set"))
     session.add_all([EquityBar(symbol="SPX", date=date(2026, 11, 13), close=7561.67),
                      EquityBar(symbol="SPX", date=MON, close=7416.45)])
-    # 10:00 ET = 15:00 UTC on the tape (UTC until 11/19)
-    session.add(TasPrint(captured_at=datetime(2026, 11, 16, 15), ts=datetime(2026, 11, 16, 15, 0, 30),
+    # 10:00 ET on the tape (every session stored in Eastern since alembic 0095, 2026-12-05)
+    session.add(TasPrint(captured_at=datetime(2026, 11, 16, 15), ts=datetime(2026, 11, 16, 10, 0, 30),
                          trade_date=MON, symbol=".SPXW", root="SPXW", spot=7480.0, source="convex_index"))
     session.commit()
     assert J.score_day(session, MON) == 9

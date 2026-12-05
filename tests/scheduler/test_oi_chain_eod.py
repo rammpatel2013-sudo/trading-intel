@@ -160,13 +160,13 @@ def test_run_writes_spx_full_first_and_full_only(monkeypatch):
     monkeypatch.setattr(job, "is_trading_session", lambda d: True)
     with Session(engine) as session:
         job.run(session, _Source(), settings=object(), full_only=True)
-        assert order == ["full:SPX"]
+        assert order == ["full:SPX", "full:SPY", "full:QQQ"]   # 2026-12-05: SPY + QQQ join the full pull
         job.run(session, _Source(), settings=object())
         srcs = sorted(set(session.scalars(select(OiChainEod.source)).all()))
         signed = session.scalars(select(OiChainEod.vol_buy).where(OiChainEod.source == "cvx_full")).all()
-    assert order == ["full:SPX", "full:SPX", "long:AAA"]
+    assert order == ["full:SPX", "full:SPY", "full:QQQ", "full:SPX", "full:SPY", "full:QQQ", "long:AAA"]
     assert srcs == ["convex_eod", "cvx_full", "cvx_full_set"]   # AM tag is SPX-only
-    assert signed == [30.0]                                 # re-run: ON CONFLICT DO NOTHING, no duplicate
+    assert sorted(v or 0.0 for v in signed) == [0.0, 0.0, 30.0, 30.0, 30.0]   # SPY / QQQ: no AM tag; no duplicates
 
 
 def test_prune_keeps_full_chain_rows():
@@ -216,8 +216,10 @@ def test_spx_closing_book_written_at_1600(monkeypatch):
         job.run(session, _Source(), settings=object(), full_only=True)   # re-run: no duplicates
         book = session.scalars(select(OiChainEod).where(OiChainEod.source.like("convex%"))).all()
         full = session.scalars(select(OiChainEod).where(OiChainEod.source.like("cvx_full%"))).all()
-    assert len(full) == 2
-    assert len(book) == 1                                   # the 5-year LEAPS stays out of the 180 d book
+    assert len(full) == 6                                   # SPX + SPY + QQQ, 2 contracts each
+    assert len(book) == 1                                   # SPX only; the 5-year LEAPS stays out of the 180 d book
+    assert {f.symbol for f in full} == {"SPX", "SPY", "QQQ"}
+    assert book[0].symbol == "SPX"                          # SPY / QQQ get no closing book (reader books unchanged)
     b = book[0]
     assert b.source == "convex_eod" and b.strike == 6200.0 and b.oi == 500
     assert (b.ts.hour, b.ts.minute) == (16, 0)

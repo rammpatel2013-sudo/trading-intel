@@ -233,9 +233,10 @@ def classify(events: list[Event], doi: dict) -> list[dict]:
     return rows
 
 
-def to_et(ts: datetime, trade_date: date, utc_until: date = date(2026, 11, 19)) -> datetime:
-    """tas_prints.ts was naive UTC up to 2026-11-19 (clock fix shipped that evening) and naive Eastern after."""
-    if trade_date > utc_until:
+def to_et(ts: datetime, trade_date: date, utc_until: date | None = None) -> datetime:
+    """tas_prints.ts is naive Eastern for every session. It was naive UTC up to 2026-11-19 until alembic 0095
+    (2026-12-05) converted those rows, so this is the identity now; ``utc_until`` is kept for old snapshots."""
+    if utc_until is None or trade_date > utc_until:
         return ts
     from zoneinfo import ZoneInfo
     return ts.replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo("America/New_York")).replace(tzinfo=None)

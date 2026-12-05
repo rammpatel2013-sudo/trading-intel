@@ -37,8 +37,9 @@ from trading_intel.timeutils import eastern_now, eastern_today
 log = structlog.get_logger(__name__)
 
 MARKS = ("10:00", "13:00", "15:50")
-#: tas_prints.ts was naive UTC up to this day, naive Eastern after (clock fix 2026-11-19 evening)
-TAS_UTC_UNTIL = date(2026, 11, 19)
+#: tas_prints.ts was naive UTC up to 2026-11-19; alembic 0095 (2026-12-05) converted those rows to Eastern, so no
+#: session is stored in UTC any more (None = never shift).
+TAS_UTC_UNTIL: date | None = None
 _ET, _UTC = ZoneInfo("America/New_York"), ZoneInfo("UTC")
 
 
@@ -88,7 +89,7 @@ def _spot_at(session: Session, day: date, mark: str) -> float | None:
     hh, mm = map(int, mark.split(":"))
     t_et = datetime.combine(day, time(hh, mm))
     t = t_et
-    if day <= TAS_UTC_UNTIL:
+    if TAS_UTC_UNTIL is not None and day <= TAS_UTC_UNTIL:
         t = t_et.replace(tzinfo=_ET).astimezone(_UTC).replace(tzinfo=None)
     vals = session.execute(
         select(TasPrint.spot).where(

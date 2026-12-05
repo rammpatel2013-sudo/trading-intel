@@ -32,6 +32,7 @@ from trading_intel.greeks.tenor_buckets import (
     tenor_gamma,
     tenor_vega,
 )
+from trading_intel.market.expiry_floor import first_live_expiry
 from trading_intel.memory.models import GreeksSnapshot, OiChainEod
 
 REPO = Path(__file__).resolve().parents[2]
@@ -100,6 +101,7 @@ def load_book(session: Session, symbol: str, ts: datetime) -> pd.DataFrame:
             OiChainEod.ts == ts,
             OiChainEod.iv.isnot(None),
             OiChainEod.oi > 0,
+            OiChainEod.expiry >= first_live_expiry(ts),  # 2026-12-05: no settled same-day rows (16:00 book)
         )
     ).all()
     return pd.DataFrame(rows, columns=["strike", "cp", "iv", "oi", "expiry"])

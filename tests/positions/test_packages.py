@@ -66,7 +66,9 @@ def test_calendar_and_utc_clock():
     a = [_p(5, "SPXW", N27, 7100, "buy", 30.0, 20, "in_hi"), _p(5, "SPXW", J15, 7100, "buy", 80.0, 20, "in_hi")]
     ev = P.events_for_day(a)
     assert ev[0].structure == "calendar" and ev[0].legs[0][1] == J15   # dear leg = far expiry
-    assert P.to_et(datetime(2026, 11, 19, 19, 18), date(2026, 11, 19)) == datetime(2026, 11, 19, 14, 18)
+    # 2026-12-05: alembic 0095 stored every session in Eastern - identity by default, old rule on request
+    assert P.to_et(datetime(2026, 11, 19, 14, 18), date(2026, 11, 19)) == datetime(2026, 11, 19, 14, 18)
+    assert P.to_et(datetime(2026, 11, 19, 19, 18), date(2026, 11, 19), date(2026, 11, 19)) == datetime(2026, 11, 19, 14, 18)
     assert P.to_et(datetime(2026, 11, 20, 14, 18), date(2026, 11, 20)) == datetime(2026, 11, 20, 14, 18)
 
 

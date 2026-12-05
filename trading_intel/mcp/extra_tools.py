@@ -278,7 +278,9 @@ def _straddle_from_oi(
     A dte-0 leg (the morning index book's same-day expiry) is priced with the real
     time left to 16:00, not the one-hour floor a whole-day count would hit.
     """
-    floor = floor or ts.date()
+    from trading_intel.market.expiry_floor import first_live_expiry
+
+    floor = max(floor or ts.date(), first_live_expiry(ts))  # 2026-12-05: a 16:00 book's same-day expiry settled
     rows = session.execute(
         select(OiChainEod.strike, OiChainEod.cp, OiChainEod.dte, OiChainEod.iv, OiChainEod.expiry).where(
             OiChainEod.symbol == symbol,

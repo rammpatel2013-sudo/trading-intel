@@ -57,7 +57,12 @@ _SOURCE = "convex_eod"
 _UQ_COLS = ["symbol", "ts", "source", "expiry", "strike", "cp"]
 DEFAULT_WINDOW_DAYS = 180
 FULL_SOURCE = "cvx_full"
-FULL_SYMBOLS = ("SPX",)
+# 2026-12-05 (Mithil: "it should be same for all index"; "i care more about collecting data ... buy or sell split"):
+# SPY + QQQ join the nightly every-expiry pull - same signed day volume per contract. Only SPX also gets the
+# 16:00 closing book (BOOK_SYMBOLS): SPY / QQQ stay out of the per-strike reader books (CHAIN_EXCLUDE_ROOTS), and
+# every reader filters source LIKE 'convex%', so the SPY / QQQ cvx_full rows are for the ledger / research only.
+FULL_SYMBOLS = ("SPX", "SPY", "QQQ")
+BOOK_SYMBOLS = ("SPX",)
 FULL_WINDOW_DAYS = 4000   # every listed expiry (SPX LEAPS run ~5 years)
 # SPX closing book written from the same pull (see module doc): cvx_full -> convex_eod, stamped 16:00.
 EOD_BOOK_HOUR = 16
@@ -179,13 +184,32 @@ def _insert_records(session: Session, records: list[dict]) -> None:
         session.execute(_insert(OiChainEod).values(batch).on_conflict_do_nothing(index_elements=_UQ_COLS))
 
 
+# 2026-12-05: the full pull runs after the close, so the same-day expiry is already settled and Convex
+# returns junk for it (SPX 12/04 7300P IV 19.07 vs the morning book's 0.171; 98% of same-day rows had IV > 2
+# since 11/23). Keep its OI / volume / signed volume (the position ledger needs them), drop its quotes + greeks.
+_SETTLED_NULL_COLS = tuple(c for c in _FLOAT_COLS)
+
+
+def _null_settled_greeks(records: list[dict]) -> int:
+    """Blank quotes + greeks on dte-0 rows of an after-close pull. Returns rows touched."""
+    n = 0
+    for r in records:
+        if r.get("dte") == 0:
+            for c in _SETTLED_NULL_COLS:
+                r[c] = None
+            n += 1
+    return n
+
+
 def _closing_book(records: list[dict], ts: datetime) -> list[dict]:
-    """The ``cvx_full`` rows re-tagged as the day's SPX EOD book (``convex_eod*``, <= 180 d, 16:00 stamp)."""
+    """The ``cvx_full`` rows re-tagged as the day's SPX EOD book (``convex_eod*``, <= 180 d, 16:00 stamp).
+
+    2026-12-05: a 16:00 closing book never holds the same-day expiry (it has settled) - dte 0 is skipped."""
     book_ts = ts.replace(hour=EOD_BOOK_HOUR, minute=0, second=0, microsecond=0)
     signed = set(_SIGNED_COLS.values())
     out = []
     for r in records:
-        if r["dte"] is None or r["dte"] > DEFAULT_WINDOW_DAYS or r["source"] not in _BOOK_SOURCE:
+        if r["dte"] is None or r["dte"] < 1 or r["dte"] > DEFAULT_WINDOW_DAYS or r["source"] not in _BOOK_SOURCE:
             continue
         rec = {k: v for k, v in r.items() if k not in signed}
         rec["source"] = _BOOK_SOURCE[r["source"]]
@@ -195,7 +219,7 @@ def _closing_book(records: list[dict], ts: datetime) -> list[dict]:
 
 
 def _spx_full(session: Session, source: OptionsDataSource, ts: datetime, bound) -> int:
-    """SPX every-expiry chain + signed day volume -> ``cvx_full`` rows. Returns rows written (0 on failure)."""
+    """Every-expiry chain + signed day volume (SPX, SPY, QQQ) -> ``cvx_full`` rows. Returns rows written (0 on failure)."""
     written = 0
     for symbol in FULL_SYMBOLS:
         try:
@@ -208,8 +232,9 @@ def _spx_full(session: Session, source: OptionsDataSource, ts: datetime, bound) 
         if not records:
             bound.warning("oi_chain_eod.full_empty", symbol=symbol)
             continue
+        settled = _null_settled_greeks(records)
         _insert_records(session, records)
-        book = _closing_book(records, ts)
+        book = _closing_book(records, ts) if symbol in BOOK_SYMBOLS else []
         if book:
             _insert_records(session, book)
         session.commit()
@@ -217,7 +242,8 @@ def _spx_full(session: Session, source: OptionsDataSource, ts: datetime, bound) 
         exps = sorted({r["expiry"] for r in records})
         bound.info("oi_chain_eod.full", symbol=symbol, rows=len(records), expiries=len(exps),
                    last_expiry=exps[-1].isoformat(), rows_with_signed_volume=n_signed,
-                   closing_book_rows=len(book), closing_book_ts=ts.replace(hour=EOD_BOOK_HOUR).isoformat())
+                   closing_book_rows=len(book), closing_book_ts=ts.replace(hour=EOD_BOOK_HOUR).isoformat(),
+                   settled_rows_blanked=settled)
         written += len(records)
     return written
 

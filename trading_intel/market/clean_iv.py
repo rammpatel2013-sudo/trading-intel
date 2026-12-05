@@ -146,10 +146,12 @@ def book_fix(session: Any, symbol: str, ts: datetime, max_days: int = 400) -> Bo
 def _greek_rows(session: Any, symbol: str, ts: datetime) -> list[dict[str, Any]]:
     from sqlalchemy import select
 
+    from trading_intel.market.expiry_floor import first_live_expiry
     from trading_intel.memory.models import OiChainEod
 
     q = select(OiChainEod.expiry, OiChainEod.strike, OiChainEod.cp, OiChainEod.oi, OiChainEod.iv,
                OiChainEod.gxoi, OiChainEod.dxoi).where(
-        OiChainEod.symbol == symbol.upper(), OiChainEod.ts == ts, OiChainEod.source.like("convex%"))
+        OiChainEod.symbol == symbol.upper(), OiChainEod.ts == ts, OiChainEod.source.like("convex%"),
+        OiChainEod.expiry >= first_live_expiry(ts))   # 2026-12-05: no settled same-day rows from a 16:00 book
     return [{"expiry": r[0], "strike": float(r[1]), "cp": r[2], "oi": float(r[3] or 0), "iv": r[4],
              "gxoi": r[5], "dxoi": r[6]} for r in session.execute(q).all()]
