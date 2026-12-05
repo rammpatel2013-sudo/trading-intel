@@ -19,6 +19,9 @@ from collections.abc import Sequence
 
 UP, DOWN, BOTH = "up", "down", "both"
 KINDS = ("value", "options", "unfilled", "reference", "last")
+# how much one level counts toward the line: multi-day value and unfinished business above a plain day extreme,
+# option levels half (they move every day)
+WEIGHT = {"value": 1.2, "unfilled": 1.2, "reference": 1.0, "options": 0.5}
 
 
 def _f(x: float | None, d: int = 2) -> str:
@@ -46,6 +49,9 @@ def ladder(m: dict) -> list[dict]:
                     "cash": round(cash if cash is not None else px - basis, 2), "kind": kind, "label": label})
 
     rows, comps = m.get("rows") or [], m.get("comps") or {}
+    for r in rows[-6:-1]:   # the earlier sessions of the last week: their cash extremes are references too
+        add(r["high"], "reference", f"{_day(r['day'])} cash high")
+        add(r["low"], "reference", f"{_day(r['day'])} cash low")
     if rows:
         y = rows[-1]
         add(y["high"], "reference", f"{_day(y['day'])} cash high" + (", poor" if y["poor_high"] else ""))
@@ -103,14 +109,14 @@ def ladder(m: dict) -> list[dict]:
 def zone(levels: Sequence[dict], last: float, below: bool, band: float, reach: float,
          near: float = 0.0) -> dict | None:
     """Strongest cluster of references on one side of the price, between ``near`` and ``reach`` away (the line has to
-    be a real distance from the price, not the level the market is sitting on). Options levels count half."""
+    be a real distance from the price, not the level the market is sitting on). Weights in WEIGHT."""
     pts = sorted((x for x in levels if x["kind"] in ("value", "reference", "unfilled", "options")
                   and (x["fut"] < last if below else x["fut"] > last) and near <= abs(x["fut"] - last) <= reach),
                  key=lambda x: x["fut"])
     best = None
     for i, a in enumerate(pts):
         grp = [b for b in pts[i:] if b["fut"] - a["fut"] <= band]
-        n = len({g["label"] for g in grp if g["kind"] != "options"}) + 0.5 * sum(g["kind"] == "options" for g in grp)
+        n = sum(WEIGHT.get(g["kind"], 1.0) for g in grp)
         lo, hi = grp[0]["fut"], grp[-1]["fut"]
         dist = (last - hi) if below else (lo - last)
         key = (n, -dist)
@@ -135,7 +141,7 @@ def scenarios(m: dict, lad: Sequence[dict]) -> dict:
     if last is None:
         return {"found": False}
     sig = (lv.get("sigma") or 0.01 * last) + 0.0
-    band = max(0.002 * last, 3 * sp.row)
+    band = max(0.0025 * last, 3 * sp.row)
     line = zone(lad, last, True, band, 1.6 * sig, 0.3 * sig) or {"lo": last - sig, "hi": last - sig, "n": 0, "labels": []}
     cap = zone(lad, last, False, band, 1.6 * sig, 0.3 * sig) or {"lo": last + sig, "hi": last + sig, "n": 0,
                                                                   "labels": []}
@@ -155,7 +161,7 @@ def scenarios(m: dict, lad: Sequence[dict]) -> dict:
     spike = (t2 or cap)["fut"] if t2 else cap["lo"]
     back_under = (t1["fut"] if t1 else cap["lo"])
     rows = m.get("rows") or []
-    up_trend = len(rows) >= 3 and rows[-1]["poc"] > rows[-3]["poc"]
+    up_trend = len(rows) >= 2 and rows[-1]["poc"] > rows[max(0, len(rows) - 6)]["poc"]   # vs a week ago
     move = "rebound" if up_trend else "decline"
     other = m.get("other") or {}
     o_name = other.get("symbol", "")
@@ -239,7 +245,7 @@ def evidence(m: dict, sc: dict) -> dict[str, list[dict]]:
                                 "business that tends to be revisited."})
     tw, lw = m.get("vol_week") or {}, m.get("vol_last_week") or {}
     if tw.get("avg") and lw.get("avg") and len(rows) >= 2:
-        rising = rows[-1]["close"] > rows[0]["close"]
+        rising = rows[-1]["close"] > rows[max(0, len(rows) - 6)]["close"]      # over the last week
         more = tw["avg"] > lw["avg"]
         auc.append({"dir": (UP if rising else DOWN) if more else BOTH,
                     "head": f"Volume came with the {'rise' if rising else 'fall'}." if more else "Volume is lighter this week.",

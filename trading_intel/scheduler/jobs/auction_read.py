@@ -58,6 +58,14 @@ def basis_of(fut: list[dict], cash: list[dict], day: str) -> float | None:
     return round(both[-1][1], 2) if both else None
 
 
+def spot_at(cash: list[dict], ts: datetime | None) -> float | None:
+    """Cash index close of the last 15-minute bar that STARTS before ``ts`` (the 15:45 bar for a 16:05 book)."""
+    if ts is None:
+        return None
+    b = [x for x in cash if x["ts"] < ts and x.get("close")]
+    return float(b[-1]["close"]) if b else None
+
+
 def _vol_avg(rows: list[dict], start: date, end: date) -> dict:
     v = [r["volume"] for r in rows if start <= date.fromisoformat(r["day"]) < end]
     return {"avg": sum(v) / len(v) if v else None, "n": len(v)}
@@ -82,6 +90,10 @@ def market(session: Any, sym: str, now: datetime, gaps: list[str]) -> dict:  # n
     if basis is None:
         gaps.append(f"{sym}-{spec.cash} basis (no common cash bar)")
     ts, spot, chain = lvl.load_chain(session, spec.cash, now)
+    if ts is not None and ts.tzinfo is not None:      # greeks_chain.ts holds ET wall time labelled +00
+        ts = ts.replace(tzinfo=None)
+    if chain and not spot:                              # chain-bank rows can carry no spot: use the cash index close
+        spot = spot_at(cash_bars, ts)
     levels: dict = {}
     term: list = []
     if chain and spot:

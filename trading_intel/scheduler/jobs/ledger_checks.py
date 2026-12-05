@@ -69,6 +69,14 @@ def load_book(s: Any, rule: str, d: date) -> dict:  # noqa: ANN401
     return {_k(e, k, c): float(p) for e, k, c, p in s.execute(q, {"r": rule, "d": d}) if p}
 
 
+def load_book_after(s: Any, rule: str, d: date, upto: date) -> dict:  # noqa: ANN401
+    """The v2 book written by session ``d``'s run: the first as_of_date after ``d`` (up to ``upto``)."""
+    q = text("""SELECT MIN(as_of_date) FROM pos_ledger_v2 WHERE symbol = 'SPX' AND rule = :r
+                AND as_of_date > :d AND as_of_date <= :u""")
+    a = s.execute(q, {"r": rule, "d": d, "u": upto}).scalar()
+    return load_book(s, rule, a) if a else {}
+
+
 def check_day(s: Any, d: date, nxt: date | None, hist: list[dict], oi_start: dict) -> dict:  # noqa: ANN401
     sl = lc.side_label_day(load_prints(s, d))
     for g, row in sl.items():
@@ -119,15 +127,21 @@ def run(s: Any, days: int = 5, since: date | None = None, today: date | None = N
 
 def export(s: Any, d: date, out_dir: Path = DATA) -> tuple[Path, Path]:  # noqa: ANN401
     """The book at the close of ``d`` (= the v2 book valid the next morning), every rule, + dealer gamma."""
-    allss = sessions(s, START, d + timedelta(days=7))
-    nxt = next((x for x in allss if x > d), d + timedelta(days=1))
-    books = {r: load_book(s, r, nxt) for r in RULES}
-    oi = load_oi(s, nxt)
+    upto = d + timedelta(days=7)
+    books = {r: load_book_after(s, r, d, upto) for r in RULES}
+    oi_day = next((x for x in sorted({x for x in sessions(s, START, upto)}) if x > d), None)
+    oi = load_oi(s, oi_day) if oi_day else {}
+    from trading_intel.auction.context import load_bars
     from trading_intel.auction.levels import load_chain
+    from trading_intel.scheduler.jobs.auction_read import spot_at
 
     ts, spot, chain = load_chain(s, "SPX", datetime.combine(d + timedelta(days=1), datetime.min.time()))
+    if ts is not None and ts.tzinfo is not None:
+        ts = ts.replace(tzinfo=None)
+    if not spot:
+        spot = spot_at(load_bars(s, "SPX", datetime.combine(d, datetime.min.time())), ts)
     greeks = {_k(r["expiry"], r["strike"], r["cp"]): float(r["gamma"]) for r in chain if r.get("gamma")}
-    rows = lc.compare_rows(books, oi, greeks, spot, nxt)
+    rows = lc.compare_rows(books, oi, greeks, spot, d)
     out_dir.mkdir(parents=True, exist_ok=True)
     ymd = d.strftime("%Y%m%d")
     csv_path, md_path = out_dir / f"ledger_compare_{ymd}.csv", out_dir / f"ledger_compare_{ymd}.md"
@@ -141,7 +155,8 @@ def export(s: Any, d: date, out_dir: Path = DATA) -> tuple[Path, Path]:  # noqa:
              "net. Three sign sources, same roll-forward: `convex` = Convex buy minus sell volume (±300 pts, ≤30 DTE); "
              "`tape` = every non-financing print over $5k signed by its own quote (ask side = customer bought); "
              "`tape_scaled` = tape net × Convex full-day volume / tape volume (cap 10×). Expired contracts dropped. "
-             f"Gamma from our chain-bank closing pass at {ts} (spot {spot}).", "",
+             f"Gamma from our chain-bank closing pass at {ts} (SPX {spot}). DTE counted from {d}. "
+             f"OI column = the next morning's OI ({oi_day}; blank until it exists).", "",
              "| tenor (days) | dealer net | dealer long | dealer short | dealer gamma $bn / 1% |", "|---|---|---|---|---|"]
     for r in RULES:
         lines.append(f"| **{r}** | | | | |")

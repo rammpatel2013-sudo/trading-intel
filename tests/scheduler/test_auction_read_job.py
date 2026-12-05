@@ -42,14 +42,18 @@ class CV:
     def fmp(self, ep, p):
         if ep == "quote":
             return [{"price": 100.4, "previousClose": 100, "timestamp": datetime(2026, 12, 7, 13).timestamp()}]
-        return [{"date": (date(2026, 11, 1) + timedelta(days=i)).isoformat(), "price": 100 + i} for i in range(35)]
+        if ep == "historical-chart/1hour":
+            if p["symbol"].startswith("^G"):       # US cash index: last trade Friday -> "not open" on Monday 08:10
+                return [{"date": "2026-12-04 15:00:00", "close": 7300.0}]
+            return [{"date": "2026-12-07 07:00:00", "close": 101.0}, {"date": "2026-12-07 09:00:00", "close": 999.0}]
+        return [{"date": (date(2026, 11, 1) + timedelta(days=i)).isoformat(), "price": 100 + i} for i in range(37)]
 
 
 class App:
     _logged_in = True
 
-    def economic_calendar(self, days=7):
-        return {"data": [["h"], [["2026-12-07 08:30", "US", "Nonfarm payrolls", "", 165, 90, "", "", "High"]]]}
+    def economic_calendar(self, days=7):     # vendor times are UTC: 13:30 UTC = 08:30 ET
+        return {"data": [["h"], [["2026-12-07T13:30", "US", "Nonfarm payrolls", "", 165, 90, "", "", "High"]]]}
 
 
 def test_build_save_and_grade(fake_world, tmp_path, monkeypatch):
@@ -71,6 +75,37 @@ def test_build_save_and_grade(fake_world, tmp_path, monkeypatch):
     assert len(hist) == 2
     again = ar.grade_day(None, date(2026, 12, 7), out=tmp_path / "g.json", reads_dir=tmp_path / "auction_reads")
     assert len(json.loads((tmp_path / "g.json").read_text(encoding="utf-8"))) == len(again) == 2   # replaced, not doubled
+
+
+def test_world_tape_from_hourly_bars():
+    w = cx.world(CV(), NOW, [])
+    us = {r["label"]: r for r in w["United States"]}
+    assert us["S&P 500"]["open"] is False                         # no trade yet today
+    es = us["ES futures"]
+    assert es["open"] and es["last"] == 101.0                       # the 09:00 bar is after 08:10 -> ignored
+    assert es["move"] == pytest.approx(100 * (101.0 / 135 - 1))    # vs the last daily close before today (12/06 = 135)
+    y = {r["label"]: r for r in w["Government yields"]}["US 10-year"]
+    assert y["move"] == pytest.approx((101.0 - 135) * 100)          # yields move in basis points
+
+
+def test_calendar_times_to_eastern_and_noise_dropped():
+    class A:
+        _logged_in = True
+
+        def economic_calendar(self, days=7):
+            return {"data": [["h"], [["2026-12-08T13:30", "US", "Balance of Trade", "", -105, None, "", "", "Medium"],
+                                     ["2026-12-07T20:30", "US", "CFTC S&P 500 speculative net positions", "", 1, None, "",
+                                      "", "Medium"]]]}
+    cal = cx.calendar(A(), date(2026, 12, 7), [])
+    conv = [c for c in cal if c["src"] == "convex"]
+    assert [c["when"] for c in conv] == ["2026-12-08 08:30"] and "CFTC" not in str(cal)
+
+
+def test_spot_at_uses_bar_before_the_book():
+    cash = [{"ts": datetime(2026, 12, 4, 15, 45), "close": 7301.0}, {"ts": datetime(2026, 12, 4, 16, 0), "close": 7299.0}]
+    assert ar.spot_at(cash, datetime(2026, 12, 4, 16, 5)) == 7299.0
+    assert ar.spot_at(cash, datetime(2026, 12, 4, 16, 0)) == 7301.0
+    assert ar.spot_at(cash, None) is None
 
 
 def test_basis_and_event():

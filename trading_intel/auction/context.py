@@ -124,9 +124,21 @@ def _closes(cv: Any, sym: str, since: date) -> list[tuple[date, float]]:  # noqa
     return sorted((date.fromisoformat(str(r["date"])[:10]), float(r["price"])) for r in raw if _f(r.get("price")))
 
 
+def _last_trade(cv: Any, sym: str, now: datetime) -> tuple[float, datetime] | None:  # noqa: ANN401
+    """Last hourly bar (FMP historical-chart answers for futures, FX and commodities, where ``quote`` does not)."""
+    raw = cv.fmp("historical-chart/1hour", {"symbol": sym, "from": (now.date() - timedelta(days=5)).isoformat(),
+                                            "to": now.date().isoformat()}) or []
+    bars = sorted((str(r["date"])[:19], _f(r.get("close"))) for r in raw if _f(r.get("close")) is not None)
+    bars = [(t, c) for t, c in bars if datetime.fromisoformat(t) <= now]
+    if not bars:
+        return None
+    return bars[-1][1], datetime.fromisoformat(bars[-1][0])
+
+
 def world(cv: Any, now: datetime, gaps: list[str]) -> dict[str, list[dict]]:  # noqa: ANN401
-    """Per market: last, move today, 20-day range position, 30 closes. ``open`` False = no trade yet today (Eastern
-    date of the quote's last trade is before today): the page shows "not open" instead of a move bar."""
+    """Per market: last, move vs the previous session close, 20-day range position, 30 closes. ``open`` False = no
+    trade yet today (its last hourly bar is from an earlier day): the page shows "not open" instead of a move bar.
+    Built from hourly bars + daily closes (FMP's ``quote`` does not answer for futures / FX / commodities)."""
     out: dict[str, list[dict]] = {}
     if cv is None:
         gaps.append("world tape (CVForge)")
@@ -137,19 +149,16 @@ def world(cv: Any, now: datetime, gaps: list[str]) -> dict[str, list[dict]]:  # 
             got = None
             for sym in syms:
                 try:
-                    q = (cv.fmp("quote", {"symbol": sym}) or [{}])[0]
-                    px, prev = _f(q.get("price")), _f(q.get("previousClose"))
-                    if px is None:
+                    lt = _last_trade(cv, sym, now)
+                    if lt is None:
                         continue
-                    hist = _closes(cv, sym, now.date() - timedelta(days=60))
-                    ts = _f(q.get("timestamp"))
-                    traded = datetime.fromtimestamp(ts, ET).date() if ts else None
-                    is_open = traded is not None and traded >= now.date()
-                    move = (px - prev) * (100 if kind == "yld" else 1) if prev and kind == "yld" else (
-                        100 * (px / prev - 1) if prev else None)
-                    st = series_stats(hist[-30:], px if hist and abs(hist[-1][1] - px) > 1e-9 else None) or {}
+                    px, t_last = lt
+                    hist = [h for h in _closes(cv, sym, now.date() - timedelta(days=60)) if h[0] < t_last.date()]
+                    prev = hist[-1][1] if hist else None
+                    move = ((px - prev) * 100 if kind == "yld" else 100 * (px / prev - 1)) if prev else None
+                    st = series_stats(hist[-30:], px) or {}
                     got = {"label": label, "symbol": sym, "kind": kind, "last": px, "move": move,
-                           "open": is_open, "pct20": st.get("pct20"), "spark": st.get("spark") or []}
+                           "open": t_last.date() >= now.date(), "pct20": st.get("pct20"), "spark": st.get("spark") or []}
                     break
                 except Exception as exc:  # noqa: BLE001
                     log.warning("auction.world_failed", symbol=sym, error=str(exc)[:80])
@@ -176,10 +185,12 @@ def calendar(app: Any, today: date, gaps: list[str], days: int = 14) -> list[dic
             for r in rows:
                 if not isinstance(r, list) or len(r) < 9:
                     continue
-                ctry, imp = str(r[1]), str(r[8])
+                ctry, imp, name = str(r[1]), str(r[8]), str(r[2])
                 if ctry.upper() not in ("US", "USA", "UNITED STATES") or imp not in ("High", "Medium"):
                     continue
-                out.append({"when": str(r[0])[:16], "event": str(r[2])[:60], "est": r[5], "prev": r[4],
+                if any(w in name.lower() for w in SKIP_EVENTS):
+                    continue
+                out.append({"when": utc_to_et(str(r[0])), "event": name[:60], "est": r[5], "prev": r[4],
                             "impact": imp, "src": "convex"})
         except Exception as exc:  # noqa: BLE001
             log.warning("auction.econ_failed", error=str(exc)[:100])
@@ -201,6 +212,18 @@ def calendar(app: Any, today: date, gaps: list[str], days: int = 14) -> list[dic
             seen.add(k)
             keep.append(x)
     return keep
+
+
+SKIP_EVENTS = ("cftc", "speculative net", "api weekly", "baker hughes", "redbook")
+
+
+def utc_to_et(when: str) -> str:
+    """ConvexValue's calendar time is UTC ('2026-12-08T13:30' = 08:30 ET) -> 'YYYY-MM-DD HH:MM' Eastern."""
+    try:
+        t = datetime.fromisoformat(when[:16].replace(" ", "T")).replace(tzinfo=ZoneInfo("UTC"))
+    except ValueError:
+        return when[:16]
+    return t.astimezone(ET).strftime("%Y-%m-%d %H:%M")
 
 
 def rr_history(session: Any, symbol: str) -> list[float]:  # noqa: ANN401
