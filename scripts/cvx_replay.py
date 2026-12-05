@@ -246,6 +246,13 @@ CONV = {
 }
 TEST_NAMES = ["1 Fly @ vanna top", "2 Fly @ gamma zero", "3 Fly @ vanna bottom", "4 Fly @ gamma zero +1SD",
               "5 Credit spread", "6 Debit 1:5", "7 Old fly"]
+# 2026-12-05 v2 variants (Mithil 12/05 plan C9; scored beside the seven, never added to their total):
+#   "2s Fly @ spot"      the test-2 fly at the same trigger minute, centred on spot (r5) instead of the gamma zero -
+#                        the 12/05 rebuild found the zero line worse than spot as a close target before 13:00.
+#   "F Flies 1-4, spread <= 40"  tests 1-4 kept only when the SPX / SPY / QQQ magnet spread at entry is <= 40 SPX pts
+#                        (claude/trifecta-agreement-test-20261205.md: spread > 40 -> next hour ~1.7x wider, 14 sessions).
+V2_EXTRA = ["2s Fly @ spot", "F Flies 1-4, spread <= 40"]
+SPREAD_MAX = 40.0
 # Starting point of the running total: Mon 10/26 + Tue 10/27, scored on the ToS minute log, VOLUME basis,
 # 1 contract per signal, $50k book (the table Mithil keeps). Per test: (n, risk $, P/L $).
 SEED = {"since": "2026-10-26", "basis": "vol", "label": "Mon 10/26 + Tue 10/27 (ToS feed, volume basis)",
@@ -646,7 +653,60 @@ def render_end_card(lines, day_iso, out_dir):
 
 
 # ------------------------------------------------------------------ stage 4: seven locked tests
-def seven_tests(cols, quotes, spx_flow, basis, proj=None, v2=False):
+def magnet_spread(flow, oi, minutes):
+    """{minute: SPX / SPY / QQQ magnet spread in SPX points, or None} from the minute log + the 09:31 0DTE OI (2026-12-05).
+    Magnet = the strike with the most positive naive dealer gamma (OI + volume so far, calls +, puts -) within
+    max(0.3%, ATM IV x sqrt(T)) of price - the cockpit tile's rule (trCalc). SPY / QQQ scaled by SPX / their price."""
+    out = {}
+    for m in minutes:
+        T = max(960 - m, 10) / 525600.0
+        mags, spx = {}, None
+        for s in SYMS:
+            snaps = (flow.get(s) or {})
+            j = None
+            for q in range(4):
+                j = snaps.get(hh(m - q))
+                if j:
+                    break
+            book = (oi.get(s) or {}).get("oi")
+            if not j or not book or not j.get("x"):
+                continue
+            S = j["x"]
+            idx = {float(k): i for i, k in enumerate(j["k"])}
+
+            def col(f, i):
+                v = j.get(f)
+                return (v[i] if v is not None and i is not None else 0) or 0
+            q0 = min(range(len(j["k"])), key=lambda i: abs(j["k"][i] - S))
+            iv_atm = ((col("ci", q0) or 0) + (col("pi", q0) or 0)) / 2 or 0.2
+            reach = max(0.003, min(iv_atm, 3) * math.sqrt(T)) * S
+            best, bv = None, 0.0
+            for ks, (coi, poi) in book.items():
+                k = float(ks)
+                if abs(k - S) > reach:
+                    continue
+                i = idx.get(k)
+                g = 0.0
+                for iv, qn, sg in ((col("ci", i), (coi or 0) + col("cv", i), 1), (col("pi", i), (poi or 0) + col("pv", i), -1)):
+                    if not qn or not iv or iv <= 0:
+                        continue
+                    iv = min(3.0, max(0.03, iv))
+                    d1 = (math.log(S / k) + 0.5 * iv * iv * T) / (iv * math.sqrt(T))
+                    g += sg * qn * math.exp(-d1 * d1 / 2) / (S * iv * math.sqrt(T))
+                if g > bv:
+                    best, bv = k, g
+            if s == "SPX":
+                spx = S
+            mags[s] = (best, S)
+        if spx is None or len(mags) < 3 or any(v[0] is None for v in mags.values()):
+            out[m] = None
+            continue
+        eq = [k * spx / S for k, S in mags.values()]
+        out[m] = round(max(eq) - min(eq), 1)
+    return out
+
+
+def seven_tests(cols, quotes, spx_flow, basis, proj=None, v2=False, spread=None):
     """v1: levels = the map column at the minute. v2 (2026-12-03): levels = the page's projected 15:50 column read at
     the latest replay step <= the minute (proj = {minute: {"gz","vz","gpk"}}); test 7 exits at -$300 / +$600;
     every trade pays V2_COST per contract per side; P/L reported net."""
@@ -758,18 +818,24 @@ def seven_tests(cols, quotes, spx_flow, basis, proj=None, v2=False):
             trans = [z for z in (x["gz"], x["vt"], x["vb"]) if z is not None]
             if any(abs(x["S"] - z) <= 5 for z in trans):
                 w = 25 if m < 660 else 20
+                sp_m = (spread or {}).get(m)
                 for name, K in (("1 Fly @ vanna top", x["vt"]), ("2 Fly @ gamma zero", x["gz"]), ("3 Fly @ vanna bottom", x["vb"])):
                     if K is None:
                         continue
                     t = run_trade(name, m, fly_legs(r5(K), w, x["S"]), fly_exit, 930)
                     if t:
-                        t.update(level=round(K, 1), spot=x["S"])
+                        t.update(level=round(K, 1), spot=x["S"], spread=sp_m)
                         trades.append(t)
+                    if v2 and name.startswith("2"):   # variant 2s: same minute, same width, centred on spot
+                        t = run_trade("2s Fly @ spot", m, fly_legs(r5(x["S"]), w, x["S"]), fly_exit, 930)
+                        if t:
+                            t.update(level=r5(x["S"]), spot=x["S"], spread=sp_m)
+                            trades.append(t)
                 sd = sd_at(m)
                 if x["gz"] is not None and sd and abs(x["S"] - x["gz"]) >= sd:
                     t = run_trade("4 Fly @ gamma zero +1SD", m, fly_legs(r5(x["gz"]), w, x["S"]), fly_exit, 930)
                     if t:
-                        t.update(level=round(x["gz"], 1), spot=x["S"])
+                        t.update(level=round(x["gz"], 1), spot=x["S"], spread=sp_m)
                         trades.append(t)
                 trades.append({"test": "_trigger", "in": hh(m), "spot": x["S"], "near": [round(z, 1) for z in trans if abs(x["S"] - z) <= 5],
                                "sd": sd and round(sd, 1), "gz": x["gz"] and round(x["gz"], 1)})
@@ -840,11 +906,16 @@ def seven_tests(cols, quotes, spx_flow, basis, proj=None, v2=False):
         return (25 - t.get("credit", 0)) * 100
 
     summary = []
-    for n in TEST_NAMES:
-        ts = [t for t in trades if t["test"] == n and "pl" in t]
+    for n in TEST_NAMES + (V2_EXTRA if v2 else []):
+        if n.startswith("F "):   # tests 1-4 kept only when the magnet spread at entry is known and <= SPREAD_MAX
+            ts = [t for t in trades if t["test"] in TEST_NAMES[:4] and "pl" in t and t.get("spread") is not None
+                  and t["spread"] <= SPREAD_MAX]
+        else:
+            ts = [t for t in trades if t["test"] == n and "pl" in t]
         summary.append({"test": n, "n": len(ts), "risk": round(sum(risk(t) for t in ts)), "pl": round(sum(t["pl"] for t in ts)),
                         "wins": sum(1 for t in ts if t["pl"] > 0)})
-    tot = {"n": sum(s["n"] for s in summary), "risk": sum(s["risk"] for s in summary), "pl": sum(s["pl"] for s in summary)}
+    core = [s for s in summary if s["test"] in TEST_NAMES]
+    tot = {"n": sum(s["n"] for s in core), "risk": sum(s["risk"] for s in core), "pl": sum(s["pl"] for s in core)}
     tot["pct50k"] = round(tot["pl"] / 50000 * 100, 2)
     return {"basis": basis, "conv": CONV, "trades": trades, "summary": summary, "total": tot,
             "version": 2 if v2 else 1, **({"cost_per_contract_side": V2_COST, "old_fly_exit": [V2_STOP, V2_TAKE]} if v2 else {})}
@@ -922,8 +993,16 @@ def tests_table(rows):
         out.append("<tr><td>%s</td><td>%d</td><td>$%s</td><td class='%s'>%s</td><td>%s</td><td class='%s'>%+.2f%%</td></tr>"
                    % (name, n, fmt(rk), cls, money(pl) if n else "–", money(pl / n) if n else "–", cls, pl / BOOK * 100))
     cls = "up" if tp > 0 else "dn" if tp < 0 else ""
-    out.append("<tr><td><b>TOTAL (all 7)</b></td><td><b>%d</b></td><td><b>$%s</b></td><td class='%s'><b>%s</b></td><td></td><td class='%s'><b>%+.2f%%</b></td></tr></table></div>"
+    out.append("<tr><td><b>TOTAL (all 7)</b></td><td><b>%d</b></td><td><b>$%s</b></td><td class='%s'><b>%s</b></td><td></td><td class='%s'><b>%+.2f%%</b></td></tr>"
                % (tn, fmt(tr), cls, money(tp), cls, tp / BOOK * 100))
+    for name in V2_EXTRA:   # 2026-12-05 v2 variants: shown under the total, never added to it
+        if name not in rows:
+            continue
+        n, rk, pl = rows[name]
+        cls = "up" if pl > 0 else "dn" if pl < 0 else ""
+        out.append("<tr><td><i>variant: %s</i></td><td>%d</td><td>$%s</td><td class='%s'>%s</td><td>%s</td><td class='%s'>%+.2f%%</td></tr>"
+                   % (name, n, fmt(rk), cls, money(pl) if n else "–", money(pl / n) if n else "–", cls, pl / BOOK * 100))
+    out.append("</table></div>")
     return "".join(out)
 
 
@@ -1214,7 +1293,7 @@ def running_tests(out_root, day_iso):
 def running_tests_v2(out_root, day_iso):
     """Seven tests v2 totals, restarted (Mithil 12/01 "Restart as v2"): live nights from V2_SINCE_LIVE, and the
     10/28 -> back-fill kept apart as IN-SAMPLE (the v2 rules were chosen after seeing those days)."""
-    acc = {k: {b: {n: [0, 0, 0] for n in TEST_NAMES} for b in BASES} for k in ("live", "insample")}
+    acc = {k: {b: {n: [0, 0, 0] for n in TEST_NAMES + V2_EXTRA} for b in BASES} for k in ("live", "insample")}
     days = {"live": [], "insample": []}
     for p in sorted(out_root.glob("2*/seven_tests_v2.json")):
         d = p.parent.name
@@ -1652,11 +1731,17 @@ def main():
                           data, out_dir, args.step, gap)
         log("browser done in %ss, hook %s, view %s" % (res["browser_s"], res["hook_ok"], res.get("view_state")))
         tests_v2 = {}
+        try:   # 2026-12-05: SPX / SPY / QQQ magnet spread for the v2 variant "F" (only the fly trigger window)
+            spread = magnet_spread(flow, ex["oi"], range(600, 781))
+        except Exception as exc:
+            log("magnet spread failed: %s" % exc)
+            spread = {}
         for b in BASES:
             pl = proj_levels(res.get("proj15"), b)
             if pl:
-                tests_v2[b] = seven_tests([], ex["q"], spx, b, proj=pl, v2=True)
+                tests_v2[b] = seven_tests([], ex["q"], spx, b, proj=pl, v2=True, spread=spread)
         tests_v2["_meta"] = {"in_sample": day_iso < V2_SINCE_LIVE, "steps": len(res.get("proj15") or {}),
+                             "spread_minutes": sum(1 for v in spread.values() if v is not None),
                              "written": et_now().strftime("%Y-%m-%d %H:%M"), "mode": "v2-only back-fill" if args.v2_only else "nightly"}
         with open(out_dir / "seven_tests_v2.json", "w", encoding="utf-8") as fh:
             json.dump(tests_v2, fh, separators=(",", ":"))
