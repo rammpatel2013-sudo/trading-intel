@@ -917,6 +917,8 @@ def build_server(
     lean_tools.register(mcp, settings, session_factory)
     from trading_intel.mcp import bars_tools  # intraday candles get_bars (2026-12-04)
     bars_tools.register(mcp, settings, session_factory)
+    from trading_intel.mcp import auction_tools  # auction and options read, ES / NQ (2026-12-05)
+    auction_tools.register(mcp, settings, session_factory)
 
     return mcp
 

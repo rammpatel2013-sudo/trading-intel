@@ -115,4 +115,22 @@ class Bars1m(Base):
     volume: Mapped[float | None] = mapped_column(Float)  # shares
 
 
-FLOW_TABLES = (FlowUndDaily, FlowChart15s, OdFlowDaily, Bars1m)
+class Bars15m(Base):
+    """15-minute bars, 24 hours (2026-12-05, auction read): ES / NQ futures (FMP ESUSD / NQUSD, front month
+    continuous) + the cash indexes SPX / NDX (FMP ^GSPC / ^NDX) for the futures basis. FMP serves futures only at
+    15 min and up (1 min / 5 min come back empty), so this is its own grain (rule 8), not bars_1m."""
+
+    __tablename__ = "bars_15m"
+
+    symbol: Mapped[str] = mapped_column(String(16), primary_key=True)
+    ts: Mapped[datetime] = mapped_column(DateTime, primary_key=True)  # naive Eastern, bar start
+    source: Mapped[str] = mapped_column(String(16), primary_key=True)
+    open: Mapped[float | None] = mapped_column(Float)
+    high: Mapped[float | None] = mapped_column(Float)
+    low: Mapped[float | None] = mapped_column(Float)
+    close: Mapped[float | None] = mapped_column(Float)
+    volume: Mapped[float | None] = mapped_column(Float)  # contracts (futures) / shares (index: 0)
+    ingested_at: Mapped[datetime | None] = mapped_column(DateTime)  # eastern_now()
+
+
+FLOW_TABLES = (FlowUndDaily, FlowChart15s, OdFlowDaily, Bars1m, Bars15m)
