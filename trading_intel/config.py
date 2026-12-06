@@ -174,6 +174,7 @@ class Settings(BaseSettings):
     TAS_SPX_TAPE_MIN_PREMIUM: float = 5_000.0  # SPX/SPXW + (2026-11-21) SPY/QQQ prints kept from this $ (retail 0DTE, put buy-ratio, strike ridge); single stocks use TAS_MIN_PREMIUM
     TAS_INDEX_MIN_PREMIUM: float = 250_000.0  # un-exclude big index prints >= this $ (SPX/SPXW; ETFs use 0.4x)
     TAS_CROWD_AGG: bool = True  # 2026-11-13 #97: every SPX/SPXW print (any size) summed per minute x strike into tas_crowd_minute (whales vs crowd); no extra Convex calls
+    TAS_UNUSUAL: bool = True  # 2026-12-05 MOD case: every single-stock print counted per contract; rule v1 flags -> tas_unusual_contract (trading_intel/flow/unusual_contracts.py); no extra vendor calls
     TAS_WHALE_MIN_SIZE: int = 20  # #97: a print of >= this many contracts is a 'whale', smaller = 'crowd'
 
     # ── Daily AM report ───────────────────────────────────────────────

@@ -1985,6 +1985,79 @@ class TasCrowdMinute(Base):
     last_ts: Mapped[datetime | None] = mapped_column(DateTime)
 
 
+class TasUnusualContract(Base):
+    """Unusual single-stock contracts (2026-12-05, 0099): MOD-like flow caught from EVERY tape print.
+
+    ``tas_capture_job`` adds every single-stock print (any size) to a running count per contract in memory
+    (trading_intel/flow/unusual_contracts.py); a contract that passes rule v1 - lots >= 100, >= 3x its open interest
+    before today (newest chain-bank close) and >= 5% of the name's normal day (compass_daily.opt_vol20) - gets ONE
+    row per day here, its totals growing every poll. ``build`` = flagged on the previous session too. ``oi_next`` /
+    ``oi_read`` = the next session's chain-bank OI (opened / closed / mixed), filled by scripts/unusual_contracts.py
+    --eod. Lots are all prints, not the $25k tape: can't be rebuilt (raw-dagger). Descriptive only (rule 4).
+    """
+
+    __tablename__ = "tas_unusual_contract"
+    __table_args__ = (
+        UniqueConstraint("trade_date", "root", "expiry", "strike", "cp", name="uq_tas_unusual_contract"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    trade_date: Mapped[date] = mapped_column(Date, index=True)
+    root: Mapped[str] = mapped_column(String(8))           # option root (MOD, MOD1 = adjusted)
+    expiry: Mapped[date] = mapped_column(Date)
+    strike: Mapped[float] = mapped_column(Float)
+    cp: Mapped[str] = mapped_column(String(1))
+    symbol: Mapped[str] = mapped_column(String(16))        # the stock (MOD for root MOD1)
+    lots: Mapped[int] = mapped_column(Integer, default=0)  # contracts traded today so far, every print
+    buy_lots: Mapped[int] = mapped_column(Integer, default=0)   # printed at / near the ask
+    sell_lots: Mapped[int] = mapped_column(Integer, default=0)  # printed at / near the bid
+    n_prints: Mapped[int] = mapped_column(Integer, default=0)
+    premium_usd: Mapped[float | None] = mapped_column(Float)
+    avg_price: Mapped[float | None] = mapped_column(Float)
+    spot: Mapped[float | None] = mapped_column(Float)      # stock price at the last print
+    oi_prev: Mapped[int | None] = mapped_column(Integer)   # open interest before today (chain bank)
+    x_oi: Mapped[float | None] = mapped_column(Float)      # lots / max(oi_prev, 1)
+    name_vol20: Mapped[float | None] = mapped_column(Float)    # the name's normal day, contracts (all strikes)
+    pct_name: Mapped[float | None] = mapped_column(Float)      # lots as % of the normal day
+    otm_pct: Mapped[float | None] = mapped_column(Float)       # % out of the money (negative = in the money)
+    dte: Mapped[int | None] = mapped_column(Integer)
+    first_ts: Mapped[datetime | None] = mapped_column(DateTime)    # first print today (ET)
+    last_ts: Mapped[datetime | None] = mapped_column(DateTime)     # newest print counted (restart guard)
+    flagged_ts: Mapped[datetime | None] = mapped_column(DateTime)  # when the rule was first met
+    peak_min_lots: Mapped[int | None] = mapped_column(Integer)    # most lots in any one minute today
+    peak_min_prints: Mapped[int | None] = mapped_column(Integer)  # trades in that minute (clips = worked order)
+    peak_min_ts: Mapped[datetime | None] = mapped_column(DateTime)  # that minute (ET)
+    spread_lots: Mapped[int | None] = mapped_column(Integer)      # lots marked as spread legs (structure / hedge)
+    bid: Mapped[float | None] = mapped_column(Float)              # last quote seen with a print
+    ask: Mapped[float | None] = mapped_column(Float)
+    iv: Mapped[float | None] = mapped_column(Float)               # last implied volatility seen
+    # context, filled by scripts/unusual_feed.py (trading_intel/flow/unusual_context.py) - 2026-12-05 evening
+    accum_days: Mapped[int | None] = mapped_column(Integer)       # earlier sessions (of 5) this line traded >= its OI
+    prem_x_name: Mapped[float | None] = mapped_column(Float)      # premium / the name's 20-day average daily premium
+    trend: Mapped[str | None] = mapped_column(String(80))         # e.g. "above 8/21/50/200 - 50 rising - reclaimed 50"
+    trend_ok: Mapped[bool | None] = mapped_column(Boolean)        # trend agrees with the side (calls up / puts down)
+    ext_atr: Mapped[float | None] = mapped_column(Float)          # (price - 21-day average) / 14-day ATR
+    market: Mapped[str | None] = mapped_column(String(8))         # market gate colour that day
+    gamma_level: Mapped[float | None] = mapped_column(Float)      # strike with the most gamma near the price
+    vanna_level: Mapped[float | None] = mapped_column(Float)      # strike with the most vanna near the price
+    invalid_px: Mapped[float | None] = mapped_column(Float)       # thesis-wrong price: 20-day low (calls) / high (puts)
+    next_earn: Mapped[date | None] = mapped_column(Date)          # next earnings (known, or last + 91 days)
+    earn_est: Mapped[bool | None] = mapped_column(Boolean)        # next_earn is an estimate
+    confluence: Mapped[int | None] = mapped_column(Integer)       # checks met: flow, trend, market, levels, entry (0-5)
+    informed: Mapped[int | None] = mapped_column(Integer)         # MOD-like pattern score 0-8
+    informed_tags: Mapped[str | None] = mapped_column(String(160))
+    close_day: Mapped[float | None] = mapped_column(Float)        # stock close that day
+    move_1d: Mapped[float | None] = mapped_column(Float)          # stock % move to the next close (what happened next)
+    move_5d: Mapped[float | None] = mapped_column(Float)          # ... to the 5th close after
+    ctx_at: Mapped[datetime | None] = mapped_column(DateTime)
+    build: Mapped[bool | None] = mapped_column(Boolean)            # flagged on the previous session too
+    rule: Mapped[str | None] = mapped_column(String(8))
+    oi_next: Mapped[int | None] = mapped_column(Integer)       # next session's chain-bank OI
+    oi_read: Mapped[str | None] = mapped_column(String(8))     # opened / closed / mixed
+    source: Mapped[str] = mapped_column(String(16), default="convex_tape")
+    ingested_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
 class FinraDixDaily(Base):
     """Our own DIX from FINRA's free daily short-volume file (2026-11-13 overnight, Phase 6, ADR-008).
 

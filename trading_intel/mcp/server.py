@@ -919,6 +919,8 @@ def build_server(
     bars_tools.register(mcp, settings, session_factory)
     from trading_intel.mcp import auction_tools  # auction and options read, ES / NQ (2026-12-05)
     auction_tools.register(mcp, settings, session_factory)
+    from trading_intel.mcp import unusual_tools  # unusual contracts, MOD-like flow (2026-12-05, 0099)
+    unusual_tools.register(mcp, settings, session_factory)
 
     return mcp
 

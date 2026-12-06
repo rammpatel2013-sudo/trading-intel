@@ -415,6 +415,18 @@ def run(
             session.rollback()
             bound.warning("tas_capture.crowd_failed", error=str(exc))
 
+    # Unusual contracts (2026-12-05, MOD case): every single-stock print, any size, counted per contract in memory;
+    # contracts >= 100 lots, >= 3x their open interest and >= 5% of the name's normal day go to tas_unusual_contract.
+    if getattr(settings, "TAS_UNUSUAL", False):
+        try:
+            from trading_intel.flow import unusual_contracts
+            n_unusual = unusual_contracts.capture(session, df, trade_date=session_day)
+            if n_unusual:
+                bound.info("tas_capture.unusual", rows=n_unusual)
+        except Exception as exc:  # the raw capture below must never fail because of the scan
+            session.rollback()
+            bound.warning("tas_capture.unusual_failed", error=str(exc))
+
     # Gap check (2026-11-05): the pull is the newest `limit` prints. If its OLDEST print is newer than the
     # previous poll's NEWEST, the seconds in between were never seen -> logged as tas_capture.gap.
     tsr = pd.to_datetime(df.get("time"), errors="coerce").dropna()

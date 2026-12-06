@@ -422,6 +422,13 @@ def run_score() -> dict:
 
 
 def run_once(sf: Callable, trade_date: date, now_m: int, whale_min: int, final: bool) -> dict:
+    try:                                           # 2026-12-05 Unusual tab files (scripts/unusual_feed.py); never stops this feed
+        if str(HERE) not in sys.path:
+            sys.path.insert(0, str(HERE))
+        import unusual_feed
+        unusual_feed.run(sf, trade_date)
+    except Exception as exc:  # noqa: BLE001
+        print(f"whales_feed.unusual ERROR: {str(exc)[:200]}", flush=True)
     try:                                           # 2026-11-21 C3: VIX in lots; never stops the SPX feed
         run_vix(sf, trade_date, now_m, whale_min)
     except Exception as exc:  # noqa: BLE001

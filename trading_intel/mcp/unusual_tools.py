@@ -1,0 +1,107 @@
+"""unusual_tools.py - created 2026-12-05. MCP tool get_unusual_contracts: the history of MOD-like flow.
+
+    get_unusual_contracts   flagged single-stock contracts for one session (default: the newest) or a whole window,
+                            filtered by size, times open interest, share of the name's normal day, premium, calls /
+                            puts, a name, or BUILD only. Reads tas_unusual_contract (written live by tas_capture_job,
+                            rule v1 in trading_intel/flow/unusual_contracts.py) and fills the next-day OI check when
+                            the next chain-bank close has landed.
+[stated] Mithil 12/05: "just history that i can call using mcp". Descriptor, not a signal (rule 4).
+"""
+from __future__ import annotations
+
+from datetime import date
+from typing import Any
+
+from sqlalchemy import select
+
+from trading_intel.flow import unusual_contracts as U
+from trading_intel.memory.models import TasUnusualContract
+
+
+def _num(v: Any) -> Any:  # noqa: ANN401
+    return round(v, 2) if isinstance(v, float) else v
+
+
+def unusual(session: Any, *, day: str | None = None, days: int = 1, symbol: str | None = None,  # noqa: ANN401
+            min_lots: int = 0, min_x_oi: float = 0.0, min_pct_name: float = 0.0, min_premium: float = 0.0,
+            cp: str | None = None, build_only: bool = False, min_dte: int = 0, min_otm_pct: float | None = None,
+            min_peak_pct: float = 0.0, min_informed: int = 0, min_confluence: int = 0,
+            limit: int = 100) -> dict[str, Any]:
+    end = session.execute(select(TasUnusualContract.trade_date).order_by(
+        TasUnusualContract.trade_date.desc()).limit(1)).scalar()
+    if day:
+        end = date.fromisoformat(day)
+    if end is None:
+        return {"found": False, "note": "no flagged contracts stored yet (collection started 2026-12-07)"}
+    sessions = [d for (d,) in session.execute(select(TasUnusualContract.trade_date).where(
+        TasUnusualContract.trade_date <= end).distinct().order_by(TasUnusualContract.trade_date.desc())
+        .limit(max(1, int(days)))).all()]
+    for d in sessions:                       # next-day OI check, if the next close has landed
+        try:
+            U.fill_next_oi(session, d)
+        except Exception:  # noqa: BLE001 - reading must not fail on the fill
+            session.rollback()
+    rows = []
+    for d in sessions:
+        for r in U.day_rows(session, d):
+            if symbol and r["symbol"] != symbol.upper():
+                continue
+            if cp and r["cp"] != cp.upper()[:1]:
+                continue
+            if build_only and not r["build"]:
+                continue
+            if (r["lots"] or 0) < min_lots or (r["x_oi"] or 0) < min_x_oi or (r["premium_usd"] or 0) < min_premium:
+                continue
+            if min_pct_name and (r["pct_name"] is None or r["pct_name"] < min_pct_name):
+                continue
+            if (r["dte"] or 0) < min_dte:
+                continue
+            if min_otm_pct is not None and (r["otm_pct"] is None or r["otm_pct"] < min_otm_pct):
+                continue
+            if min_peak_pct and (100.0 * (r["peak_min_lots"] or 0) / max(r["lots"] or 1, 1)) < min_peak_pct:
+                continue
+            if (r.get("informed") or 0) < min_informed or (r.get("confluence") or 0) < min_confluence:
+                continue
+            rows.append({k: _num(v) for k, v in r.items() if k not in ("source", "ingested_at", "rule")})
+    rows.sort(key=lambda d: (-(d.get("informed") or 0), not d.get("build"), -(d.get("x_oi") or 0)))
+    rows = rows[:max(1, int(limit))]
+    return {"found": bool(rows), "sessions": [d.isoformat() for d in sessions], "count": len(rows),
+            "rule": f"{U.RULE}: >= {U.MIN_LOTS} lots, >= {U.X_OI:g}x open interest before the day, >= "
+                    f"{U.NAME_SHARE * 100:g}% of the name's normal day (no normal day on file: >= {U.NO_BASE_LOTS} lots)",
+            "columns": "lots = contracts that day from every print; buy/sell_lots = at the ask / at the bid; oi_prev = "
+                       "open interest before the day; x_oi = lots / oi_prev; pct_name = lots as % of the name's 20-day "
+                       "average option contracts; otm_pct = % out of the money; peak_min_lots / peak_min_prints / peak_min_ts = "
+                       "the busiest single minute (lots, trades, time) - many clips in one minute = an order worked "
+                       "in pieces; build = flagged the session before or the line traded >= its OI on an earlier day; "
+                       "informed (0-8) + informed_tags = MOD-like pattern (otm, bought, single-leg, no earnings near, "
+                       "calm stock, worked / repeated, 7-150 days, big for the stock) - a pattern, not proof; "
+                       "confluence (0-5) = flow + trend (trend / trend_ok, ext_atr) + market gate + a gamma / vanna "
+                       "level between price and strike + not stretched; invalid_px = 20-day low (calls) / high (puts); "
+                       "next_earn (earn_est = estimated); move_1d / move_5d = what the stock did next; "
+                       "oi_next / oi_read = next session's open interest (opened / closed / mixed)",
+            "rows": rows}
+
+
+def register(mcp: Any, settings: Any, session_factory: Any) -> None:  # noqa: ANN401, ARG001
+    """Wire get_unusual_contracts into the MCP server (called from server.py)."""
+
+    @mcp.tool()
+    def get_unusual_contracts(day: str | None = None, days: int = 1, symbol: str | None = None,
+                              min_lots: int = 0, min_x_oi: float = 0.0, min_pct_name: float = 0.0,
+                              min_premium: float = 0.0, cp: str | None = None, build_only: bool = False,
+                              min_dte: int = 0, min_otm_pct: float | None = None, min_peak_pct: float = 0.0,
+                              min_informed: int = 0, min_confluence: int = 0, limit: int = 100) -> dict[str, Any]:
+        """MOD-like unusual single-stock option contracts caught from EVERY tape print (not only $25k prints).
+        Rule v1: >= 100 lots, >= 3x the open interest before the day, >= 5% of the name's normal day. ``day``
+        YYYY-MM-DD (default newest session) and ``days`` sessions back; filters: symbol, min_lots, min_x_oi,
+        min_pct_name (%), min_premium ($), cp 'C'/'P', build_only (flagged on the session before too), min_dte,
+        min_otm_pct (% out of the money), min_peak_pct (share of the day's lots in its busiest minute), min_informed
+        (MOD-like pattern score 0-8; 6+ = the pattern seen before deal news), min_confluence (0-5). Rows come sorted
+        by the MOD-like score. Each row also carries trend, levels, earnings, and what the stock did next. Each row has
+        lots, bought / sold lots, premium, open interest before and the next day (opened / closed), % of the name's
+        normal day, % out of the money, days to expiry and the time it was flagged. Descriptor, not a signal."""
+        with session_factory() as s:
+            return unusual(s, day=day, days=days, symbol=symbol, min_lots=min_lots, min_x_oi=min_x_oi,
+                           min_pct_name=min_pct_name, min_premium=min_premium, cp=cp, build_only=build_only,
+                           min_dte=min_dte, min_otm_pct=min_otm_pct, min_peak_pct=min_peak_pct,
+                           min_informed=min_informed, min_confluence=min_confluence, limit=limit)
