@@ -50,6 +50,18 @@ that queries `from:(<allowlist>) newer_than:<since>`, saves each body + attachme
 attachments already flow through `extract_text`. High-value senders (SSR, Jaguar,
 Meditation, Gator) attach PDFs — the attachment path matters most for them.
 
+## Ninya research sheet lane (added 2026-12-05)
+
+- Source: the public "Ninya Data" Google Sheet, tab Research_EN — one row per bank / desk note
+  (date, bank, author, title, one-line takeaway) with a public Drive PDF. No login needed.
+- Morning `letters_fetch` (08:50, no model): `letters/ninya.sync` reads the sheet, downloads only
+  PDFs not yet stored (dedup by Drive id in `documents.path`), writes `documents` (source `ninya`,
+  kind `methodology`) + `chunks` with no embedding. Chunk 0 = the sheet row, so a scanned PDF still
+  keeps its takeaway. At most 150 new PDFs per run (first run back-fills ~110).
+- Night `letters_tag` (23:00, local Ollama): `letters/ninya.embed_missing` fills the embeddings, so
+  `search_knowledge` finds them by the next morning.
+- Catch-up read of the first 110: project doc `claude/ninya-research-digest-20261205.md`.
+
 ## The one hard constraint
 
 There is no unified feed for ~55 heterogeneous funds. From the tracker they split into

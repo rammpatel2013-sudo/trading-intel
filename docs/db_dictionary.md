@@ -181,8 +181,8 @@ aware UTC instant. `themes.scope` is VARCHAR in the DB, Enum in the ORM.
 | `newsletter_levels` | source × day × level | source+as_of+name | `as_of` | letters_fetch | Gmail + Ollama | LLM |
 | `newsletter_scenarios` | source × day × scenario | source+as_of+idx | `as_of` | letters_fetch | Gmail + Ollama | LLM |
 | `jaguar_trades` | one Jaguar trade (position) | trade_date+symbol+structure | `trade_date` | letters_fetch (jaguar/trade_store.py); scripts/jaguar_trades_load.py (JSON from the daily email read) | Gmail: Jaguar MPT + JaguarLive emails, rule-based parse | manual |
-| `documents` | one ingested document | sha256 | `ingested_at` timestamptz | pdf_pipeline, filings_fetch | PDFs, EDGAR | raw |
-| `chunks` | one text chunk + embedding | document_id+chunk_idx | `date` | pdf_pipeline, sync_knowledge | documents | derived |
+| `documents` | one ingested document (source `ninya` = Ninya research-sheet PDFs, path `ninya/<drive_id>/<date> <bank> - <title>`) | sha256 | `ingested_at` timestamptz | pdf_pipeline, filings_fetch, letters_fetch (letters/ninya) | PDFs, EDGAR, Ninya Google Sheet + Drive | raw |
+| `chunks` | one text chunk + embedding (ninya: chunk 0 = the sheet row, `date` = report date; embedding filled at night by letters_tag) | document_id+chunk_idx | `date` | pdf_pipeline, sync_knowledge, letters_fetch / letters_tag (letters/ninya) | documents | derived |
 | `watchlist_entries` | symbol per source doc | symbol+source_doc_id (NULLS NOT DISTINCT) | — | research ingest | PDFs + Ollama | LLM |
 | `filing_holdings` | fund × quarter × CUSIP | cik+period+cusip | — | filings_fetch | FMP, EDGAR | raw |
 | `themes` | one theme name | name | — | research ingest | Ollama | LLM |

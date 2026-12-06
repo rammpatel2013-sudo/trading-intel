@@ -59,6 +59,7 @@ def _clock(*times: datetime):
 def _no_fetch(monkeypatch) -> None:
     """Stub both letter sources so run() touches no network."""
     monkeypatch.setattr(letters_fetch, "substack_sources", lambda: [])
+    monkeypatch.setattr(letters_fetch, "ninya_sync", lambda session: {"stored": 0})
     fake = types.ModuleType("trading_intel.letters.gmail_source")
     fake.fetch_new = lambda settings, root: []
     monkeypatch.setitem(sys.modules, "trading_intel.letters.gmail_source", fake)

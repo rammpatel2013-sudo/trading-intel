@@ -1,6 +1,7 @@
 """Scheduled job: fetch new Substack investor letters -> research watchlist + knowledge.
 
-Polls each configured Substack feed, saves genuinely-new posts as markdown under the
+Polls each configured Substack feed (and, since 2026-12-05, the Ninya research sheet ->
+``letters.ninya``), saves genuinely-new posts as markdown under the
 letters dir, then runs the EXISTING research ingestion
 (``memory.watchlist_ingest.ingest_folder``) so tickers land on the RESEARCH watchlist
 (``watchlist_entries``) and the knowledge/chunk pipeline indexes them. Idempotent:
@@ -35,6 +36,7 @@ from sqlalchemy.orm import Session
 from trading_intel.config import Settings, get_settings
 from trading_intel.letters import substack
 from trading_intel.letters.clean import clean_body
+from trading_intel.letters.ninya import sync as ninya_sync
 from trading_intel.letters.sources import substack_sources
 from trading_intel.memory.models import NewsletterLevel, NewsletterScenario, ResearchNote
 from trading_intel.memory.watchlist_ingest import ingest_folder
@@ -290,6 +292,14 @@ def run(
         bound.error("letters_fetch.notes_failed", err=str(exc), exc_info=True)
         notes = 0
 
+    # Ninya research archive (public Google Sheet + Drive PDFs) -> documents + chunks,
+    # text only, no model (2026-12-05). Embeddings are filled by the night run below.
+    try:
+        bound.info("letters_fetch.ninya", **ninya_sync(session))
+    except Exception as exc:  # noqa: BLE001 — a sheet / Drive miss must never abort the letters run
+        session.rollback()
+        bound.warning("letters_fetch.ninya_failed", err=str(exc), exc_info=True)
+
     # Jaguar's own trades (MPT lines + live-room "I bought ...") -> jaguar_trades. Rule-based, no LLM (2026-12-03).
     try:
         from trading_intel.jaguar.trade_store import log_trades
@@ -325,6 +335,17 @@ def run(
         session.rollback()
         bound.error("letters_fetch.signals_failed", err=str(exc), exc_info=True)
         signals = 0
+
+    try:
+        from trading_intel.letters.ninya import embed_missing
+
+        bound.info(
+            "letters_fetch.ninya_embedded",
+            chunks=embed_missing(session, llm, model=settings.EMBEDDING_MODEL),
+        )
+    except Exception as exc:  # noqa: BLE001 — embeddings are best-effort (needs Ollama)
+        session.rollback()
+        bound.warning("letters_fetch.ninya_embed_failed", err=str(exc), exc_info=True)
 
     try:
         result = ingest_folder(
