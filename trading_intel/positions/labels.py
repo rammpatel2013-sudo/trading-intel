@@ -91,11 +91,30 @@ LABELS: tuple[Label, ...] = (
     Label(date(2026, 11, 27), date(2027, 6, 17), 9500, "C", 6000, "far upside calls bought 11/27"),
     Label(date(2026, 11, 25), date(2027, 6, 17), 9000, "C", -4000, "far calls sold Tue/Wed"),
     Label(date(2026, 11, 25), date(2027, 1, 15), 8000, "C", -7000, "Jan calls sold Tue/Wed"),
+    # 2026-12-06 harvest (claude/x7d-vs-alma-20261206.md): the year-end put whale + Wed add, and the three Jan 8 2027
+    # packages (customer bought put spread + call spread(s) struck around the index). Nov 24/25 sizes read off the
+    # VS3D Positions-by-Strike bars (+-10%); the 11/30 five-leg print sizes are VS's own table.
+    Label(date(2026, 12, 3), date(2026, 12, 31), 7250, "P", 29000, "year-end put whale + 1,400 added Wed 12/2"),
+    Label(date(2026, 11, 30), date(2027, 1, 8), 7325, "P", -12500, "Jan 8 five-leg 11/30 (put spread, sold leg)"),
+    Label(date(2026, 11, 30), date(2027, 1, 8), 7350, "P", 12500, "Jan 8 five-leg 11/30 (put spread, bought leg)"),
+    Label(date(2026, 11, 30), date(2027, 1, 8), 7375, "C", 14000, "Jan 8 five-leg 11/30 (call spreads, bought leg)"),
+    Label(date(2026, 11, 30), date(2027, 1, 8), 7400, "C", -11000, "Jan 8 five-leg 11/30 (call spread, sold leg)"),
+    Label(date(2026, 11, 30), date(2027, 1, 8), 7425, "C", -3000, "Jan 8 five-leg 11/30 (call spread, sold leg)"),
+    Label(date(2026, 11, 30), date(2027, 1, 8), 7075, "P", -14000, "Jan 8 iron 11/25 (put spread, sold leg)"),
+    Label(date(2026, 11, 30), date(2027, 1, 8), 7100, "P", 13800, "Jan 8 iron 11/25 (put spread, bought leg)"),
+    Label(date(2026, 11, 30), date(2027, 1, 8), 7125, "C", 11000, "Jan 8 iron 11/25 (call spread, bought leg)"),
+    Label(date(2026, 11, 30), date(2027, 1, 8), 7150, "P", -6600, "Jan 8 iron 11/24 (put spread, sold leg)"),
+    Label(date(2026, 11, 30), date(2027, 1, 8), 7200, "C", 4700, "Jan 8 iron 11/24 (call spread, bought leg)"),
+    Label(date(2026, 11, 30), date(2027, 1, 8), 7250, "C", -4800, "Jan 8 iron 11/24 (call spread, sold leg)"),
 )
 
 # dealer gamma split by days to expiry VolSignals showed (sign only; Fri 11/27 close)
 VS_TENOR_SIGN = {"1-7": -1, "8-21": 1, "22-45": -1, "46-90": -1, "91-180": -1, ">180": -1}
-VS_TOTAL_GAMMA_BN = {date(2026, 11, 20): -3.7, date(2026, 11, 27): -4.3}  # dealer $bn per 1%
+VS_TOTAL_GAMMA_BN = {date(2026, 11, 20): -3.7, date(2026, 11, 27): -4.3, date(2026, 12, 3): -1.45}  # dealer $bn per 1%
+# where VolSignals' all-expiry dealer gamma changes sign (next session's expiry left out), index points (2026-12-06 harvest)
+VS_FLIP = {date(2026, 12, 3): 7500.0}
+# their single-line split on the same day: the Dec 31 7,250P alone vs everything else ($bn per 1%)
+VS_LINE_SPLIT = {date(2026, 12, 3): {"line": "2026-12-31 7250P", "line_bn": -1.60, "rest_bn": 0.15}}
 
 
 def tenor_bucket(dte: int) -> str:

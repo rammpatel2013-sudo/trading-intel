@@ -6,6 +6,10 @@
    reports/vs_reads/levels_YYYYMMDD.json; yesterday's levels scored on its SPX minute path (first touch: held /
    broke / untouched) -> reports/vs_reads/levels_score.json.
 3. VIX expiry ladder (R7): next VIX settlement, ITM by settle level -> reports/vs_reads/vix_expiry.json.
+4. (2026-12-07, X-harvest 12/06 plan 1.4 / 2.5-2.8) book read: signed all-expiry gamma curve + flip (scored vs
+   VolSignals), biggest line share, gamma at named levels, Fed-day card -> reports/vs_reads/book_read_YYYYMMDD.json,
+   flip_score.json; calm-v0 scored for finished sessions -> calm_score.json. The test cockpit's "Book read" card reads
+   the same numbers from scripts/cvxmap/data/test/book_reads.json (written here; scripts/ is bind-mounted on the NAS).
 
 Background scoring only: no cockpit card until the scores earn it (build-queue rule). Descriptor only (rule 4).
 Manual: ``python -m trading_intel.scheduler.jobs.vs_reads [--day YYYY-MM-DD] [--backfill N]``
@@ -29,6 +33,7 @@ from trading_intel.timeutils import eastern_today, is_trading_session
 
 log = structlog.get_logger(__name__)
 OUT_DIR = Path(__file__).resolve().parents[3] / "reports" / "vs_reads"
+CVX_DATA = Path(__file__).resolve().parents[3] / "scripts" / "cvxmap" / "data"
 
 
 def _load(p: Path, default):  # noqa: ANN001, ANN202
@@ -111,8 +116,50 @@ def run(session: Session, settings: Settings | None = None, *, day: date | None 
     except Exception as exc:  # noqa: BLE001
         session.rollback()
         res["vix_expiry"] = {"error": str(exc)[:200]}
+    try:
+        res["book_read"] = book_read_step(session, out, day, None if out_dir is None else out / "cvx_data")
+    except Exception as exc:  # noqa: BLE001
+        session.rollback()
+        res["book_read"] = {"error": str(exc)[:200]}
     bound.info("vs_reads.done", **{k: str(v)[:200] for k, v in res.items()})
     return res
+
+
+def book_read_step(session: Session, out: Path, day: date, data_dir: Path | None = None) -> dict:
+    """Book read + flip score + calm-v0 scores; one page feed for the test cockpit card."""
+    from trading_intel.positions import book_read as BR
+
+    data_dir = data_dir or CVX_DATA
+    br = BR.book_read(session, day)
+    if br.get("found"):
+        _save(out / f"book_read_{br['book_date'].replace('-', '')}.json", br)
+        fs = _load(out / "flip_score.json", {"days": {}})
+        fs["days"][br["book_date"]] = {"flip": br["flip"], "vs": br["flip_vs"], "gap": br["flip_vs_gap"],
+                                       "spot": br["spot"], "gamma_at_spot_bn": br["gamma_at_spot_bn"]}
+        gaps = [abs(v["gap"]) for v in fs["days"].values() if v.get("gap") is not None]
+        fs["vs_checks"] = {"n": len(gaps), "within_10": sum(1 for g in gaps if g <= 10)}
+        _save(out / "flip_score.json", fs)
+    cs = _load(out / "calm_score.json", {"rule": BR.CALM_RULE, "days": {}})
+    k = day - timedelta(days=1)
+    for _ in range(10):  # score the last finished sessions not scored yet
+        if is_trading_session(k) and k.isoformat() not in cs["days"]:
+            r = BR.calm_for_day(session, k, data_dir)
+            if r.get("result") not in ("no minute log", "short minute log"):
+                cs["days"][k.isoformat()] = r
+        k -= timedelta(days=1)
+    fired = [v for v in cs["days"].values() if v.get("fired")]
+    cs["tally"] = {"fired": len(fired), "calm": sum(1 for v in fired if v.get("result") == "calm"),
+                   "baseline_calm": sum(1 for v in cs["days"].values() if not v.get("fired") and v.get("result") == "calm"),
+                   "baseline_days": sum(1 for v in cs["days"].values() if not v.get("fired"))}
+    _save(out / "calm_score.json", cs)
+    feed = {"made": day.isoformat(), "read": br, "calm": {"rule": BR.CALM_RULE, "min_bn": BR.CALM_MIN_USD / 1e9,
+                                                          "tally": cs["tally"]}}
+    try:
+        _save(data_dir / "test" / "book_reads.json", feed)
+    except OSError:
+        pass
+    return {"found": br.get("found"), "flip": br.get("flip"), "flip_vs_gap": br.get("flip_vs_gap"),
+            "line": (br.get("line") or {}).get("contract"), "calm_tally": cs["tally"]}
 
 
 def backfill(session: Session, n: int, *, out_dir: Path | None = None) -> list[dict]:

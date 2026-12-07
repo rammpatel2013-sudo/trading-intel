@@ -73,6 +73,22 @@ def spot_on(session: Session, d: date) -> float | None:
     return None
 
 
+def close_on(session: Session, d: date) -> float | None:
+    """SPX official close of session ``d`` (quotes_daily). 2026-12-07 (X-harvest 1.1): the book row of session d is
+    the position at d's CLOSE, so its gamma is worked out at d's close - not at the spot of whenever the job runs
+    (the old ``spot_on(next book date)`` read a LATER session: 11/27 row carried Monday's 7,344.73, 12/02 and 12/03
+    both 7,406.41). Falls back to the last spot logged on d."""
+    try:
+        v = session.execute(
+            text("SELECT close FROM quotes_daily WHERE symbol = 'SPX' AND date = :d AND close IS NOT NULL"),
+            {"d": d},
+        ).scalar()
+    except Exception:
+        session.rollback()
+        v = None
+    return float(v) if v else spot_on(session, d)
+
+
 def atm_iv(book: dict[tuple, dict], spot: float | None) -> dict[tuple, float]:
     """{(root, expiry): ATM IV} = mean C/P IV at the strike nearest spot."""
     if not spot:

@@ -81,6 +81,13 @@ Mithil 12/03 after FZN Joe's "dealer position strike profile" (calls / puts / ne
 - Checked by hand 12/03 vs FZN Joe at 7430 13:15 (his calls +151 / puts -138 / net +13): our single legs +276 / -158 / +118; with all spreads +992 / -244 / +748; raw chain buy - sell would be +10,195. Spreads put 7430 in as the customer's short leg (7420/7430 bought, 7430/7435 sold).
 - Tests: `tests/cvxmap/test_ladder_feed.py` (6: sign rule, shapes, credit spread -> dealer long the short strike, fly, busy-second split, build shape + open).
 
+## Book read (BR, rules flip-v0 / calm-v0), added 2026-12-07
+Mithil 12/07 "build whole list" (X-harvest 12/06 plan 2.5-2.8; project doc `claude/x7d-vs-alma-20261206.md`).
+- **Button** "Book read" next to Building, **OFF by default**, display only (buildMap and every map number unchanged). Code `build/tg_bookread.js`, section 29 of `make_test_page.py`.
+- **Feed** `data/test/book_reads.json`, written each morning by the `vs_reads` job (`trading_intel/positions/book_read.py`) from the signed position book - no new container, 0 vendor calls.
+- **Card:** yellow pill = the most dealer-short contract and its share of the dealers' NET short gamma (VS 12/3: Dec 31 7,250P 110%); **Flip** = sign change of the all-expiry signed book with tomorrow's expiry left out, gap to VolSignals when we have their level (`labels.VS_FLIP`; scored in `reports/vs_reads/flip_score.json`); **bar strip** = dealer gamma across +-5% of price, red = hedging speeds moves, green = slows them, dashed = 50 / 200-day averages, flip, biggest line, biggest long strike; **Calm** (rule calm-v0) = today's 0DTE dealer gamma at spot (Flow panel F1) turned from <= 0 to >= +$1bn between 13:00 and 15:15 ET; scored next morning in `reports/vs_reads/calm_score.json` (30-min ranges after the fire <= 0.6x the morning's = calm); **Fed** rows 5 sessions before an FOMC day (priced straddle vs 2026 Fed days, ours where our 08:35 book has it, else VolSignals' 12/04 table).
+- Tests: `tests/positions/test_book_read.py`, `tests/scheduler/test_book_read_job.py`, `tests/bookread.js` (browser smoke).
+
 ## What gets recorded (`scripts/cvxmap/data/test/`, git-ignored)
 - `notes_YYYYMMDD.jsonl`: each "My read" note and each toggle change, with the time, the toggles, spot, Smile and basis.
 - `readouts_YYYYMMDD.jsonl`: **scoring v1** read-outs, one per 15-minute slot from 09:45 to 15:45 ET, **taken only while the test page is open**. Each holds production maths plus each maths toggle on its own (B2 16:00, B2 16:15, A5, B3, B6, B5, E2, D1, C2), each with Smile off and on. All use basis OI+vol, ledger off and the All book. Each read-out records:

@@ -29,11 +29,23 @@ from trading_intel.positions import book as B
 from trading_intel.positions import book_data as D
 from trading_intel.positions import book_events as E
 from trading_intel.positions import players as PL
+from trading_intel.positions import vs_reads as V
 from trading_intel.positions.book_card import card
 from trading_intel.timeutils import eastern_now, eastern_today
 
 log = structlog.get_logger(__name__)
 FIRST_BOOK = date(2026, 8, 1)
+STICKY_VETO = 0.3  # the tape must lean at least this hard AGAINST a named builder to keep its own read
+PRE_SESSIONS = 10  # backfill: a named builder's line is signed on its side this many sessions before it was first named
+
+
+def sticky_side(slug: str | None) -> int:
+    """+1 / -1 for a named SINGLE-LEG builder of longer-dated lines (Year-End Put Whale), else 0. Short-dated single-leg
+    sellers (1-Week Put Seller) are left out: their lines roll off within days and every new strike is a new trade."""
+    r = PL.RULE_BY_SLUG.get(slug or "")
+    if r is None or r.side is None or tuple(r.structure) != ("single",) or not r.dte or r.dte[0] < 15:
+        return 0
+    return int(r.side)
 
 
 def _upsert(session: Session, model, rows: list[dict], keys: list[str], chunk: int = 2000) -> int:
@@ -63,10 +75,18 @@ def compute_session(
     state: dict,
     spot: float | None,
     override: dict | None = None,
+    sticky: dict | None = None,
 ) -> list[dict]:
     """Rows of pos_book_daily for session t (pure: no DB). ``state`` = {contract: last stored row dict};
-    ``override`` = {contract: lean} from a named player's known side (weight 1)."""
+    ``override`` = {contract: lean} from a named player's known side (weight 1);
+    ``sticky`` = {contract: side} - a named single-leg builder already holds this line (2026-12-07, X-harvest 1.3):
+    any OI rise on it is signed on the player's side unless the tape clearly says the opposite."""
     override = override or {}
+    sticky = dict(sticky or {})
+    for key, prev in state.items():
+        side = sticky_side(prev.get("player_slug"))
+        if side and key not in sticky:
+            sticky[key] = side
     atm_t, atm_n = D.atm_iv(book_t, spot), D.atm_iv(book_n, spot)
     legs = D.package_legs(pkgs)
     rows = []
@@ -82,6 +102,9 @@ def compute_session(
             oi_after, gamma = float(prev["oi"] or 0), prev.get("gamma")
         else:
             oi_after, gamma = nxt["oi"], nxt["gamma"]
+            g_bs = B.bs_gamma(spot, k, nxt.get("iv"), V.t_years(exp, t, root))
+            if g_bs is not None:  # 2026-12-07: gamma at session t's close, not the next morning's vendor number
+                gamma = g_bs
         cur = book_t.get(key)
         oi_before = cur["oi"] if cur else (float(prev["oi"]) if prev else None)
         line = (
@@ -112,7 +135,9 @@ def compute_session(
         lean, w = B.session_lean(buy, sell, d_oi, ivl) if (nxt is not None) else (0.0, 0.0)
         if key in override and nxt is not None:
             lean, w = override[key], 1.0
-        net = (buy - sell) if (nxt is not None and key not in override) else None
+        elif key in sticky and nxt is not None and d_oi > 0 and B.tape_lean(buy, sell) * sticky[key] > -STICKY_VETO:
+            lean, w = float(sticky[key]), 1.0
+        net = (buy - sell) if (nxt is not None and key not in override and key not in sticky) else None
         new = B.step(line, oi_before, oi_after, lean, w, net)
         if new.oi <= 0 and new.pos == 0:
             continue
@@ -211,14 +236,15 @@ def session_book(
     prints: list[dict],
     state: dict,
     spot: float | None,
+    sticky: dict | None = None,
 ) -> tuple[list[dict], list[dict]]:
     """compute_session + find_players; when a named spread trader's known side disagrees with what the legs showed,
     recompute those legs with the trader's side (one extra pass) and re-tag."""
-    rows = compute_session(t, book_t, book_n, tape, pkgs, state, spot)
+    rows = compute_session(t, book_t, book_n, tape, pkgs, state, spot, None, sticky)
     sight = find_players(t, rows, tape, pkgs, prints, spot)
     override = {k: v for s in sight for k, v in s.get("_override", {}).items()}
     if override:
-        rows = compute_session(t, book_t, book_n, tape, pkgs, state, spot, override)
+        rows = compute_session(t, book_t, book_n, tape, pkgs, state, spot, override, sticky)
         sight = find_players(t, rows, tape, pkgs, prints, spot)
         for s_ in sight:  # the corrected side is the trader's
             if PL.leg_leans(s_["player_slug"], {"structure": s_["structure"], "legs": [1, 2]}):
@@ -294,7 +320,47 @@ def name_player(session: Session, slug: str, name: str) -> None:
     session.commit()
 
 
+def pre_windows(sightings: list[dict], dates: list[date], n: int = PRE_SESSIONS) -> dict[date, dict]:
+    """{session: {contract: side}} for the ``n`` sessions before each named single-leg builder's FIRST sighting on a
+    contract (2026-12-07, X-harvest 1.3). The Year-End Put Whale built the Dec 31 7,250P from Oct 2 in 200-350 lot clips;
+    the rule only fires on a big day, so the earlier build days were left to a ~10%-sampled tape (10k of ~28k signed)."""
+    first: dict[tuple, tuple[date, int]] = {}
+    for s_ in sightings:
+        side = sticky_side(s_.get("player_slug"))
+        if not side or s_.get("structure") != "single":
+            continue
+        key = ("SPX" if _is_am(s_) else "SPXW", s_["expiry"], float(s_["strike"]), s_["cp"])
+        if key not in first or s_["date"] < first[key][0]:
+            first[key] = (s_["date"], side)
+    out: dict[date, dict] = {}
+    for key, (d0, side) in first.items():
+        before = [d for d in dates if d < d0][-n:]
+        for d in before + [d0]:
+            out.setdefault(d, {})[key] = side
+    return out
+
+
+def _is_am(s_: dict) -> bool:
+    ref = str(s_.get("ref") or "")
+    return ref.startswith("SPX|")
+
+
 def run(session: Session, days: int = 3, backfill: bool = False, telegram: bool = True) -> dict:
+    out, sight_all = _run_pass(session, days, backfill, telegram=not backfill and telegram)
+    if backfill:  # second pass: sign the named builders' early build days, then send the card once
+        dates = D.book_dates(session, FIRST_BOOK)
+        pre = pre_windows(sight_all, dates)
+        if pre:
+            log.info("pos_book.pre_windows", contracts=len({k for v in pre.values() for k in v}))
+            out, _ = _run_pass(session, days, backfill, telegram=telegram, pre=pre)
+        elif telegram:
+            out, _ = _run_pass(session, 1, False, telegram=True)
+    return out
+
+
+def _run_pass(
+    session: Session, days: int, backfill: bool, telegram: bool, pre: dict | None = None
+) -> tuple[dict, list[dict]]:
     from trading_intel.memory.models_positions import FlowPlayerSighting, PosBookDaily
 
     dates = D.book_dates(
@@ -303,16 +369,25 @@ def run(session: Session, days: int = 3, backfill: bool = False, telegram: bool 
     pairs = list(itertools.pairwise(dates))  # (session T, next book date)
     if not backfill:
         pairs = pairs[-days:]
-    out, state, last_rows, last_sight, last_t = {}, None, [], [], None
+    out, state, last_rows, last_sight, last_t, sight_all = {}, None, [], [], None, []
     for t, n in pairs:
         if state is None or not backfill:
             _, state = D.load_state(session, t)
-        spot = D.spot_on(session, n) or D.spot_on(session, t)
+        spot = D.close_on(session, t)  # 2026-12-07 (1.1): session t's own close, never a later session's spot
         book_t, book_n = D.load_book(session, t), D.load_book(session, n)
         tape, pkgs = D.load_tape(session, t), D.load_packages(session, t)
         rows, sight = session_book(
-            t, book_t, book_n, tape, pkgs, D.big_0dte_prints(session, t), state, spot
+            t,
+            book_t,
+            book_n,
+            tape,
+            pkgs,
+            D.big_0dte_prints(session, t),
+            state,
+            spot,
+            (pre or {}).get(t),
         )
+        sight_all.extend(sight)
         now = eastern_now()
         db_rows = [{k: v for k, v in r.items() if k != "key"} | {"ingested_at": now} for r in rows]
         _upsert(
@@ -338,7 +413,7 @@ def run(session: Session, days: int = 3, backfill: bool = False, telegram: bool 
         track.report(rows_attempted=n_rows, rows_written=n_rows)
     except Exception:  # noqa: S110 - bookkeeping only
         pass
-    return out
+    return out, sight_all
 
 
 def _send(session: Session, t: date, rows: list[dict], sight: list[dict]) -> None:

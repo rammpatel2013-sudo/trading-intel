@@ -25,6 +25,17 @@ Method (checked on that 11/19 roll):
    print in the same second with DIFFERENT sizes in a small whole-number ratio (1:2, 1:3, 2:3 and the reverse)
    is one RATIO package, e.g. buy 500 7000C / sell 1000 7050C = ``ratio1x2``. ``size`` = dear-leg lots, the cheap
    leg carries size x ``ratio``. Side / action are read per lot of each leg, so the bigger leg can't outvote.
+7. (2026-12-07, X-harvest 1.2) MULTI-LEG packages. VolSignals 11/30: the Jan 8 "$18bn bullish bet" was ONE print of five
+   legs - put spread 7,325/7,350 + call spreads 7,375/7,400 and 7,375/7,425 - and two earlier ones on 11/24 and 11/25
+   were put spread + call spread struck around the index (iron-condor shape). Before this rule a put spread + call
+   spread in one second was taken for a BOX and skipped, and 5-leg seconds were dropped, so the book signed those legs
+   one by one from quote tags (2 of 5 right on 11/30). Now:
+   * a call + put pair of verticals is a box ONLY when both use the same two strikes (else two verticals);
+   * a second with 3+ contracts whose lot totals split exactly into verticals per expiry + call/put (2 strikes with
+     equal lots, or 3 strikes where one strike's lots = the other two together: 7,375C 14k = 7,400C 11k + 7,425C 3k,
+     or a fly) is one package;
+   * every vertical of one same-expiry package gets ONE side: the size-weighted sum of the verticals' votes (each read
+     as "bought the dear leg"). Calendars / rolls across expiries keep a side per vertical (close one, open the other).
 Pure functions (no DB): the job ``trading_intel.scheduler.jobs.pos_packages`` feeds them.
 """
 
@@ -73,11 +84,64 @@ class Event:
         return f"{self.structure}|{r1}|{e1}|{k1:g}{c1}|{r2}|{e2}|{k2:g}{c2}|{self.first_ts:%H%M%S}"
 
 
-def _fills(prints: list[dict]) -> list[list[dict]]:
-    """Group prints by (second, size); keep groups on >= 2 contracts with the same number of prints per contract."""
+def decompose(lots: dict) -> list[tuple[Leg, Leg, int]] | None:
+    """Lot totals {leg: lots} of one second -> verticals [(leg_a, leg_b, lots)] when EVERY leg is used exactly:
+    per (expiry, call/put) either 2 strikes with equal lots, or 3 strikes where one strike's lots = the other two
+    together (shared leg: fly, or 7,375C vs 7,400C + 7,425C). None otherwise; [] for a box (financing)."""
+    grp: dict = defaultdict(list)
+    for lg, n in lots.items():
+        grp[(lg[0], lg[1], lg[3])].append((lg, int(n)))
+    if len(grp) == 2 and len({(k[0], k[1]) for k in grp}) == 1:  # call + put, same expiry: box test
+        ks = [sorted(lg[2] for lg, _ in v) for v in grp.values()]
+        ns = {n for v in grp.values() for _, n in v}
+        if ks[0] == ks[1] and len(ks[0]) == 2 and len(ns) == 1:
+            return []
+    out = []
+    for legs in grp.values():
+        legs.sort(key=lambda x: x[0][2])
+        if len(legs) == 2 and legs[0][1] == legs[1][1] and legs[0][1] > 0:
+            out.append((legs[0][0], legs[1][0], legs[0][1]))
+            continue
+        if len(legs) == 3:
+            hit = None
+            for i in range(3):
+                others = [legs[j] for j in range(3) if j != i]
+                if legs[i][1] == others[0][1] + others[1][1] and others[0][1] > 0 and others[1][1] > 0:
+                    hit = [(legs[i][0], o[0], o[1]) for o in others]
+                    break
+            if hit:
+                out.extend(hit)
+                continue
+        return None
+    return out or None
+
+
+def _multi_seconds(prints: list[dict]) -> dict:
+    """{second: prints} for seconds with >= 3 contracts whose lot totals decompose into verticals (rule 7)."""
     by: dict = defaultdict(list)
     for p in prints:
         if not p.get("size") or p.get("price") is None or p.get("strike") is None:
+            continue
+        by[p["ts"].replace(microsecond=0)].append(p)
+    out = {}
+    for sec, grp in by.items():
+        lots: dict = defaultdict(int)
+        for p in grp:
+            lots[(p["root"], p["expiry"], float(p["strike"]), p["cp"])] += int(p["size"])
+        if len(lots) >= 3 and decompose(lots):
+            out[sec] = grp
+    return out
+
+
+def _fills(prints: list[dict]) -> list[list[dict]]:
+    """Group prints by (second, size); keep groups on >= 2 contracts with the same number of prints per contract.
+    Seconds that form one multi-leg package (rule 7) are kept whole instead."""
+    multi = _multi_seconds(prints)
+    by: dict = defaultdict(list)
+    for p in prints:
+        if not p.get("size") or p.get("price") is None or p.get("strike") is None:
+            continue
+        if p["ts"].replace(microsecond=0) in multi:
             continue
         by[(p["ts"].replace(microsecond=0), int(p["size"]))].append(p)
     out = []
@@ -87,7 +151,7 @@ def _fills(prints: list[dict]) -> list[list[dict]]:
             per[(p["root"], p["expiry"], float(p["strike"]), p["cp"])].append(p)
         if len(per) >= 2 and len({len(v) for v in per.values()}) == 1:
             out.append(grp)
-    return out + _ratio_fills(prints)
+    return out + list(multi.values()) + _ratio_fills([p for p in prints if p["ts"].replace(microsecond=0) not in multi])
 
 
 def leg_ratio(a_lots: float, b_lots: float) -> Fraction | None:
@@ -153,9 +217,12 @@ def _pairs(per: dict) -> list[tuple[str, Leg, Leg]]:
         byexp: dict = defaultdict(list)
         for lg in legs:
             byexp[(lg[1], lg[3])].append(lg)
-        # box = call + put vertical on the same strikes and expiry: financing, no market exposure -> skipped
+        # box = call + put vertical on the SAME strikes and expiry: financing, no market exposure -> skipped.
+        # (2026-12-07) a put spread + call spread on different strikes (iron-condor shape) is two real verticals.
         if len(byexp) == 2 and len({k[0] for k in byexp}) == 1:
-            return []
+            strikes = [sorted(lg[2] for lg in v) for v in byexp.values()]
+            if strikes[0] == strikes[1]:
+                return []
         if len(byexp) == 2 and all(len(v) == 2 and v[0][2] != v[1][2] for v in byexp.values()):
             return [("vertical", v[0], v[1]) for v in byexp.values()]
     return []
@@ -168,16 +235,32 @@ def events_for_day(prints: list[dict]) -> list[Event]:
         per: dict = defaultdict(list)
         for p in grp:
             per[(p["root"], p["expiry"], float(p["strike"]), p["cp"])].append(p)
-        pairs = _pairs(per)
-        made = []
-        for structure, a, b in pairs:
+        multi = None
+        if len(per) >= 3:
+            multi = decompose({lg: sum(int(p["size"]) for p in ps) for lg, ps in per.items()})
+        pairs = [(("vertical", a, b), n) for a, b, n in multi] if multi else [(x, None) for x in _pairs(per)]
+        legs_read = []
+        for (structure, a, b), n_lots in pairs:
             sa, sb = _leg_stats(per[a]), _leg_stats(per[b])
             dear, cheap, sd, sc = (a, b, sa, sb) if sa[0] >= sb[0] else (b, a, sb, sa)
-            ratio = leg_ratio(sd[3], sc[3]) if structure == "vertical" else None
+            ratio = leg_ratio(sd[3], sc[3]) if (structure == "vertical" and n_lots is None) else None
             if ratio is not None:
                 structure = f"ratio{ratio.denominator}x{ratio.numerator}"
             ratio = ratio or Fraction(1)
-            lots = sd[3] if ratio != 1 else min(sd[3], sc[3])
+            lots = n_lots if n_lots is not None else (sd[3] if ratio != 1 else min(sd[3], sc[3]))
+            # per-lot quote / aggressor read of each leg, scaled to package lots: the bigger leg can't outvote
+            v = (sd[1] / sd[3] - sc[1] / sc[3]) + AGG_W * (sd[2] / sd[3] - sc[2] / sc[3])
+            legs_read.append([structure, dear, cheap, sd, sc, ratio, lots, v])
+        # rule 7: one side for every vertical of a same-expiry multi-leg package (size-weighted vote)
+        if len(legs_read) >= 2 and len({(x[1][0], x[1][1]) for x in legs_read}) == 1 and all(
+            x[0] == "vertical" for x in legs_read
+        ):
+            tot = sum(x[6] for x in legs_read)
+            joint = sum(x[6] * x[7] for x in legs_read) / tot if tot else 0.0
+            for x in legs_read:
+                x[7] = joint
+        made = []
+        for structure, dear, cheap, sd, sc, ratio, lots, v in legs_read:
             t = min(p["ts"] for p in grp)
             lst = events.setdefault((structure, (dear, cheap)), [])
             ev = lst[-1] if lst and (t - lst[-1].last_ts).total_seconds() <= CLUSTER_MIN * 60 else None
@@ -187,11 +270,10 @@ def events_for_day(prints: list[dict]) -> list[Event]:
             ev.last_ts = max(ev.last_ts, t)
             ev.size += lots
             ev.fills += 1
-            # per-lot quote / aggressor read of each leg, scaled to package lots: the bigger leg can't outvote
-            ev.vote += lots * ((sd[1] / sd[3] - sc[1] / sc[3]) + AGG_W * (sd[2] / sd[3] - sc[2] / sc[3]))
+            ev.vote += lots * v
             ev.net_x += (sd[0] - float(ratio) * sc[0]) * lots
             made.append(ev)
-        if len(made) == 2:                       # 4-leg fill = two verticals traded together (roll candidate)
+        if len(made) == 2 and made[0].legs[0][1] != made[1].legs[0][1]:   # two expiries = roll candidate
             made[0].roll_with.add(id(made[1]))
             made[1].roll_with.add(id(made[0]))
     return [e for lst in events.values() for e in lst]

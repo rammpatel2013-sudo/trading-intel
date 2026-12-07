@@ -14,6 +14,7 @@ Sign: ``cust_pos`` > 0 = customers net long -> dealers short that line -> dealer
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 QUOTE_WEIGHT = {
@@ -121,6 +122,21 @@ def gamma_usd_1pct(contracts: float, gamma: float | None, spot: float | None) ->
     if gamma is None or spot is None:
         return None
     return contracts * gamma * 100.0 * spot * spot * 0.01
+
+
+def bs_gamma(spot: float | None, strike: float, iv: float | None, t_years: float) -> float | None:
+    """Black-Scholes gamma per contract-unit (r = q = 0). None when an input is missing (caller keeps the vendor's).
+    Vendor IV above 3 is read as percent. 2026-12-07 (X-harvest 1.1): the book re-prices gamma at the session's own
+    close instead of the next morning's vendor gamma."""
+    if not spot or not iv or t_years <= 0 or strike <= 0:
+        return None
+    v = float(iv)
+    v = v / 100.0 if v > 3.0 else v
+    if v <= 0:
+        return None
+    sd = v * math.sqrt(t_years)
+    d1 = (math.log(spot / strike) + 0.5 * sd * sd) / sd
+    return math.exp(-0.5 * d1 * d1) / math.sqrt(2.0 * math.pi) / (spot * sd)
 
 
 def short_gamma_shares(rows: list[dict]) -> dict[tuple, float]:

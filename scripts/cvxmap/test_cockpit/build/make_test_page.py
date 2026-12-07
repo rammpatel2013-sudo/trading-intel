@@ -22,6 +22,8 @@ every 30 min, role labels, hover card, 5-min candles, price tag, contours + pill
 Usage: python make_test_page.py <production cvx_cockpit.html> <out.html>2026-11-28: production 0DTE book at its forward (build-queue 0a, mf0Basis in mapRowsAt) - inherited; step 6 matches the
 push line only.
 2026-12-03: + LAD strike ladder (tg_ladder.js, section 28): Map middle panel New / Old, test defaults.
+2026-12-07: + BR Book read (tg_bookread.js, section 29): button "Book read" next to Building, card under the map (big-line badge, signed
+flip vs VolSignals, gamma at named levels, calm-v0 check, Fed-day card). OFF by default, display only.
 2026-11-21: + C3 + C4 in the same file (no new hooks): 60-session demand / supply zones + dated naked POCs from the vixmap
 file's "zones", per-minute VIX option volume bars, and a whales-vs-crowd pane (lots) + tape box from vix_whales_live.json
 (whales feed). Only while the Strike map is ON; off = nothing drawn or fetched.
@@ -49,7 +51,8 @@ FS = open(os.path.join(HERE, "tg_spot.js"), encoding="utf-8").read()   # 2026-12
 DT = open(os.path.join(HERE, "tg_dtrade.js"), encoding="utf-8").read()   # 2026-12-02 Day trade tab (top 5, live price)
 GB = open(os.path.join(HERE, "tg_gb1.js"), encoding="utf-8").read()   # 2026-12-02 GB1 building strike + zero gamma (display only)
 LD = open(os.path.join(HERE, "tg_ladder.js"), encoding="utf-8").read()   # 2026-12-03 LAD strike ladder, middle panel (display only)
-MOD = MOD.replace("__TG_PAGE_V__", "test-" + hashlib.sha256((MOD + UI + DL + LN + PF + CO + SM + VS + FP + OP + BK + FS + DT + GB + LD).encode("utf-8")).hexdigest()[:12])
+BR = open(os.path.join(HERE, "tg_bookread.js"), encoding="utf-8").read()   # 2026-12-07 BR book read card (display only)
+MOD = MOD.replace("__TG_PAGE_V__", "test-" + hashlib.sha256((MOD + UI + DL + LN + PF + CO + SM + VS + FP + OP + BK + FS + DT + GB + LD + BR).encode("utf-8")).hexdigest()[:12])
 H = P
 def rep(old, new, count=1):
     global H
@@ -111,7 +114,7 @@ rep("let MAP_T1 = 16*60; const MAP_T0 = 8*60, MAP_STEP = 2, MAP_SUB = 2, MAP_OPE
     "let MAP_T1 = 16*60; const MAP_T0 = 8*60, MAP_STEP = 2, MAP_SUB = 2, MAP_OPEN = 9*60+30;   // TEST: MAP_T1 is let (A5)")
 # 3. module after PHI
 anchor = "const PHI = x => Math.exp(-x*x/2)*0.398942280401433;\n"
-rep(anchor, anchor + MOD + "\n" + DL + "\n" + LN + "\n" + PF + "\n" + CO + "\n" + SM + "\n" + VS + "\n" + FP + "\n" + OP + "\n" + BK + "\n" + FS + "\n" + DT + "\n" + GB + "\n" + LD + "\n")
+rep(anchor, anchor + MOD + "\n" + DL + "\n" + LN + "\n" + PF + "\n" + CO + "\n" + SM + "\n" + VS + "\n" + FP + "\n" + OP + "\n" + BK + "\n" + FS + "\n" + DT + "\n" + GB + "\n" + LD + "\n" + BR + "\n")
 # 4. E2 inside smileBeta
 rep("function smileBeta(k,S,dte){ if(!SB) return null; ",
     "function smileBeta(k,S,dte){ if(!SB) return null; if(TG.e2){ const bs=tgBetaSmooth(k,S,dte); if(bs!=null) return bs; } ")
@@ -311,6 +314,13 @@ rep('<section class="pane" id="mapBreakPane"><div class="phead"><h2>Breakdown by
 rep('<div class="body"><canvas id="mapBreakC"></canvas></div>', '<div class="body"><canvas id="mapBreakC"></canvas><div id="tgLadTip" hidden></div></div>')
 rep('  drawBreakdown("mapBreakC",se,d,g);\n', '  if(st.ladMode==="old") drawBreakdown("mapBreakC",se,d,g); else tgLadDraw("mapBreakC",se,d,g);   // TEST LAD\n')
 rep('<dt>Breakdown by strike</dt><dd>', '<dt>Strikes (TEST, New / Old)</dt><dd><b>New</b> (default): dealer position at each strike from today&rsquo;s trades &mdash; blue = calls, orange = puts, white diamond = net (calls + puts carry the same gamma), outline diamond = the net 30 minutes ago, red diamond + red tick on the right = <b>fading</b> (after 11:00 the net is down 20%+ from its peak and lost 150+ contracts in 30 minutes, usually credit spreads being bought back). Signs come from our rule: single trades at or near the bid / ask, plus spread packages (verticals, flies, condors, iron condors) read as one trade. Right of the middle line = dealers long, left = short. 0DTE book on the Gamma map = today&rsquo;s expiry only; Week / All = today&rsquo;s + tomorrow&rsquo;s. Tap a strike for calls / puts / net / 30 min ago / open. <b>Old</b> = the production breakdown below. The text read-out is hidden on the test page.</dd>\n          <dt>Breakdown by strike</dt><dd>')
+# 29. (2026-12-07) BR BOOK READ (tg_bookread.js): Map button "Book read" (OFF by default) + a card under the map from
+#     data/test/book_reads.json (vs_reads job, morning): big-line badge, signed flip vs VolSignals, gamma at named levels,
+#     calm-v0 check (Flow panel F1 series), Fed-day card. Display only: buildMap and every map number unchanged.
+rep('<button class="btn" id="tgGbBtn" ', '<button class="btn" id="tgBrBtn" aria-pressed="false" title="TEST Book read (off by default): the one contract carrying the dealers\' short gamma, where the signed book flips (vs VolSignals), gamma at the 50 / 200-day and other levels, the afternoon calm check and the Fed-day card. Display only.">Book read</button><button class="btn" id="tgGbBtn" ')
+rep('      <div id="tgGbCard" hidden></div>\n', '      <div id="tgGbCard" hidden></div>\n      <div id="tgBrCard" hidden></div>\n')
+rep('  try{ tgGbPaint(); }catch(e){ console.error(e); }   // TEST GB1\n', '  try{ tgGbPaint(); }catch(e){ console.error(e); }   // TEST GB1\n  try{ tgBrCard(); }catch(e){ console.error(e); }   // TEST BR\n')
+rep('<dt>Strikes (TEST, New / Old)</dt><dd>', '<dt>Book read (TEST, button next to Building)</dt><dd>One card under the map, built each morning from our <b>signed</b> position book. <b>Yellow pill</b> = the one contract dealers are most short and its share of their net short gamma (over 100% = everything else nets long; price near that strike matters more than usual). <b>Flip</b> = where the whole book (all expiries except tomorrow&rsquo;s) changes from short to long gamma, with the gap to VolSignals&rsquo; level when we have one (within 10 points = good). <b>Bar strip</b> = dealer gamma across price: red = their hedging speeds moves up, green = it slows them; dashed lines = 50 / 200-day averages, the flip (yellow), the biggest line and the biggest long strike; white = last close. Hover a line for its number. <b>Calm</b> (green pill) = after 1 pm today&rsquo;s options turned dealers from short to long gamma (customers sold them at the money) &mdash; expect a narrow afternoon; the score line says how often that held. <b>Fed</b> rows appear 5 sessions before a Fed day: what options price for the day vs how each 2026 Fed day moved (bar = move &divide; priced). Display only.</dd>\n          <dt>Strikes (TEST, New / Old)</dt><dd>')
 # 12. UI script before </body>
 rep("\n})();\n</script>\n</body>", "\n" + UI + "\n})();\n</script>\n</body>")
 open(out, "w", encoding="utf-8", newline="\n").write(H)
