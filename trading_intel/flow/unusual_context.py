@@ -128,7 +128,7 @@ def informed(r: dict, day: date) -> tuple[int, list[str]]:
     signed = (r.get("buy_lots") or 0) + (r.get("sell_lots") or 0)
     if signed and (r.get("buy_lots") or 0) >= 0.6 * signed:
         tags.append("bought")
-    if (r.get("lots") or 0) and (r.get("spread_lots") or 0) <= 0.2 * r["lots"]:
+    if (r.get("lots") or 0) and r.get("spread_lots") is not None and r["spread_lots"] <= 0.2 * r["lots"]:  # unknown: no point
         tags.append("single")
     ne, last = r.get("next_earn"), r.get("last_earn")
     if (ne is None or ne > day + timedelta(days=30)) and (last is None or last < day - timedelta(days=3)):

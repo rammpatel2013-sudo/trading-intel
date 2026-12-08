@@ -6,6 +6,8 @@
                             rule v1 in trading_intel/flow/unusual_contracts.py) and fills the next-day OI check when
                             the next chain-bank close has landed.
 [stated] Mithil 12/05: "just history that i can call using mcp". Descriptor, not a signal (rule 4).
+2026-12-07: date_from / date_to (any range back to 2026-06-18 - history rows from the end-of-day chain, source
+"eod_chain"; live rows "convex_tape") and stock_history=True (every session a stock had flags, with what followed).
 """
 from __future__ import annotations
 
@@ -26,16 +28,27 @@ def unusual(session: Any, *, day: str | None = None, days: int = 1, symbol: str 
             min_lots: int = 0, min_x_oi: float = 0.0, min_pct_name: float = 0.0, min_premium: float = 0.0,
             cp: str | None = None, build_only: bool = False, min_dte: int = 0, min_otm_pct: float | None = None,
             min_peak_pct: float = 0.0, min_informed: int = 0, min_confluence: int = 0,
-            limit: int = 100) -> dict[str, Any]:
+            limit: int = 100, date_from: str | None = None, date_to: str | None = None,
+            stock_history: bool = False) -> dict[str, Any]:
+    if stock_history:
+        return _stock_history(session, symbol, date_from, date_to, limit)
     end = session.execute(select(TasUnusualContract.trade_date).order_by(
         TasUnusualContract.trade_date.desc()).limit(1)).scalar()
     if day:
         end = date.fromisoformat(day)
     if end is None:
         return {"found": False, "note": "no flagged contracts stored yet (collection started 2026-12-07)"}
-    sessions = [d for (d,) in session.execute(select(TasUnusualContract.trade_date).where(
-        TasUnusualContract.trade_date <= end).distinct().order_by(TasUnusualContract.trade_date.desc())
-        .limit(max(1, int(days)))).all()]
+    q = select(TasUnusualContract.trade_date).where(TasUnusualContract.trade_date <= end)
+    if date_from or date_to:
+        lo = date.fromisoformat(date_from) if date_from else date(2026, 6, 18)
+        hi = date.fromisoformat(date_to) if date_to else end
+        q = select(TasUnusualContract.trade_date).where(TasUnusualContract.trade_date >= lo,
+                                                        TasUnusualContract.trade_date <= hi)
+        days = 400
+    if symbol:
+        q = q.where(TasUnusualContract.symbol == symbol.upper())
+    sessions = [d for (d,) in session.execute(q.distinct().order_by(TasUnusualContract.trade_date.desc())
+                                              .limit(max(1, int(days)))).all()]
     for d in sessions:                       # next-day OI check, if the next close has landed
         try:
             U.fill_next_oi(session, d)
@@ -62,7 +75,7 @@ def unusual(session: Any, *, day: str | None = None, days: int = 1, symbol: str 
                 continue
             if (r.get("informed") or 0) < min_informed or (r.get("confluence") or 0) < min_confluence:
                 continue
-            rows.append({k: _num(v) for k, v in r.items() if k not in ("source", "ingested_at", "rule")})
+            rows.append({k: _num(v) for k, v in r.items() if k not in ("ingested_at", "rule", "ctx_at")})
     rows.sort(key=lambda d: (-(d.get("informed") or 0), not d.get("build"), -(d.get("x_oi") or 0)))
     rows = rows[:max(1, int(limit))]
     return {"found": bool(rows), "sessions": [d.isoformat() for d in sessions], "count": len(rows),
@@ -78,8 +91,36 @@ def unusual(session: Any, *, day: str | None = None, days: int = 1, symbol: str 
                        "confluence (0-5) = flow + trend (trend / trend_ok, ext_atr) + market gate + a gamma / vanna "
                        "level between price and strike + not stretched; invalid_px = 20-day low (calls) / high (puts); "
                        "next_earn (earn_est = estimated); move_1d / move_5d = what the stock did next; "
-                       "oi_next / oi_read = next session's open interest (opened / closed / mixed)",
+                       "oi_next / oi_read = next session's open interest (opened / closed / mixed); source convex_tape = live "
+                       "count of every print, eod_chain = history from the end-of-day chain (premium = volume x closing "
+                       "mid; no busiest minute / trades / spread legs; bought-sold only from prints >= $25k since 9/22)",
             "rows": rows}
+
+
+def _stock_history(session: Any, symbol: str | None, date_from: str | None, date_to: str | None,  # noqa: ANN401
+                   limit: int) -> dict[str, Any]:
+    """Every session ``symbol`` had flagged contracts: count, MOD-like count, the biggest line, what followed."""
+    if not symbol:
+        return {"found": False, "note": "stock_history needs symbol"}
+    q = select(TasUnusualContract).where(TasUnusualContract.symbol == symbol.upper())
+    if date_from:
+        q = q.where(TasUnusualContract.trade_date >= date.fromisoformat(date_from))
+    if date_to:
+        q = q.where(TasUnusualContract.trade_date <= date.fromisoformat(date_to))
+    by: dict[date, list] = {}
+    for r in session.execute(q).scalars():
+        by.setdefault(r.trade_date, []).append(r)
+    out = []
+    for d in sorted(by, reverse=True)[:max(1, int(limit))]:
+        rs = by[d]
+        top = max(rs, key=lambda r: (r.informed or 0, r.premium_usd or 0))
+        out.append({"date": d.isoformat(), "flags": len(rs), "modlike": sum(1 for r in rs if (r.informed or 0) >= 6),
+                    "calls": sum(1 for r in rs if r.cp == "C"), "puts": sum(1 for r in rs if r.cp == "P"),
+                    "premium_usd": round(sum(r.premium_usd or 0 for r in rs)),
+                    "top": f"{top.expiry.isoformat()} {top.strike:g}{top.cp} {top.lots} lots, {top.x_oi}x OI, "
+                           f"MOD-like {top.informed}", "source": top.source,
+                    "close": top.close_day, "move_1d": top.move_1d, "move_5d": top.move_5d})
+    return {"found": bool(out), "symbol": symbol.upper(), "sessions": len(by), "rows": out}
 
 
 def register(mcp: Any, settings: Any, session_factory: Any) -> None:  # noqa: ANN401, ARG001
@@ -90,7 +131,9 @@ def register(mcp: Any, settings: Any, session_factory: Any) -> None:  # noqa: AN
                               min_lots: int = 0, min_x_oi: float = 0.0, min_pct_name: float = 0.0,
                               min_premium: float = 0.0, cp: str | None = None, build_only: bool = False,
                               min_dte: int = 0, min_otm_pct: float | None = None, min_peak_pct: float = 0.0,
-                              min_informed: int = 0, min_confluence: int = 0, limit: int = 100) -> dict[str, Any]:
+                              min_informed: int = 0, min_confluence: int = 0, limit: int = 100,
+                              date_from: str | None = None, date_to: str | None = None,
+                              stock_history: bool = False) -> dict[str, Any]:
         """MOD-like unusual single-stock option contracts caught from EVERY tape print (not only $25k prints).
         Rule v1: >= 100 lots, >= 3x the open interest before the day, >= 5% of the name's normal day. ``day``
         YYYY-MM-DD (default newest session) and ``days`` sessions back; filters: symbol, min_lots, min_x_oi,
@@ -99,9 +142,13 @@ def register(mcp: Any, settings: Any, session_factory: Any) -> None:  # noqa: AN
         (MOD-like pattern score 0-8; 6+ = the pattern seen before deal news), min_confluence (0-5). Rows come sorted
         by the MOD-like score. Each row also carries trend, levels, earnings, and what the stock did next. Each row has
         lots, bought / sold lots, premium, open interest before and the next day (opened / closed), % of the name's
-        normal day, % out of the money, days to expiry and the time it was flagged. Descriptor, not a signal."""
+        normal day, % out of the money, days to expiry and the time it was flagged. ``date_from`` / ``date_to``
+        (YYYY-MM-DD) = any range back to 2026-06-18 (history rows, source eod_chain, from the end-of-day chain).
+        ``stock_history=True`` with ``symbol`` = every session that stock had flags (count, MOD-like count, top line,
+        move 1 / 5 days after). Descriptor, not a signal."""
         with session_factory() as s:
             return unusual(s, day=day, days=days, symbol=symbol, min_lots=min_lots, min_x_oi=min_x_oi,
                            min_pct_name=min_pct_name, min_premium=min_premium, cp=cp, build_only=build_only,
                            min_dte=min_dte, min_otm_pct=min_otm_pct, min_peak_pct=min_peak_pct,
-                           min_informed=min_informed, min_confluence=min_confluence, limit=limit)
+                           min_informed=min_informed, min_confluence=min_confluence, limit=limit,
+                           date_from=date_from, date_to=date_to, stock_history=stock_history)

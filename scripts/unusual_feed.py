@@ -13,6 +13,14 @@ and writes, for the cockpit (http://192.168.1.211:8899, tab Unusual):
 Each pass also fills the next-day open-interest check (oi_next / opened / closed) for earlier sessions whose next
 chain-bank close (16:05) has landed, and rewrites those day files.
 
+2026-12-07 HISTORY ([stated] 12/06 "i want history too ... if i select some stock, i can see which date this unusal
+alert was there"; 12/07 "build entire thing"): trading_intel/flow/unusual_history.py runs the same rule on the
+end-of-day chain for every session since 2026-06-18 (rows with source eod_chain). This feed also writes
+  scripts/cvxmap/data/unusual/stocks.json           every stock -> the sessions it had flags (stock history view)
+  scripts/cvxmap/data/unusual/top_<YYYYMMDD>.json   each flagged stock's 15 highest-volume contracts that session
+and each morning runs the previous session through the history once its end-of-day chain has landed.
+    python scripts/unusual_feed.py --history 2026-06-18 2026-12-04     the one-time back-fill (NAS run_script.sh)
+
 [stated] Mithil 12/05 17:44: "no new report on telegram. just history that i can call using mcp. or on live cockpit
 with day dropdown selection and filter" - so this writes files only; no Telegram, no page of its own.
 
@@ -37,7 +45,7 @@ if str(REPO) not in sys.path:
 
 DIR = HERE / "cvxmap" / "data" / "unusual"
 PAGE_SRC = HERE / "cvxmap" / "unusual_page.html"     # version-controlled page; served from data/ as unusual.html
-KEEP_DAYS = 60          # day files listed in the index (the table keeps everything)
+KEEP_DAYS = 400         # sessions listed in the index (history back to 2026-06-18)
 FILL_DAYS = 5           # sessions back that still get the next-day OI check
 
 
@@ -52,8 +60,13 @@ def _t(v: object) -> str | None:
 
 
 def row_json(r: dict) -> dict:
-    """One flagged contract, short keys for the page."""
+    """One flagged contract, short keys for the page (empty fields left out - history rows have many)."""
+    return {k: v for k, v in _row_json(r).items() if v is not None and v != ""}
+
+
+def _row_json(r: dict) -> dict:
     lots = int(r.get("lots") or 0)
+    live = r.get("source") != "eod_chain"
     signed = int(r.get("buy_lots") or 0) + int(r.get("sell_lots") or 0)
     return {
         "s": r["symbol"], "root": r["root"], "exp": r["expiry"].isoformat(), "k": r["strike"], "cp": r["cp"],
@@ -61,12 +74,14 @@ def row_json(r: dict) -> dict:
         "buy_pct": round(100.0 * int(r.get("buy_lots") or 0) / signed) if signed else None,
         "prem": round(r.get("premium_usd") or 0.0), "px": r.get("avg_price"), "spot": r.get("spot"),
         "oi": r.get("oi_prev"), "x_oi": r.get("x_oi"), "vol20": round(r["name_vol20"]) if r.get("name_vol20") else None,
-        "pct": r.get("pct_name"), "otm": r.get("otm_pct"), "dte": r.get("dte"), "n": int(r.get("n_prints") or 0),
+        "pct": r.get("pct_name"), "otm": r.get("otm_pct"), "dte": r.get("dte"),
+        "n": int(r.get("n_prints") or 0) if live else None, "src": "tape" if live else "eod",
         "t0": _t(r.get("first_ts")), "t1": _t(r.get("last_ts")), "tf": _t(r.get("flagged_ts")),
         "build": bool(r.get("build")), "oi_next": r.get("oi_next"), "oi_read": r.get("oi_read"),
-        "pk": int(r.get("peak_min_lots") or 0), "pkn": int(r.get("peak_min_prints") or 0), "pkt": _t(r.get("peak_min_ts")),
-        "pk_pct": round(100.0 * int(r.get("peak_min_lots") or 0) / lots) if lots else None,
-        "leg_pct": round(100.0 * int(r.get("spread_lots") or 0) / lots) if lots else None,
+        "pk": int(r["peak_min_lots"]) if r.get("peak_min_lots") else None,
+        "pkn": int(r["peak_min_prints"]) if r.get("peak_min_prints") else None, "pkt": _t(r.get("peak_min_ts")),
+        "pk_pct": round(100.0 * int(r.get("peak_min_lots") or 0) / lots) if lots and r.get("peak_min_lots") else None,
+        "leg_pct": round(100.0 * int(r["spread_lots"]) / lots) if lots and r.get("spread_lots") is not None else None,
         "spr": round(100.0 * (r["ask"] - r["bid"]) / ((r["ask"] + r["bid"]) / 2)) if r.get("ask") and r.get("bid")
         is not None and (r["ask"] + r["bid"]) > 0 else None,
         "iv": round(100.0 * r["iv"]) if r.get("iv") else None,
@@ -163,6 +178,95 @@ def fill_and_catch_up(sf: Callable, today: date) -> list[date]:
     return redo
 
 
+def write_top(day: date, table: dict) -> None:
+    write_json(DIR / f"top_{day:%Y%m%d}.json", table)
+
+
+def write_stocks(sf: Callable) -> dict:
+    """stocks.json: {symbol: [[session, flags, MOD-like, BUILD, best MOD-like score], ...newest first]}."""
+    from sqlalchemy import text
+
+    from trading_intel.flow import unusual_context as C
+
+    out: dict = {}
+    with sf() as s:
+        for sym, d, n, ml, b, best in s.execute(text(
+                "SELECT symbol, trade_date, count(*), sum(CASE WHEN informed >= :m THEN 1 ELSE 0 END), "
+                "sum(CASE WHEN build THEN 1 ELSE 0 END), max(informed) FROM tas_unusual_contract "
+                "GROUP BY symbol, trade_date ORDER BY trade_date DESC"), {"m": C.INFORMED_MIN}).all():
+            d = d if isinstance(d, date) else date.fromisoformat(str(d))
+            out.setdefault(str(sym), []).append([d.isoformat(), int(n), int(ml or 0), int(b or 0), best])
+    write_json(DIR / "stocks.json", out)
+    return out
+
+
+_HIST_TRY: dict = {}
+
+
+def catch_up_history(sf: Callable, today: date) -> list[date]:
+    """Run the previous session through the end-of-day history once its chain has landed (at most every 15 min
+    while it has not). Its top-contracts file marks it done. Returns the sessions written."""
+    from datetime import timedelta
+
+    from trading_intel.flow import unusual_history as H
+    from trading_intel.timeutils import eastern_now
+
+    with sf() as s:
+        prev = [d for d in H.sessions(s, today - timedelta(days=10), today - timedelta(days=1))]
+    if not prev:
+        return []
+    day = prev[-1]
+    if (DIR / f"top_{day:%Y%m%d}.json").exists():
+        return []
+    now = eastern_now().replace(tzinfo=None)
+    last = _HIST_TRY.get(day)
+    if last is not None and (now - last).total_seconds() < 900:
+        return []
+    _HIST_TRY[day] = now
+    got = H.run_range(sf, day, day, write_top=write_top, log=lambda m: print(m, flush=True))
+    if day not in got:
+        return []
+    write_day(sf, day)
+    write_stocks(sf)
+    write_index(sf)
+    return [day]
+
+
+_BG: list = [None]
+
+
+def _catch_up_bg(sf: Callable, today: date) -> None:
+    """catch_up_history in a background thread: a chain-bank session is ~400k lines, and the whales feed (this
+    feed's caller, every minute) must not wait for it."""
+    import threading
+
+    t = _BG[0]
+    if t is not None and t.is_alive():
+        return
+
+    def work() -> None:
+        try:
+            catch_up_history(sf, today)
+        except Exception as exc:  # noqa: BLE001
+            print(f"unusual_feed.history ERROR: {str(exc)[:200]}", flush=True)
+
+    _BG[0] = threading.Thread(target=work, name="unusual_history", daemon=True)
+    _BG[0].start()
+
+
+def history(sf: Callable, lo: date, hi: date) -> dict:
+    """The one-time back-fill: every session in [lo, hi], then every day file, the stock index and the index."""
+    from trading_intel.flow import unusual_history as H
+
+    got = H.run_range(sf, lo, hi, write_top=write_top, log=lambda m: print(m, flush=True))
+    for d in sorted(got):
+        write_day(sf, d)
+    write_stocks(sf)
+    write_index(sf)
+    copy_page()
+    return got
+
+
 def copy_page() -> None:
     dst = DIR.parent / "unusual.html"
     try:
@@ -190,6 +294,23 @@ def enrich_today(sf: Callable, today: date) -> int:
         return C.enrich_day(s, today, cache, eastern_now().replace(tzinfo=None))
 
 
+_STOCKS_AT: list = [None]
+
+
+def _stocks_every(sf: Callable, minutes: int = 10) -> None:
+    """Rewrite stocks.json at most every ``minutes`` (today's new flags show in the stock view within 10 min)."""
+    from trading_intel.timeutils import eastern_now
+
+    now = eastern_now().replace(tzinfo=None)
+    if _STOCKS_AT[0] is not None and (now - _STOCKS_AT[0]).total_seconds() < minutes * 60:
+        return
+    _STOCKS_AT[0] = now
+    try:
+        write_stocks(sf)
+    except Exception as exc:  # noqa: BLE001
+        print(f"unusual_feed.stocks ERROR: {str(exc)[:200]}", flush=True)
+
+
 def run(sf: Callable, today: date) -> dict:
     """One pass: catch-up + context + today's live file + index (+ the page itself)."""
     copy_page()
@@ -197,12 +318,14 @@ def run(sf: Callable, today: date) -> dict:
         enrich_today(sf, today)
     except Exception as exc:  # noqa: BLE001
         print(f"unusual_feed.context ERROR: {str(exc)[:200]}", flush=True)
+    _catch_up_bg(sf, today)
     try:
         fill_and_catch_up(sf, today)
     except Exception as exc:  # noqa: BLE001 - the live file must still be written
         print(f"unusual_feed.fill ERROR: {str(exc)[:200]}", flush=True)
     obj = write_day(sf, today)
     write_index(sf, today)
+    _stocks_every(sf)
     print(f"unusual_feed.done day={today} flagged={obj['n']} builds={obj['builds']} asof={obj['asof']}", flush=True)
     return obj
 
@@ -211,14 +334,20 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--once", action="store_true", help="today + catch-up, then exit")
     ap.add_argument("--date", help="YYYY-MM-DD: rewrite one stored day")
+    ap.add_argument("--history", nargs=2, metavar=("FROM", "TO"), help="back-fill sessions FROM..TO from the EOD chain")
     a = ap.parse_args()
     from trading_intel.config import get_settings
     from trading_intel.memory.db import make_session_factory
 
     sf = make_session_factory(get_settings())
+    if a.history:
+        got = history(sf, date.fromisoformat(a.history[0]), date.fromisoformat(a.history[1]))
+        print(f"unusual_feed.history_done sessions={len(got)} rows={sum(got.values())}", flush=True)
+        return 0
     if a.date:
         write_day(sf, date.fromisoformat(a.date))
         write_index(sf)
+        copy_page()
         return 0
     from trading_intel.timeutils import eastern_today
 
