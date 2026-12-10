@@ -53,6 +53,14 @@ run_one() {   # name, extra docker args, command
     echo "  started $name"
 }
 
+es_up() {     # 2026-12-10: Schwab ES / NQ stream - start only if it is not already running (never restarts it)
+    if "$DOCKER" ps -q -f name='^cvxmap-es$' | grep -q .; then
+        echo "  cvxmap-es already running"
+    else
+        run_one cvxmap-es "-e TI_DIR=/app -e DASH_DIR=/app/scripts/cvxmap/data" "python scripts/cvxmap/es_stream.py"
+    fi
+}
+
 case "${1:-}" in
   start)
     {
@@ -71,13 +79,27 @@ case "${1:-}" in
       # 2026-11-21: one-shot - waits for the first SPX pull, puts TODAY's OI into the ledger (oi1 was a day stale), exits
       run_one cvxmap-ledgeram "-e TI_DIR=/app" "python scripts/cvxmap/pos_ledger.py --morning"
       run_one cvxmap-serve   "-p ${PORT}:${PORT}" "python scripts/cvxmap/serve_cvx.py ${PORT}"
+      # 2026-12-10: ES / NQ stream normally starts 08:00 (esup); this only covers a missed 08:00 start
+      es_up
       echo "  cockpit: http://192.168.1.211:${PORT}/cvx_cockpit.html"
+    } >> "$LOG" 2>&1
+    ;;
+  esup)
+    # 2026-12-10: Schwab ES / NQ stream (1-second quotes + 1-minute bars) -> futures_l1_1s, bars_1m (source schwab),
+    # data/es_live.json. DSM: "bash .../run_cvxmap.sh esup ;" in FRONT of a weekday 08:00 task. Self-exits 17:00;
+    # "stop" (17:05) clears it. Log: data/es_stream.log
+    {
+      echo "=== $(date '+%Y-%m-%d %H:%M:%S') cvxmap ESUP ==="
+      "$DOCKER" network create "$NETWORK" 2>/dev/null || true
+      "$DOCKER" network connect "$NETWORK" "$PG_CONTAINER" 2>/dev/null || true
+      mkdir -p "$DATA_DIR"
+      es_up
     } >> "$LOG" 2>&1
     ;;
   stop)
     {
       echo "=== $(date '+%Y-%m-%d %H:%M:%S') cvxmap STOP ==="
-      for n in cvxmap-collect cvxmap-write cvxmap-doc cvxmap-blocks cvxmap-sides cvxmap-focus cvxmap-ledger cvxmap-ledger2 cvxmap-ledgeram; do
+      for n in cvxmap-collect cvxmap-write cvxmap-doc cvxmap-blocks cvxmap-sides cvxmap-focus cvxmap-ledger cvxmap-ledger2 cvxmap-ledgeram cvxmap-es; do
           "$DOCKER" rm -f "$n" >/dev/null 2>&1 && echo "  stopped $n" || echo "  $n not running"
       done
       echo "  (serve left up so the cockpit stays readable)"
@@ -183,7 +205,7 @@ case "${1:-}" in
     } >> "$LOG" 2>&1
     ;;
   stopall)
-    "$DOCKER" rm -f cvxmap-collect cvxmap-write cvxmap-doc cvxmap-blocks cvxmap-sides cvxmap-focus cvxmap-serve cvxmap-ledger cvxmap-s12bf cvxmap-sidesbf cvxmap-n1 >/dev/null 2>&1
+    "$DOCKER" rm -f cvxmap-collect cvxmap-write cvxmap-doc cvxmap-blocks cvxmap-sides cvxmap-focus cvxmap-serve cvxmap-ledger cvxmap-s12bf cvxmap-sidesbf cvxmap-n1 cvxmap-es >/dev/null 2>&1
     echo "all cvxmap containers removed"
     ;;
   status)
@@ -193,6 +215,7 @@ case "${1:-}" in
     echo "--- writer ---";    tail -3 "$DATA_DIR"/stage2_*.log    2>/dev/null || echo "  (none)"
     echo "--- focus ---";    tail -3 "$DATA_DIR"/focus_*.log    2>/dev/null || echo "  (none)"
     echo "--- ledger ---";   tail -3 "$DATA_DIR"/pos_ledger_*.log 2>/dev/null || echo "  (none)"
+    echo "--- es stream ---"; tail -3 "$DATA_DIR"/es_stream.log 2>/dev/null || echo "  (none)"
     echo "--- shared feeds ---"
     for f in ti.json blocks.json; do
         if [ -f "$DATA_DIR/$f" ]; then

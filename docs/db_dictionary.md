@@ -40,7 +40,7 @@ Known type drift (report 2026-11-19, not fixed — renaming/retyping costs more 
 in the DB but naive in the ORM; the server TimeZone is UTC. `documents.ingested_at` now writes an
 aware UTC instant. `themes.scope` is VARCHAR in the DB, Enum in the ORM.
 
-## Tables (98)
+## Tables (99)
 
 ### Options chains and greeks
 
@@ -145,8 +145,9 @@ aware UTC instant. `themes.scope` is VARCHAR in the DB, Enum in the ORM.
 | `finra_short_volume` | symbol per day: short volume | date+symbol | `date` | finra_dix, desk_backfill | FINRA | raw |
 | `finra_dix_daily` | one day: our DIX | date | `date` | finra_dix | own | derived |
 | `short_interest_snapshots` | symbol per day: SVR, settled SI | symbol+ts+source | `ts` date | short_interest_snapshots | FINRA | raw |
-| `bars_1m` | symbol per minute: OHLCV (ETFs; every chain-bank name) | symbol+ts+source | `ts` naive ET (bar start) | flow_bank 16:25; chain_bank hourly (~1,550 names); letf_close_live every 2 min in the last hour (LETFs + ^GSPC/^NDX as SPX/NDX) | FMP historical-chart/1min via CVForge | raw |
+| `bars_1m` | symbol per minute: OHLCV (ETFs; every chain-bank name; since 0105 also ES / NQ futures, front month continuous, volume in contracts, source `schwab`) | symbol+ts+source | `ts` naive ET (bar start) | flow_bank 16:25; chain_bank hourly (~1,550 names); letf_close_live every 2 min in the last hour (LETFs + ^GSPC/^NDX as SPX/NDX); es_stream (cvxmap-es, 08:00-17:00: Schwab CHART_FUTURES each minute + /pricehistory back to the 18:00 open at start-up) | FMP historical-chart/1min via CVForge; Schwab (ES / NQ) | raw |
 | `bars_15m` | symbol per 15 minutes, 24 hours: OHLCV of ES / NQ futures (front month, continuous) + SPX / NDX cash index (basis) | symbol+ts+source | `ts` naive ET (bar start) | futures_bars (inside auction_read every run; `--days 70` back-fill) | FMP historical-chart/15min via CVForge (ESUSD, NQUSD, ^GSPC, ^NDX) | raw |
+| `futures_l1_1s` | ES / NQ futures per second (0105, 2026-12-10): last / bid / ask / sizes, the day's total volume, contracts added that second and their rough BUY / SELL split (last at the ask = buy, at the bid = sell, between = tick rule; Schwab lumps each second's trades, no per-trade tape) | symbol+ts+source | `ts` naive ET (second received) | es_stream (cvxmap-es, started 08:00 by run_cvxmap.sh esup, stopped 17:05) | Schwab LEVELONE_FUTURES stream | raw |
 | `letf_close_flow` | fund group per 2-min pass in the last hour (SPX / NDX / SEMI / TECH / MAG7 / SINGLE / RUT / DJI / FIN / BTC / GOLD / SILVER / OTHER / VIX, + VOLCTL = same-day vol-control re-size, model): leveraged-ETF forced-rebalance $, futures, flip level, per-fund JSON | grp+ts | `ts` naive ET | letf_close_live | from bars_1m + letf_shares_snapshots | derived |
 | `letf_shares_snapshots` | LETF per day: shares outstanding | symbol+ts | `ts` date | letf_flows (CVForge since 2026-11-19); letf_close_live (first pass of the day, if no row yet) | FMP via CVForge | raw |
 

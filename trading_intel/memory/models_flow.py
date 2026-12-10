@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from sqlalchemy import Date, DateTime, Float, String, UniqueConstraint
+from sqlalchemy import Date, DateTime, Float, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from trading_intel.memory.models import Base
@@ -112,7 +112,7 @@ class Bars1m(Base):
     high: Mapped[float | None] = mapped_column(Float)
     low: Mapped[float | None] = mapped_column(Float)
     close: Mapped[float | None] = mapped_column(Float)
-    volume: Mapped[float | None] = mapped_column(Float)  # shares
+    volume: Mapped[float | None] = mapped_column(Float)  # shares (futures, source 'schwab': contracts)
 
 
 class Bars15m(Base):
@@ -133,4 +133,29 @@ class Bars15m(Base):
     ingested_at: Mapped[datetime | None] = mapped_column(DateTime)  # eastern_now()
 
 
-FLOW_TABLES = (FlowUndDaily, FlowChart15s, OdFlowDaily, Bars1m, Bars15m)
+class FuturesL1s(Base):
+    """ES / NQ futures, one row per second (2026-12-10, Schwab LEVELONE_FUTURES stream, written by
+    scripts/cvxmap/es_stream.py 08:00-17:00 ET). Schwab sends ~1 update a second with that second's trades lumped:
+    ``vol`` = contracts added to the day's total, ``buy_vol`` / ``sell_vol`` = that volume split by where the last
+    price sat (at / over the ask = buy, at / under the bid = sell, between = tick rule; rough, see market/es_tape.py).
+    The quote fields are the last state seen in that second. Raw owner table (rule 8): symbol + ts + source."""
+
+    __tablename__ = "futures_l1_1s"
+
+    symbol: Mapped[str] = mapped_column(String(16), primary_key=True)    # ES / NQ (front month, Schwab /ES)
+    ts: Mapped[datetime] = mapped_column(DateTime, primary_key=True)     # naive Eastern, the second received
+    source: Mapped[str] = mapped_column(String(16), primary_key=True)    # 'schwab'
+    last: Mapped[float | None] = mapped_column(Float)
+    bid: Mapped[float | None] = mapped_column(Float)
+    ask: Mapped[float | None] = mapped_column(Float)
+    bid_size: Mapped[float | None] = mapped_column(Float)
+    ask_size: Mapped[float | None] = mapped_column(Float)
+    total_volume: Mapped[float | None] = mapped_column(Float)            # contracts, Globex day so far
+    vol: Mapped[float | None] = mapped_column(Float)                     # contracts added this second
+    buy_vol: Mapped[float | None] = mapped_column(Float)
+    sell_vol: Mapped[float | None] = mapped_column(Float)
+    n_updates: Mapped[int | None] = mapped_column(Integer)
+    ingested_at: Mapped[datetime | None] = mapped_column(DateTime)       # eastern_now()
+
+
+FLOW_TABLES = (FlowUndDaily, FlowChart15s, OdFlowDaily, Bars1m, Bars15m, FuturesL1s)
