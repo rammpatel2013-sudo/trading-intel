@@ -42,6 +42,23 @@ def build_breadth(session: Session, *, source: str = "fmp_sp500", trend: int = 3
     if latest.spx_close is not None and latest.bull_bear_line:
         dist = latest.spx_close / latest.bull_bear_line - 1.0
 
+    # 2026-12-10: day-by-day new highs / lows (S&P rows above + every NYSE common stock) so "lows beat highs
+    # on 4 of 5 days" is a count, not a guess.
+    nyse_hl: list[dict[str, Any]] = []
+    if source != "nyse":
+        try:
+            nr = session.execute(
+                select(BreadthSnapshot.ts, BreadthSnapshot.new_highs, BreadthSnapshot.new_lows,
+                       BreadthSnapshot.n_constituents)
+                .where(BreadthSnapshot.source == "nyse", BreadthSnapshot.new_highs.is_not(None))
+                .order_by(BreadthSnapshot.ts.desc()).limit(trend)
+            ).all()
+            nyse_hl = [{"d": d.isoformat(), "nh": a, "nl": b_, "n": n} for d, a, b_, n in reversed(nr)]
+        except Exception:  # noqa: BLE001
+            rb = getattr(session, "rollback", None)
+            if callable(rb):
+                rb()
+
     return {
         "found": True,
         "as_of": latest.ts.isoformat() if latest.ts else None,
@@ -61,6 +78,8 @@ def build_breadth(session: Session, *, source: str = "fmp_sp500", trend: int = 3
         "ad_trend": [r.ad_line for r in series],
         "new_highs": latest.new_highs,
         "new_lows": latest.new_lows,
+        "hl_trend": [{"d": r.ts.isoformat() if r.ts else None, "nh": r.new_highs, "nl": r.new_lows} for r in series],
+        "nyse_hl_trend": nyse_hl,
         "pct_above_50": latest.pct_above_50,
         "pct_above_200": latest.pct_above_200,
         "pct_above_200_trend": [r.pct_above_200 for r in series],

@@ -10,6 +10,11 @@ Groups and rows (thresholds v1, not tested as a signal - descriptor only, rule 4
               52-week highs vs lows: PASS = day >= 1.0x and 10-day >= 0.75x.
               NYMO = our NYSE McClellan oscillator > 0; NASI = our Nasdaq McClellan summation > its 10-session average
               (ratio-adjusted, 19/39 EMA, from the exchange_breadth NYSE / Nasdaq common-stock counts; 12/10).
+              Titanic (12/10, info row - NOT in the score): every NYSE common stock (exchange_breadth "nyse"). Warning
+              confirmed when all 3 hold over the last 5 sessions: new lows beat new highs on 4+ days, new highs under
+              1.5% of NYSE stocks today, SPX down on 4+ days. Note: SPX's last 52-week closing high and whether lows
+              beat highs within 7 sessions either side of it (the early Titanic warning). Common stocks only, so the
+              share differs a little from StockCharts' all-issue count.
   Fear        VIX, VXN, RVX each below its 50-day average. VIX / VIX3M below 1.
   Trend       SPX, Nasdaq (IXIC), small caps (IWM), NYSE Composite (NYA), equal-weight S&P (RSP): 10-day EMA above the
               21-day EMA. Nasdaq: both lines rising.
@@ -29,6 +34,7 @@ TREND = (("SPX", "S&P 500"), ("IXIC", "Nasdaq (all)"), ("IWM", "Small caps (IWM)
          ("RSP", "Average S&P stock (RSP)"))
 VOLS = (("VIX", "S&P 500"), ("VXN", "Nasdaq 100"), ("RVX", "Russell 2000"))
 GROUPS = ("Breadth", "Fear", "Trend", "Leadership")
+TITANIC_DAYS, TITANIC_NEED, TITANIC_HI_SHARE, TITANIC_WINDOW = 5, 4, 0.015, 7
 
 
 # ── math ─────────────────────────────────────────────────────────────────────
@@ -221,6 +227,65 @@ def osc_rows(nymo: Sequence[tuple[str, float]], nasi: Sequence[tuple[str, float,
     return out
 
 
+def titanic_row(nyse: Sequence[tuple[str, int, int, int]], spx: Sequence[tuple[str, float]]) -> dict[str, Any]:
+    """Titanic warning (info row). ``nyse`` = [(date, new_highs, new_lows, n_stocks)] oldest first;
+    ``spx`` = [(date, close)] oldest first, about a year for the 52-week-high note."""
+    name = "No Titanic warning (NYSE highs vs lows)"
+    plain = ("Crash-risk warning: over 5 days new lows beat new highs 4 times, new highs are under 1.5% of NYSE "
+             "stocks, and SPX falls 4 times. Only all three together count. Not part of the score above.")
+    close = dict(spx)
+    sd = [d for d, _ in spx]
+    pos = {d: i for i, d in enumerate(sd)}
+
+    def rules(rows: Sequence[tuple[str, int, int, int]]) -> tuple[int, int, float, int, int] | None:
+        last = list(rows[-TITANIC_DAYS:])
+        if len(last) < TITANIC_DAYS or not last[-1][3]:
+            return None
+        k1 = sum(1 for _, nh, nl, _ in last if nl > nh)
+        downs = [close[d] < close[sd[pos[d] - 1]] for d, *_ in last if d in pos and pos[d] > 0]
+        if len(downs) < TITANIC_DAYS:
+            return None
+        _, nh, _, n = last[-1]
+        return k1, sum(downs), nh / n, nh, n
+
+    now = rules(nyse)
+    if now is None:
+        r = _row("Breadth", name, "no data", None, "", plain, nyse[-1][0] if nyse else None)
+        r.update(info=True, lights=[])
+        return r
+    k1, k3, share, nh, n = now
+    on1, on2, on3 = k1 >= TITANIC_NEED, share < TITANIC_HI_SHARE, k3 >= TITANIC_NEED
+    n_on = on1 + on2 + on3
+    prev = rules(nyse[:-1])
+    p_on = None if prev is None else (prev[0] >= TITANIC_NEED) + (prev[2] < TITANIC_HI_SHARE) + (prev[1] >= TITANIC_NEED)
+    confirmed = n_on == 3
+    val = (f"{n_on} of 3 rules on · lows beat highs {k1} of 5 days · new highs {100 * share:.1f}% "
+           f"({nh} of {n:,}) · SPX down {k3} of 5 days")
+    need = ("lows beating highs on fewer than 4 of 5 days, or new highs back above 1.5%, or SPX up on 2+ of 5 days"
+            if confirmed else "")
+    # early warning: lows beat highs within 7 sessions either side of SPX's last 52-week closing high
+    note = ""
+    hi = None
+    for i in range(len(sd) - 1, 199, -1):
+        if close[sd[i]] >= max(close[d] for d in sd[max(0, i - 251):i]):
+            hi = i
+            break
+    if hi is not None:
+        ago = len(sd) - 1 - hi
+        win = set(sd[max(0, hi - TITANIC_WINDOW):hi + TITANIC_WINDOW + 1])
+        hit = [d for d, h_, l_, _ in nyse if d in win and l_ > h_]
+        if ago <= TITANIC_WINDOW and hit:
+            note = f"early warning: lows beat highs {_md(hit[-1])}, near the {_md(sd[hi])} SPX high"
+        else:
+            note = f"SPX 1-year high {_md(sd[hi])}, {ago} days ago"
+    r = _row("Breadth", name, val, not confirmed, need, plain, nyse[-1][0], -n_on,
+             None if p_on is None else -p_on, note)
+    r.update(info=True, lights=[{"k": "lows beat highs 4 of 5 days", "on": on1},
+                                {"k": "new highs under 1.5%", "on": on2},
+                                {"k": "SPX down 4 of 5 days", "on": on3}])
+    return r
+
+
 def vol_rows(vol: Mapping[str, Sequence[tuple[str, float]]]) -> list[dict]:
     out = []
     for sym, what in VOLS:
@@ -315,12 +380,13 @@ def build(h: Mapping[str, Any]) -> dict[str, Any]:
     """The checklist block for the safety page / MCP. ``h`` = heal_data.collect output."""
     rows = (stockbee_rows(h.get("sb") or {}) + osc_rows(h.get("nymo") or [], h.get("nasi") or [],
                                                                       h.get("nymo_src") or "NYSE", h.get("nasi_src") or "Nasdaq")
+            + [titanic_row(h.get("nyse_hl") or [], h.get("spx_year") or [])]
             + vol_rows(h.get("vol") or {}) + trend_rows(h.get("idx") or {}) + lead_rows(h.get("idx") or {}))
     ref = h.get("ref_date")
     for r in rows:
         r["stale"] = bool(ref and r["asof"] and r["asof"] < ref)
         r["when"] = _md(r["asof"]) if r["asof"] else ""
-    live = [r for r in rows if r["ok"] is not None and not r["stale"]]
+    live = [r for r in rows if r["ok"] is not None and not r["stale"] and not r.get("info")]
     npass = sum(1 for r in live if r["ok"])
     share = npass / len(live) if live else 0
     color = "n" if not live else "g" if share >= GREEN_SHARE else "r" if share <= RED_SHARE else "a"
@@ -328,7 +394,7 @@ def build(h: Mapping[str, Any]) -> dict[str, Any]:
     groups = []
     for g in GROUPS:
         gr = [r for r in rows if r["group"] == g]
-        gl = [r for r in gr if r["ok"] is not None and not r["stale"]]
+        gl = [r for r in gr if r["ok"] is not None and not r["stale"] and not r.get("info")]
         groups.append({"name": g, "rows": gr, "pass": sum(1 for r in gl if r["ok"]), "n": len(gl)})
     four = [r for r in rows if r["group"] == "Trend" and r["name"].split(":")[0] in {lab for s, lab in TREND[:4]}]
     return {"color": color, "head": head, "pass": npass, "n": len(live), "rows": rows, "groups": groups,

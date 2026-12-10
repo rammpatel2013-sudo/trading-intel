@@ -586,7 +586,8 @@ def build_server(
 
         Returns the latest banked breadth row + short trends: the cumulative
         Advance-Decline line (+ trend), % of S&P names above their 50/200-day MA,
-        new-highs/lows, McClellan oscillator + summation, and the regime line —
+        new-highs/lows (+ day-by-day: hl_trend for S&P, nyse_hl_trend for every NYSE
+        common stock), McClellan oscillator + summation, and the regime line —
         the Bull/Bear Line (0.90 x SPX all-time intraday high), spot
         vs the line, and the A-D-line-vs-price divergence read (state + duration).
         Reads only ``breadth_snapshots`` (banked daily by the breadth job) — no

@@ -167,6 +167,16 @@ ARROW = {"up": ('<span class="up">▲ better</span>'), "down": ('<span class="dn
          "flat": ('<span class="fl">● same</span>')}
 
 
+def _lights(ls: list | None) -> str:
+    """2026-12-10: small lights for a multi-rule row (Titanic): red = that rule is on (warning), green = off."""
+    if not ls:
+        return ""
+    return ('<div class="hval">' + "".join(
+        f'<span style="display:inline-block;margin:2px 12px 2px 0;font-weight:600">'
+        f'<b style="display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:5px;'
+        f'vertical-align:-1px;background:{COL["r" if x["on"] else "g"]}"></b>{e(x["k"])}</span>' for x in ls) + "</div>")
+
+
 def heal_html(hb: dict | None) -> str:
     """2026-12-10: the market repair checklist - verdict line + four group cards, one row per check."""
     if not hb:
@@ -183,6 +193,7 @@ def heal_html(hb: dict | None) -> str:
                 f'<div class="hr{" stale" if r["stale"] else ""}"><i style="background:{COL[c]}"></i>'
                 f'<div class="hn">{e(r["name"])}{tags}</div><div class="hw" style="color:{COL[c]}">{word}</div>'
                 f'<div class="hval">{e(r["val"])} {ARROW.get(r.get("arrow") or "", "")}</div>'
+                + _lights(r.get("lights"))
                 + (f'<div class="hneed">Needs: {e(r["need"])}</div>' if r.get("need") and r["ok"] is False else "")
                 + (f'<div class="hpl">{e(r["plain"])}</div>' if r.get("plain") else "") + "</div>")
         groups.append(f'<div><h2>{e(g["name"])} <span class="vk">{g["pass"]} of {g["n"]} pass</span></h2>'
@@ -196,7 +207,8 @@ def heal_html(hb: dict | None) -> str:
             f'<div class="hg">{"".join(groups)}</div>'
             '<div class="note">Arrows compare with the last session. Stockbee and highs/lows use the S&amp;P 1500; '
             'NYMO and NASI are our own McClellan numbers from every NYSE and Nasdaq common stock (levels differ a little '
-            'from the official ones, the direction is what counts). RSP stands in for the TC2000 T1+T2 index. Slopes in % per day. Thresholds v1.</div>')
+            'from the official ones, the direction is what counts). The Titanic row uses every NYSE common stock and is not '
+            'counted in the score. RSP stands in for the TC2000 T1+T2 index. Slopes in % per day. Thresholds v1.</div>')
 
 
 def gate_html(g: dict | None) -> str:

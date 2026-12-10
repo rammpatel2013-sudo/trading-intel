@@ -79,6 +79,27 @@ def collect(session: Any, today: date | None = None) -> dict[str, Any]:  # noqa:
     except Exception as exc:  # noqa: BLE001
         log.warning("heal_data.exchange_failed", error=str(exc)[:160])
         _rollback(session)
+    # 2026-12-10 (Mithil "ok"): Titanic row - NYSE common-stock new highs / lows per day + a year of SPX closes
+    try:
+        nr = session.execute(
+            select(BreadthSnapshot.ts, BreadthSnapshot.new_highs, BreadthSnapshot.new_lows,
+                   BreadthSnapshot.n_constituents)
+            .where(BreadthSnapshot.source == "nyse", BreadthSnapshot.ts <= today,
+                   BreadthSnapshot.new_highs.is_not(None), BreadthSnapshot.new_lows.is_not(None),
+                   BreadthSnapshot.n_constituents.is_not(None))
+            .order_by(BreadthSnapshot.ts.desc()).limit(40)
+        ).all()
+        h["nyse_hl"] = [(d.isoformat(), int(a), int(b), int(n)) for d, a, b, n in reversed(nr)]
+        sr = session.execute(
+            select(EquityBar.date, EquityBar.close)
+            .where(EquityBar.symbol == "SPX", EquityBar.date >= today - timedelta(days=BARS_LOOKBACK_DAYS),
+                   EquityBar.date <= today, EquityBar.close.is_not(None))
+            .order_by(EquityBar.date)
+        ).all()
+        h["spx_year"] = [(d.isoformat(), float(c)) for d, c in sr]
+    except Exception as exc:  # noqa: BLE001
+        log.warning("heal_data.titanic_failed", error=str(exc)[:160])
+        _rollback(session)
     if "nymo" not in h:
         try:
             br = session.execute(

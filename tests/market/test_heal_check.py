@@ -64,7 +64,7 @@ def test_build_marks_stale_rows_and_counts():
     b = hc.build({"idx": idx, "vol": vol, "sb": sb, "nymo": [(_days(n)[-2], -3.0), (_days(n)[-1], 5.0)],
                   "nasi": nasi, "ref_date": _days(n)[-1]})
     names = {r["name"]: r for r in b["rows"]}
-    assert len(b["rows"]) == 16
+    assert len(b["rows"]) == 17
     assert names["S&P 500: 10-day above 21-day"]["ok"] is True
     assert names["Semis beating the S&P (SMH/SPY lines rising)"]["ok"] is False
     assert names["VXN below its 50-day average"]["ok"] is False
@@ -80,7 +80,7 @@ def test_build_marks_stale_rows_and_counts():
 
 def test_build_with_nothing_does_not_crash():
     b = hc.build({})
-    assert b["color"] == "n" and b["n"] == 0 and len(b["rows"]) == 16
+    assert b["color"] == "n" and b["n"] == 0 and len(b["rows"]) == 17
 
 
 def test_page_renders_block():
@@ -92,3 +92,46 @@ def test_page_renders_block():
     h = sp.heal_html(hb)
     assert "Market repair checklist" in h and "PASS" in h and "NO DATA" in h
     assert sp.heal_html(None) == ""
+
+
+def _spx_year(n: int, last5: list[float]) -> list[tuple[str, float]]:
+    base = [5000.0 + i for i in range(n - 5)]  # steady rise -> 1-year high just before the last 5 days
+    return _series(base + last5)
+
+
+def test_titanic_confirmed_when_all_three_rules_on():
+    n = 260
+    spx = _spx_year(n, [5250.0, 5240.0, 5230.0, 5220.0, 5210.0])  # down 5 of 5
+    ds = [d for d, _ in spx]
+    nyse = [(d, 10, 80, 2000) for d in ds[-10:]]  # lows beat highs every day, highs 0.5%
+    r = hc.titanic_row(nyse, spx)
+    assert r["ok"] is False and r["info"] is True
+    assert r["val"].startswith("3 of 3 rules on") and r["need"]
+    assert all(x["on"] for x in r["lights"])
+    assert "early warning" in r["note"]  # lows beat highs within 7 days of the 1-year high
+
+
+def test_titanic_not_confirmed_and_not_in_score():
+    n = 260
+    spx = _spx_year(n, [5260.0, 5250.0, 5270.0, 5280.0, 5290.0])  # down 1 of 5
+    ds = [d for d, _ in spx]
+    nyse = [(d, 80, 10, 2000) for d in ds[-10:]]  # highs beat lows, highs 4%
+    r = hc.titanic_row(nyse, spx)
+    assert r["ok"] is True and r["val"].startswith("0 of 3") and not any(x["on"] for x in r["lights"])
+    b = hc.build({"nyse_hl": nyse, "spx_year": spx, "ref_date": ds[-1]})
+    assert b["n"] == 0  # the Titanic row never counts toward pass / n
+
+
+def test_titanic_no_data():
+    r = hc.titanic_row([], [])
+    assert r["ok"] is None and r["val"] == "no data"
+
+
+def test_page_renders_titanic_lights():
+    spec = importlib.util.spec_from_file_location("sp", Path(__file__).resolve().parents[2] / "scripts" / "safety_page.py")
+    sp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sp)
+    spx = _spx_year(260, [5250.0, 5240.0, 5230.0, 5220.0, 5210.0])
+    nyse = [(d, 10, 80, 2000) for d, _ in spx[-10:]]
+    h = sp.heal_html(hc.build({"nyse_hl": nyse, "spx_year": spx, "ref_date": spx[-1][0]}))
+    assert "No Titanic warning" in h and "new highs under 1.5%" in h and "not counted in the score" in h
