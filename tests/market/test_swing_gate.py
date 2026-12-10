@@ -1,0 +1,126 @@
+"""Swing Go/No-Go (trading_intel/market/swing_gate.py) - 2026-12-10. Frozen rules from the pre-registered back-test."""
+from __future__ import annotations
+
+import importlib.util
+from datetime import date, timedelta
+from pathlib import Path
+
+from trading_intel.market import swing_gate as sg
+from trading_intel.market import trade_safety as ts
+
+TODAY = date(2026, 12, 10)
+
+
+def _daily(n: int, f, end: date = date(2026, 12, 9)) -> list[tuple[str, float]]:
+    """n calendar days ending ``end``, weekdays only, value f(i) with i = 0 oldest."""
+    out, d = [], end - timedelta(days=n)
+    i = 0
+    while d <= end:
+        if d.weekday() < 5:
+            out.append((d.isoformat(), float(f(i))))
+            i += 1
+        d += timedelta(days=1)
+    return out
+
+
+def _weekly(n: int, f, end: date = date(2026, 12, 5)) -> list[tuple[str, float]]:
+    return [((end - timedelta(weeks=n - 1 - i)).isoformat(), float(f(i))) for i in range(n)]
+
+
+def _monthly(vals: list[float], end: date = date(2026, 11, 1)) -> list[tuple[str, float]]:
+    out, y, m = [], end.year, end.month
+    for v in reversed(vals):
+        out.append((date(y, m, 1).isoformat(), float(v)))
+        m -= 1
+        if m == 0:
+            y, m = y - 1, 12
+    return list(reversed(out))
+
+
+def _calm_inp(trend_up: bool = True, **over) -> dict:
+    """Today-like: curve positive after an inversion (C1 on), everything else calm."""
+    t10 = _daily(800, lambda i: -0.5 if i < 300 else 0.6)
+    spx = _daily(420, (lambda i: 6000 + 3 * i) if trend_up else (lambda i: 7400 - 2 * i if i > 250 else 7000 + i))
+    inp = {"series": {
+        "T10Y3M": t10, "DGS10": _daily(30, lambda i: 4.3), "DTB3": _daily(30, lambda i: 3.7),
+        "SAHMREALTIME": _monthly([0.0] * 20), "UNRATE": _monthly([4.0] * 20),
+        "ICSA": _weekly(80, lambda i: 200000), "IC4WSA": _weekly(80, lambda i: 200000),
+        "NFCI": _weekly(60, lambda i: -0.4), "STLFSI4": _weekly(60, lambda i: -0.8),
+        "BAA10Y": _daily(400, lambda i: 1.5)},
+        "hy": _daily(400, lambda i: 3.6), "hyg": _daily(420, lambda i: 80.0), "ief": _daily(420, lambda i: 95.0),
+        "spx": spx, "spy": [(d, v / 10) for d, v in spx]}
+    inp.update(over)
+    return inp
+
+
+def test_verdict_table_is_the_frozen_rule():
+    assert sg.verdict(0, True) == ("GO", "GO")
+    assert sg.verdict(1, True) == ("GO", "GO")
+    assert sg.verdict(2, True) == ("SMALL", "SMALL_UP")
+    assert sg.verdict(1, False) == ("SMALL", "SMALL_DN")
+    assert sg.verdict(2, False) == ("NO", "NO")
+    assert sg.verdict(5, False) == ("NO", "NO")
+    assert sg.verdict(0, None) == ("NO DATA", "base")
+    assert [sg.regime_of(i) for i in (0, 1, 2, 3)] == ["EXPANSION", "EXPANSION", "LATE CYCLE", "RECESSION RISK"]
+
+
+def test_sahm_from_unrate():
+    un = _monthly([4.0] * 14 + [4.3, 4.6, 4.9])
+    assert round(sg.sahm_from_unrate(un), 2) == 0.6
+    assert sg.sahm_from_unrate(un[:5]) is None
+
+
+def test_today_like_state_is_small_trend_down_with_all_cross_checks_agreeing():
+    g = sg.build(_calm_inp(trend_up=False), TODAY)
+    assert g["verdict"] == "SMALL" and g["case"] == "SMALL_DN" and g["c"] == "a"
+    assert g["score"] == 1 and g["rows"][0]["on"] is True and all(r["on"] is False for r in g["rows"][1:])
+    assert g["xc"]["bad"] == 0 and g["xc"]["ok"] == 7  # curve, Sahm, claims, HY, HYG/IEF, St Louis, SPY
+    assert any("200-day" in f and f.startswith("→ GO") for f in g["flips"])
+    assert "15% chance" in g["odds_line"] and [b for b in g["bars"] if b["now"]][0]["p60"] == 15.1
+
+
+def test_go_and_no():
+    assert sg.build(_calm_inp(trend_up=True), TODAY)["verdict"] == "GO"
+    bad = _calm_inp(trend_up=False)
+    bad["series"]["SAHMREALTIME"] = _monthly([0.0] * 19 + [0.6])
+    bad["series"]["NFCI"] = _weekly(60, lambda i: 0.3)
+    bad["series"]["STLFSI4"] = _weekly(60, lambda i: 0.5)
+    g = sg.build(bad, TODAY)
+    assert g["verdict"] == "NO" and g["score"] == 3 and g["regime"] == "RECESSION RISK" and g["c"] == "r"
+
+
+def test_claims_and_credit_fire():
+    inp = _calm_inp()
+    inp["series"]["ICSA"] = _weekly(80, lambda i: 200000 if i < 70 else 260000)
+    inp["series"]["IC4WSA"] = _weekly(80, lambda i: 1)  # wrong publisher number -> ⚠ on the math check
+    inp["series"]["BAA10Y"] = _daily(400, lambda i: 1.5 if i < 250 else 2.2)
+    g = sg.build(inp, TODAY)
+    c3, c4 = g["rows"][2], g["rows"][3]
+    assert c3["on"] is True and c3["xc"][0]["ok"] is False
+    assert c4["on"] is True and [x["ok"] for x in c4["xc"]] == [False, False]  # HY + HYG/IEF still calm -> ⚠
+    assert g["xc"]["bad"] == 3
+
+
+def test_missing_and_stale_data():
+    inp = _calm_inp()
+    inp["series"].pop("NFCI")
+    inp["series"]["ICSA"] = _weekly(80, lambda i: 200000, end=date(2026, 10, 1))
+    g = sg.build(inp, TODAY)
+    assert g["rows"][4]["on"] is None and g["known"] == 4 and "without data" in g["sub"]
+    assert g["rows"][2]["stale"] is True and "Jobless claims" in g["stale"]
+    assert sg.build({"series": {}}, TODAY)["verdict"] == "NO DATA"
+
+
+def test_page_block_and_assemble_wiring():
+    inp = {"asof": "2026-12-09", "spot": 7258.0, "swing_gate": _calm_inp(trend_up=False)}
+    p = ts.assemble(inp, TODAY)
+    assert p["swing_gate"]["verdict"] == "SMALL"
+    assert p["swing"][0]["k"] == "Tested Go/No-Go: SMALL"
+    spec = importlib.util.spec_from_file_location("safety_page", Path(__file__).resolve().parents[2] / "scripts" / "safety_page.py")
+    sp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sp)
+    h = sp.render(p)
+    assert "<script" not in h
+    for s in ("Swing Go/No-Go", "✱ matches", "Recession checks 1 of 5", "SMALL · trend down, economy fine (now)", "FIRES"):
+        assert s in h, s
+    assert sp.gate_html(None) == ""

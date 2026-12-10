@@ -44,6 +44,41 @@ class FredClient:
         s = self._fred.get_series(series_id)
         return pd.Series(dtype="float64") if s is None else pd.Series(s).dropna()
 
+    def observations(self, series_id: str, start: str = "1985-01-01") -> list[dict]:
+        """2026-12-10 (macro_series job): every observation of ``series_id`` from ``start`` as
+        ``{"date", "value", "available_date"}`` (available_date = FRED realtime_start of the value, no look-ahead).
+        Missing values ('.') are skipped. One plain GET (fredapi drops realtime_start). Raises DataSourceError."""
+        import datetime as _dt
+
+        import httpx
+
+        from trading_intel.errors import DataSourceError
+
+        key = getattr(self._fred, "api_key", None)
+        if not key:
+            raise DataSourceError("FRED api key missing")
+        try:
+            r = httpx.get(
+                "https://api.stlouisfed.org/fred/series/observations",
+                params={"series_id": series_id, "api_key": key, "file_type": "json",
+                        "observation_start": start, "limit": 100000},
+                timeout=60.0,
+            )
+            r.raise_for_status()
+            rows = r.json().get("observations") or []
+        except Exception as exc:  # noqa: BLE001 - boundary: re-raised as our error
+            raise DataSourceError(f"FRED {series_id}: {str(exc)[:160]}") from exc
+        out = []
+        for o in rows:
+            try:
+                v = float(o["value"])
+                out.append({"date": _dt.date.fromisoformat(o["date"]), "value": v,
+                            "available_date": _dt.date.fromisoformat(o["realtime_start"])
+                            if o.get("realtime_start") else None})
+            except (KeyError, TypeError, ValueError):
+                continue
+        return out
+
     def release_dates(self, release_id: int) -> list:
         """Every date a FRED release was published (e.g. 10 = CPI), oldest first. Used by the
         event-day tool (2026-11-10). ``fredapi`` has no wrapper for this endpoint, so it is one

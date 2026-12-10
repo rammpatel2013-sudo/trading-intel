@@ -16,7 +16,11 @@ def register(mcp: Any, settings: Any, session_factory: Any) -> None:  # noqa: AN
         Bull/Bear Line), 0DTE + swing conditions, flow + event calendar, the history odds from the 12/03 test, and
         ``heal`` = the 16-row market repair checklist (Stockbee breadth, 52-week highs/lows, NYMO/NASI, VIX/VXN/RVX vs
         50-day, VIX/VIX3M, 10 vs 21-day trend on SPX/Nasdaq/IWM/NYSE/RSP, Nasdaq + semis leadership) - each row with
-        pass/fail, what it needs to pass, arrow vs last session, data date and a stale flag.
+        pass/fail, what it needs to pass, arrow vs last session, data date and a stale flag; and ``swing_gate`` =
+        the Swing Go/No-Go (2026-12-10, rules frozen by a pre-registered 1988-2026 back-test): GO / SMALL / NO from
+        five recession checks (yield curve un-inverted, Sahm rule, jobless claims, Baa credit spread, Chicago Fed NFCI)
+        and the S&P 200-day trend, each with its cross-check (ok True = a second number agrees: the "✱" mark), the
+        history odds of a -10% drop within 60 sessions for each state, and what would flip the verdict.
         Same data as the page :8899/safety.html. Conditions, not trade signals."""
         from trading_intel.market import trade_safety as ts
 

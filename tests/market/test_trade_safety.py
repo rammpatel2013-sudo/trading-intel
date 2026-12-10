@@ -141,7 +141,8 @@ def test_collect_maps_real_tool_outputs(monkeypatch):
     assert inp["equity"]["streak"] == 1 and inp["bbl"] == 7060.07
     p = ts.assemble(inp, TODAY)
     assert p["verdicts"][2]["c"] == "r" and p["key"] == 7382.64
-    assert [s["name"] for s in inp["sources"] if not s["ok"]] == ["big-name earnings", "repair checklist"]
+    assert [s["name"] for s in inp["sources"] if not s["ok"]] == ["big-name earnings", "repair checklist",
+                                                                  "swing go/no-go (FRED + S&P)"]
 
 
 def test_missing_leave_date_and_vote_value_do_not_crash():

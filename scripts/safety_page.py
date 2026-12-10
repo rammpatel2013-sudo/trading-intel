@@ -6,7 +6,7 @@ SVG, no scripts), no sideways scroll at 390 px, light + dark. Wide screens: thre
 Descriptor only (rule 4).
 
     python scripts/safety_page.py [--out PATH] [--telegram]
-DSM: step on "TI compass late" (18:50), after equity_daily / breadth / squeezemetrics have run.
+DSM: step on "TI compass late" (18:50), after equity_daily / breadth / squeezemetrics have run (and macro_series, 12/10).
 """
 from __future__ import annotations
 
@@ -75,6 +75,8 @@ line.ld{stroke:var(--r);stroke-width:2;stroke-dasharray:4 3}line.lc{stroke:var(-
 .hpl{grid-column:2/4;font-size:14px;color:var(--mut)}.up{color:var(--g)}.dn{color:var(--r)}.fl{color:var(--mut)}
 .tag{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:0 6px;margin-left:6px;background:var(--as);color:var(--ink)}
 .old{background:var(--ns)}.stale{opacity:.55}
+.xs{grid-column:2/4;font-size:14px}.xok{color:var(--g);font-weight:800}.xbad{color:var(--r);font-weight:800}
+.mk{font-weight:800;margin-left:4px}.fl2{margin:4px 0;font-size:15px}
 """
 
 
@@ -197,6 +199,56 @@ def heal_html(hb: dict | None) -> str:
             'from the official ones, the direction is what counts). RSP stands in for the TC2000 T1+T2 index. Slopes in % per day. Thresholds v1.</div>')
 
 
+def gate_html(g: dict | None) -> str:
+    """2026-12-10: Swing Go/No-Go (trading_intel/market/swing_gate.py) - verdict, the five recession checks + trend with
+    their cross-check marks (✱ agrees with a second number, ⚠ differs), and the back-test odds."""
+    if not g:
+        return ""
+    rows = []
+    for r in [*g["rows"], g["trend_row"]]:
+        is_trend = r["key"] == "T1"
+        if r["on"] is None or r["stale"]:
+            c = "n"
+            word = "OLD DATA" if r["stale"] else "NO DATA"
+        elif is_trend:
+            c, word = ("g", "UP") if r["on"] else ("r", "DOWN")
+        else:
+            c, word = ("r", "FIRES") if r["on"] else ("g", "CALM")
+        xs = r.get("xc") or []
+        mark = ('<span class="mk xbad">⚠</span>' if any(x["ok"] is False for x in xs) else
+                '<span class="mk xok">✱</span>' if xs and all(x["ok"] for x in xs) else "")
+        tags = f'<span class="tag old">data {e(_md(r["asof"] or ""))}</span>' if r["stale"] else ""
+        xl = "".join(
+            f'<div class="xs"><span class="{"xok" if x["ok"] else "xbad"}">{"✱ matches" if x["ok"] else "⚠ differs"}</span> '
+            f'{e(x["src"])}: {e(x["val"])}{" (our math check)" if x["kind"] == "math" else ""}</div>' for x in xs)
+        if not xs:
+            xl = '<div class="xs fl">no second source today</div>'
+        rows.append(
+            f'<div class="hr{" stale" if r["stale"] else ""}"><i style="background:{COL[c]}"></i>'
+            f'<div class="hn">{e(r["name"])}{mark}{tags}</div><div class="hw" style="color:{COL[c]}">{word}</div>'
+            f'<div class="hval">{e(r["val"])} <span class="fl">· {e(_md(r["asof"] or ""))}</span></div>'
+            + (f'<div class="hpl">{e(r["plain"])}</div>' if r.get("plain") else "")
+            + f'<div class="hpl">Rule: {e(r["rule"])}</div>{xl}</div>')
+    bars = "".join(
+        f'<div class="br"><div class="bl">{"<b>" if b["now"] else ""}{e(b["label"])}{" (now)" if b["now"] else ""}'
+        f'{"</b>" if b["now"] else ""}<br><span class="fl">median 60-session {b["r60"]:+.1f}%</span></div>'
+        f'<div class="bt"><div class="bf {"bh" if b["now"] else "bn"}" '
+        f'style="width:{min(b["p60"], 100) * 1.6:.0f}%"></div><span>{b["p60"]:.0f}%</span></div></div>' for b in g["bars"])
+    x = g["xc"]
+    xline = f'✱ {x["ok"]} cross-checks agree' + (f' · ⚠ {x["bad"]} differ' if x["bad"] else "")
+    flips = "".join(f'<div class="fl2">{e(f)}</div>' for f in g["flips"])
+    return (f'<h2 style="margin-top:14px">Swing Go/No-Go <span class="vk">rules tested 1988–2026 · {e(xline)}</span></h2>'
+            f'<div class="v v{g["c"]} hv"><span class="vw">{e(g["verdict"])}</span><span class="vh">{e(g["head"])}</span>'
+            f'<span class="vs">{e(g["sub"])} {e(g["odds_line"])}</span></div>'
+            f'<div class="hg"><div><h2>Recession checks + trend</h2><div class="card">{"".join(rows)}</div></div>'
+            f'<div><h2>What history says</h2><div class="card"><div class="bl"><b>Chance of a −10% drop within 60 sessions'
+            f'</b> (S&amp;P 500 1988–2026)</div>{bars}<div class="note">{e(g["test_note"])}</div></div>'
+            f'<h2>What changes it</h2><div class="card">{flips or "<div class=note>—</div>"}'
+            '<div class="note">✱ = a second number agrees (a different publisher or market price, or the publisher’s own '
+            'figure vs our math). ⚠ = they disagree: check before trusting that row. FRED data, banked nightly.</div>'
+            '</div></div></div>')
+
+
 def render(p: dict) -> str:
     v = "".join(f'<div class="v v{x["c"]}"><div class="vk">{e(x["k"])}</div><div class="vw">{WORD[x["c"]]}</div>'
                 f'<div class="vh">{e(x["h"])}</div><div class="vs">{e(x["s"])}</div></div>' for x in p["verdicts"])
@@ -216,6 +268,7 @@ def render(p: dict) -> str:
 <style>{CSS}</style></head><body><main>
 <h1>How safe to trade?</h1><div class="sub">Close of {e(str(p.get('asof') or '?'))} · SPX {spot or 0:,.0f} · our own data · built {date.today():%m/%d}</div>
 <div class="vg3">{v}</div>
+{gate_html(p.get("swing_gate"))}
 <div class="cols">
 <div><h2>Where SPX sits</h2><div class="card lad">{ladder_svg(p["ladder"], key)}<div class="note">{keyline}</div></div>
 <h2>What history says (SPX 1990–2026)</h2><div class="card"><div class="bl"><b>Chance of a 2%+ day in the next 5 sessions</b></div>{_bars(p["hist_big"])}
@@ -229,7 +282,7 @@ def render(p: dict) -> str:
 <div class="note">Each 3%+ day leaves the 1-month window 21 sessions later; that is when the buying steps up. A new 3%+ day, up or down, resets the clock.</div></div></div>
 </div>
 {heal_html(p.get("heal"))}
-<div class="note">{"Missing today: " + e(", ".join(miss)) + ". " if miss else ""}Sources: vol-control + CTA replica, repair checklist (S&amp;P 1500 bars, NYSE + Nasdaq breadth, VIX/VXN/RVX), SPX gamma history, week map, VIX / credit, SPX 1-month skew, Cboe implied correlation, S&amp;P breadth, equity gate, SqueezeMetrics, events.json, earnings calendar. Thresholds v1. This page describes conditions. It is not a trade signal.</div>
+<div class="note">{"Missing today: " + e(", ".join(miss)) + ". " if miss else ""}Sources: Swing Go/No-Go (FRED curve, Sahm, claims, NFCI, Baa credit + S&amp;P 200-day), vol-control + CTA replica, repair checklist (S&amp;P 1500 bars, NYSE + Nasdaq breadth, VIX/VXN/RVX), SPX gamma history, week map, VIX / credit, SPX 1-month skew, Cboe implied correlation, S&amp;P breadth, equity gate, SqueezeMetrics, events.json, earnings calendar. Thresholds v1. This page describes conditions. It is not a trade signal.</div>
 </main></body></html>"""
 
 

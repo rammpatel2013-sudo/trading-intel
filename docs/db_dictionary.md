@@ -40,7 +40,7 @@ Known type drift (report 2026-11-19, not fixed — renaming/retyping costs more 
 in the DB but naive in the ORM; the server TimeZone is UTC. `documents.ingested_at` now writes an
 aware UTC instant. `themes.scope` is VARCHAR in the DB, Enum in the ORM.
 
-## Tables (97)
+## Tables (98)
 
 ### Options chains and greeks
 
@@ -104,6 +104,7 @@ aware UTC instant. `themes.scope` is VARCHAR in the DB, Enum in the ORM.
 | `vol_richness` | symbol × day × horizon: IV vs RV | symbol+ts+horizon_dte | `ts` date | vol_richness | stored data | derived |
 | `index_skew_daily` | one day: SKEW, SDEX, RR, VVIX, tail score, COR1M/3M/10D/90D, VIXEQ, DSPX (Cboe official closes since 2026-11-22) | date | `date` | index_skew | Cboe + own | raw + derived |
 | `vix_data` | one day: VIX term, VVIX, credit, MOVE, VXN, RVX (12/10) | date | `date` | vix_snapshot | Cboe, FRED, FMP via CVForge | raw |
+| `macro_series` | FRED series per observation (daily T10Y3M / DGS10 / DTB3 / BAA10Y, weekly ICSA / IC4WSA / NFCI / STLFSI4, monthly SAHMREALTIME / UNRATE; 0103, 2026-12-10, Swing Go/No-Go recession checks) + available_date = FRED realtime_start | series_id+date | `date` date | macro_series (chained on "TI compass late" 18:50, before safety_page) | FRED | raw |
 | `vix_expirations` | VIX monthly settlement date | expiration | `expiration` | vix_expirations | calendar math | derived |
 | `vix_signal_snapshots` | one day: VIX overshoot vs SPX move | date | `date` | vol_tab | own | derived |
 | `tilt_events` | one Skew-tab tilt event: calls / puts richer than normal for that minute near the day's high / low / middle, a quadrant change, or a dealer re-price spike, with SPX 15 and 30 min later and at the close (chg_close, 0087; `calls_rich_late` = calls rich after 15:00 near the high, scored to the close) | date+symbol+minute+kind | `date` | skew_tilt (nightly, rule tilt-v0) | own: minute log + tas_prints | derived |

@@ -323,6 +323,10 @@ def assemble(inp: dict, today: date | None = None) -> dict:  # noqa: C901, PLR09
 
     # swing rows
     swing = []
+    gate = _gate(inp.get("swing_gate"), today)
+    if gate and gate["verdict"] != "NO DATA":
+        swing.append({"c": gate["c"], "k": f"Tested Go/No-Go: {gate['verdict']}",
+                      "t": f"{gate['head']}. {gate['odds_line']}"})
     if eq:
         hist = eq.get("recent") or []
         old = hist[-1]["score"] if len(hist) > 1 else None
@@ -361,7 +365,17 @@ def assemble(inp: dict, today: date | None = None) -> dict:  # noqa: C901, PLR09
         "rv5": _f(inp.get("rv5")), "rv21": rv21, "gap": gap, "gex_pct": gexp,
         "sources": inp.get("sources") or [],
         "heal": _heal(inp.get("heal")),
+        "swing_gate": gate,
     }
+
+
+def _gate(g: dict | None, today: date) -> dict | None:
+    """2026-12-10: the Swing Go/No-Go card (trading_intel/market/swing_gate.py, rules frozen by the 12/10 test)."""
+    if not g:
+        return None
+    from trading_intel.market import swing_gate
+
+    return swing_gate.build(g, today)
 
 
 def _heal(h: dict | None) -> dict | None:
@@ -540,4 +554,11 @@ def collect(session: Any, today: date | None = None) -> dict:  # noqa: ANN401, C
         note("repair checklist", bool(inp["heal"].get("idx")))
     except Exception:  # noqa: BLE001
         note("repair checklist", False)
+    try:
+        from trading_intel.market import swing_gate_data
+
+        inp["swing_gate"] = swing_gate_data.collect(session, today)
+        note("swing go/no-go (FRED + S&P)", bool(inp["swing_gate"].get("series")))
+    except Exception:  # noqa: BLE001
+        note("swing go/no-go (FRED + S&P)", False)
     return inp

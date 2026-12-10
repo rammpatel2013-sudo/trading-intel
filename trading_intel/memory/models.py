@@ -371,6 +371,24 @@ class VixData(Base):
     rvx: Mapped[float | None] = mapped_column(Float)
 
 
+class MacroSeries(Base):
+    """FRED macro series, one row per series per observation (alembic 0103, 2026-12-10).
+
+    Raw owner table for the Swing Go/No-Go recession checks (trading_intel/market/swing_gate.py): T10Y3M, DGS10,
+    DTB3, SAHMREALTIME, UNRATE, ICSA, IC4WSA, NFCI, STLFSI4, BAA10Y. ``available_date`` = FRED realtime_start of the
+    stored value (no look-ahead). Writer: scheduler/jobs/macro_series.py. Descriptor data (rule 4).
+    """
+
+    __tablename__ = "macro_series"
+
+    series_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    value: Mapped[float] = mapped_column(Float, nullable=False)
+    available_date: Mapped[date | None] = mapped_column(Date)
+    source: Mapped[str] = mapped_column(String(16), nullable=False, server_default="fred")
+    ingested_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
 class VixExpiration(Base):
     """Standard (monthly) VIX expiration calendar — one row per settlement date.
 
