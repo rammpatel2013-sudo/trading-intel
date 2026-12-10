@@ -59,6 +59,23 @@ key):
   a stronger zone; label = "Demand" when buyers were >= 50% of the signed volume, else "Supply".
   "naked" = earlier days' busiest levels (each day's POC) that no LATER stored day's VIX range has touched (the
   page also checks today's range so far). Display only; nothing here is a signal.
+
+2026-12-10 (VIX map page, vixmap.html - Mithil "i want ourvix to looks like this", the vendor's charm-basin VIX map):
+  CHARM by strike (charm_by_strike): how the dealer hedge drifts as one day passes, $k of VIX exposure per day =
+  contracts x 100 x phi(d1) d2 / (2T) / 365 / 1000 at each expiry's CURRENT forward (Black-76, r = 0, same for a
+  call and a put; > 0 = dealers' exposure grows as time passes, so they SELL VIX futures to stay hedged). The strike
+  book carries it per strike as h f/a x o/v/t (every 30 minutes + the newest minute - the page's charm heat, which
+  changes at each book like the vendor's "Heat Map LIVE 12:30"); each column carries the total as "ch".
+  (Charm moved to every map LEVEL is the same sign almost everywhere under the dealer-default side - short calls
+  above, long puts below - so the level view shows no basins; the strike view does.)
+  "tp" = today's VIX option volume AT THE VIX PRICE IT TRADED: each minute's new contracts (every strike, every
+  expiry) placed at that minute's VIX in VP_BIN bins - the stand-in for futures volume-at-price (the VIX index has
+  no volume). The first minute's counters (volume traded before 09:30) go to "pre", not to tp.
+  "tpf" = the same contracts placed at that minute's FRONT FORWARD (= the front VIX future's price; the vendor chart
+  Mithil copied plots the front future, 12/10 high 25.2 = our front forward 25.245).
+  "px" rows carry [time, VIX, front forward, contracts, bought, sold] for that minute (old readers use the first 3).
+  "zones2" / "zones2f" = graded, dated demand / supply zones from every stored day's tp / tpf (vix_zones.py), set by
+  wide_feed.
 """
 from __future__ import annotations
 
@@ -131,6 +148,14 @@ def b76_vanna(f: float, k: float, t: float, s: float) -> float:
         return 0.0
     d1, d2 = b76_d1d2(f, k, t, s)
     return -phi(d1) * d2 / s
+
+
+def b76_charm(f: float, k: float, t: float, s: float) -> float:
+    """Change of delta per YEAR of time passing, -d(delta)/dT = phi(d1) d2 / (2T) (r = 0; same for calls and puts)."""
+    if not (f > 0 and k > 0 and t > 0 and s > 0):
+        return 0.0
+    d1, d2 = b76_d1d2(f, k, t, s)
+    return phi(d1) * d2 / (2.0 * t)
 
 
 def strike_iv(k: float, f: float, civ: float, piv: float) -> float:
@@ -326,7 +351,40 @@ def column(dv: dict, now: datetime.datetime, levels: list[float],
            "fe": ex[0]["e"], "ne": len(ex), "top": top_strikes(ex)}
     for key, arr in profiles(ex, levels, vix).items():
         col[key] = [_sig(x) for x in arr]
+    ch = charm_by_strike(ex)                       # 2026-12-10: charm total at the current forwards, $k / day
+    ch.pop("k")
+    col["ch"] = {k: _sig(sum(v)) for k, v in ch.items()}
     return col
+
+
+def charm_by_strike(ex: list[dict]) -> dict[str, list[float]]:
+    """2026-12-10: each listed strike's dealer CHARM ($k of VIX exposure per day of time passing) at each expiry's
+    CURRENT forward, summed over expiries by strike (rows = sorted strikes with any contracts, as in strike_book).
+    Keys cf/ca x o/v/t (front expiry / all; OI, volume with the dealer-default sign, signed trades measured).
+    > 0 = dealers' exposure grows as time passes, so they sell VIX futures to stay hedged."""
+    sc, sp = SIGN_DEALER
+    ks = sorted({r[0] for e in ex for r in e["rows"] if r[0] > 0 and (any(r[1:5]) or (len(r) >= 11 and any(r[7:11])))})
+    idx = {k: i for i, k in enumerate(ks)}
+    out = {key: [0.0] * len(ks) for key in ("cfo", "cfv", "cft", "cao", "cav", "cat")}
+    for j, e in enumerate(ex):
+        f0, t = e["F"], e["T"]
+        if not (f0 > 0 and t > 0):
+            continue
+        for r in e["rows"]:
+            k, coi, poi, cv, pv, civ, piv = r[:7]
+            if k not in idx:
+                continue
+            s = strike_iv(k, f0, civ, piv)
+            if not s > 0:
+                continue
+            c = MULT * b76_charm(f0, k, t, s) / 365.0 / 1e3
+            i = idx[k]
+            for b, pos in (("o", sc * coi + sp * poi), ("v", sc * cv + sp * pv), ("t", signed_pos(r))):
+                out["ca" + b][i] += pos * c
+                if j == 0:
+                    out["cf" + b][i] += pos * c
+    out["k"] = ks  # type: ignore[assignment]
+    return out
 
 
 def strike_book(ex: list[dict], vix: float) -> dict | None:
@@ -384,6 +442,10 @@ def strike_book(ex: list[dict], vix: float) -> dict | None:
         out[key] = [_sig(acc[k][key]) for k in ks]
     for key in ("cf", "ca"):
         out[key] = [[round(x) for x in acc[k][key]] for k in ks]
+    ch = charm_by_strike(ex)                       # 2026-12-10 charm heat (vixmap.html): same strikes when listed
+    pos = {k: i for i, k in enumerate(ch.pop("k"))}
+    for key, arr in ch.items():
+        out["h" + key[1:]] = [_sig(arr[pos[k]]) if k in pos else 0.0 for k in ks]   # hfo hfv hft hao hav hat
     return out
 
 
@@ -524,6 +586,11 @@ class VixDay:
         self.vprev: dict[tuple, tuple] = {}      # (expiry, strike) -> last cumulative (calls+puts, buys, sells)
         self.rng: list[float] | None = None      # today's VIX [low, high]
         self.zones: dict | None = None           # set by wide_feed at the start of the day (zones_from_dir)
+        self.tp: dict[float, list[float]] = {}   # 2026-12-10: today's volume at the VIX price it traded
+        self.tpf: dict[float, list[float]] = {}  # 2026-12-10: the same at the FRONT FUTURE (forward) price
+        self.pre: list[float] = [0.0, 0.0, 0.0]  # 2026-12-10: contracts traded before the first minute (n, bought, sold)
+        self.zones2: dict | None = None          # 2026-12-10: set by wide_feed (vix_zones.zones2_from_dir), VIX index
+        self.zones2f: dict | None = None         # 2026-12-10: the same on the front-future price (key "tpf")
         self.changed = False
 
     def feed(self, dv: dict, now: datetime.datetime) -> bool:
@@ -539,13 +606,21 @@ class VixDay:
         col = column(dv, now, self.levels, ex)
         if col is None:
             return False
-        self.add_volume(ex, vix)
-        self.rng = [min(self.rng[0], vix), max(self.rng[1], vix)] if self.rng else [vix, vix]
-        pt = [t, col["x"], col["fF"]]
-        if self.px and self.px[-1][0] == t:
-            self.px[-1] = pt
+        first = not self.vprev
+        n, b, sl = self.add_volume(ex, vix)
+        if first:                     # the day's counters so far = volume traded before this minute (pre-market)
+            self.pre = [self.pre[0] + n, self.pre[1] + b, self.pre[2] + sl]
+            n = b = sl = 0.0
         else:
-            self.px.append(pt)
+            vp_add(self.tp, vix, n, b, sl)
+            vp_add(self.tpf, col["fF"], n, b, sl)
+        self.rng = [min(self.rng[0], vix), max(self.rng[1], vix)] if self.rng else [vix, vix]
+        if self.px and self.px[-1][0] == t:
+            o = self.px[-1]
+            add = [(o[i] if len(o) > i else 0) for i in (3, 4, 5)]
+            self.px[-1] = [t, col["x"], col["fF"], round(add[0] + n), round(add[1] + b), round(add[2] + sl)]
+        else:
+            self.px.append([t, col["x"], col["fF"], round(n), round(b), round(sl)])
         if (now.hour * 60 + now.minute) % COL_MIN == 0 or not self.cols:
             if self.cols and self.cols[-1]["t"] == t:
                 self.cols[-1] = col
@@ -570,10 +645,12 @@ class VixDay:
         self.changed = True
         return True
 
-    def add_volume(self, ex: list[dict], vix: float) -> None:
-        """New volume since the last minute per contract, placed at y = K - (front forward - VIX) (C4)."""
+    def add_volume(self, ex: list[dict], vix: float) -> tuple[float, float, float]:
+        """New volume since the last minute per contract, placed at y = K - (front forward - VIX) (C4).
+        Returns this minute's totals (contracts, bought, sold) over every contract (2026-12-10)."""
+        tot = [0.0, 0.0, 0.0]
         if not ex:
-            return
+            return 0.0, 0.0, 0.0
         basis = ex[0]["F"] - vix
         for e in ex:
             for r in e["rows"]:
@@ -585,6 +662,8 @@ class VixDay:
                 self.vprev[key] = cur
                 d = [max(0.0, a - b) for a, b in zip(cur, old, strict=False)]
                 vp_add(self.vp, k - basis, d[0], d[1], d[2])
+                tot = [a + x for a, x in zip(tot, d, strict=False)]
+        return tot[0], tot[1], tot[2]
 
     def payload(self) -> dict:
         cols = list(self.cols)
@@ -600,6 +679,8 @@ class VixDay:
                 "books": books, "book_min": BOOK_MIN,
                 "vp": vp_payload(self.vp), "rng": [round(x, 2) for x in self.rng] if self.rng else None,
                 "poc": vp_poc(vp_payload(self.vp)), "zones": self.zones,
+                "tp": vp_payload(self.tp), "tpf": vp_payload(self.tpf), "pre": [round(x) for x in self.pre],
+                "zones2": self.zones2, "zones2f": self.zones2f,
                 "bases": "o = open interest, v = today's volume (dealer-default sign); "
                          "t = signed trades (measured: calls sold - bought + puts sold - bought), "
                          "not flipped by the sign switch"}

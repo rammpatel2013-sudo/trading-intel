@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VIX map</title>
+<!-- 2026-12-10 VIX map page (cockpit tab "VIX map", served as data/vixmap.html by wide_feed.copy_page).
+     Mithil 12/10 "i want ourvix to looks like this" (vendor VIX map: charm basins, dealer walls in $, A/B/C zones).
+     Reads vixmap_YYYYMMDD.json (vix_map.py: cols g/v/c x f/a x o/v/t, books, px [t, VIX, front fwd, n, bought, sold],
+     zones2 from vix_zones.py). Display only; nothing here is a signal. -->
+<style>
+:root{--bg:#0B0F14;--ink:#F2F6FA;--dim:#C9D4E0;--grid:#1C2430;--up:#22C55E;--dn:#EF4444;--wall:#38BDF8;--font:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px var(--font)}
+.wrap{display:flex;flex-direction:column;height:100%;min-height:0}
+.bar{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:6px 8px 4px}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid #33404F;background:#121923;color:var(--ink);border-radius:6px;padding:4px 9px;font:600 14px var(--font);cursor:pointer;user-select:none}
+.chip[aria-pressed=false]{opacity:.45}
+.chip i{width:9px;height:9px;border-radius:50%;background:var(--up);display:inline-block}
+.seg{display:inline-flex;border:1px solid #33404F;border-radius:6px;overflow:hidden}
+.seg button{background:#121923;color:var(--dim);border:0;border-right:1px solid #33404F;padding:4px 9px;font:600 14px var(--font);cursor:pointer}
+.seg button:last-child{border-right:0}.seg button[aria-pressed=true]{background:#2B3A4D;color:#fff}
+.lab{color:var(--dim);font:600 13px var(--font)}
+.stage{position:relative;flex:1;min-height:260px}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.read{padding:5px 10px 8px;font:15px/1.45 var(--font);color:var(--ink);border-top:1px solid var(--grid)}
+.read b{color:#fff}.read .g{color:#4ADE80}.read .r{color:#F87171}.read .note{color:#FFD27A}
+#tip{position:absolute;pointer-events:none;background:rgba(10,14,20,.94);border:1px solid #445468;border-radius:6px;padding:7px 9px;font:14px/1.4 var(--font);max-width:330px;display:none;z-index:5}
+#tip b{color:#fff}
+.more{display:contents}#moreBtn{display:none}
+@media (max-width:700px){.chip,.seg button{font-size:13px;padding:4px 7px}.read{font-size:14px}#moreBtn{display:inline-flex}.more{display:none}body.open .more{display:contents}#stamp{width:100%}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar" id="bar">
+    <span class="lab">Heat map</span>
+    <span class="seg" id="segHeat"><button data-v="c">Charm</button><button data-v="g">Gamma</button><button data-v="v">Vanna</button><button data-v="off">Off</button></span>
+    <button class="chip" id="moreBtn" aria-pressed="true">Layers ▾</button>
+    <span class="more" id="more">
+    <span class="seg" id="segBook" title="Which VIX expiries the heat map and walls use"><button data-v="a">All expiries</button><button data-v="f">Front</button></span>
+    <span class="seg" id="segBasis" title="Which positions: open interest, plus today's volume (dealer side assumed: short calls, long puts), or plus today's tagged buys / sells (measured)"><button data-v="oiv">OI + vol</button><button data-v="oi">OI</button><button data-v="ois">OI + signed</button></span>
+    <button class="chip" id="cWalls" aria-pressed="true" title="Dealer walls: dealer gamma in $ at each VIX strike, drawn where VIX would be when the front forward reaches that strike"><i style="background:var(--wall)"></i>Dealer walls</button>
+    <button class="chip" id="cZones" aria-pressed="true" title="Demand / supply zones from every stored session: where the most VIX options traded while VIX sat at that price"><i style="background:#86EFAC"></i>Zones</button>
+    <button class="chip" id="cRest" aria-pressed="true" title="White bars: where VIX spent the most time in each half hour"><i style="background:#fff"></i>Resting</button>
+    <button class="chip" id="cTide" aria-pressed="true" title="Tide: VIX's average price since the open, weighted by the VIX option contracts traded each minute"><i style="background:#E5E7EB"></i>Tide</button>
+    <button class="chip" id="cVol" aria-pressed="true" title="Volume: VIX option contracts traded per 5 minutes, green = more bought than sold"><i style="background:#9CA3AF"></i>Volume</button>
+    <span class="seg" id="segPx" title="Price drawn: the front VIX future (the vendor's chart; strikes sit at their own numbers) or the VIX index"><button data-v="f">VIX future</button><button data-v="i">VIX index</button></span>
+    <span class="seg" id="segRng"><button data-v="auto">Auto</button><button data-v="wide">Wide</button></span>
+    </span>
+    <span class="lab" id="stamp"></span>
+  </div>
+  <div class="stage" id="stage"><canvas id="cv" aria-label="VIX map"></canvas><div id="tip"></div></div>
+  <div class="read" id="read">Loading the VIX map…</div>
+</div>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const LS=(k,d)=>{ try{ const v=localStorage.getItem("vxp."+k); return v==null?d:v; }catch(e){ return d; } };
+const SV=(k,v)=>{ try{ localStorage.setItem("vxp."+k,v); }catch(e){} };
+const S={heat:LS("heat","c"), book:LS("book","a"), basis:LS("basis","oiv"), rng:LS("rng","auto"), px:LS("px","f"),
+  walls:LS("walls","1")==="1", zones:LS("zones","1")==="1", rest:LS("rest","1")==="1", tide:LS("tide","1")==="1", vol:LS("vol","1")==="1"};
+let J=null, DAY="", ERR="", GEO=null, HIST=[], HISTDAY="";
+const T0=570, T1=975;                       // 09:30 .. 16:15
+const mins=t=>{ const [h,m]=String(t).split(":").map(Number); return h*60+m; };
+const hm=m=>String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
+function etNow(){ const p=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false}).formatToParts(new Date()); const g=t=>p.find(x=>x.type===t).value;
+  return {ymd:g("year")+g("month")+g("day"), min:(+g("hour")%24)*60+(+g("minute")), sec:+g("second")}; }
+function money(x){ const a=Math.abs(x), s=x<0?"−":"+"; return a>=1e9?s+"$"+(a/1e9).toFixed(1)+"B":a>=1e6?s+"$"+(a/1e6).toFixed(1)+"M":a>=1e3?s+"$"+(a/1e3).toFixed(0)+"K":s+"$"+a.toFixed(0); }
+function kfmt(n){ return n>=1e6?(n/1e6).toFixed(1)+"M":n>=1e3?(n/1e3).toFixed(n>=1e4?0:1)+"K":String(Math.round(n)); }
+const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const dshort=d=>{ if(!d) return ""; const q=d.includes("-")?d.split("-"):[d.slice(0,4),d.slice(4,6),d.slice(6)]; return MON[+q[1]-1]+" "+(+q[2]); };
+const FUT=()=>S.px==="f";
+const PX=p=>FUT()&&p[2]!=null?p[2]:p[1];            // the price drawn: front future (default) or VIX index
+const FONT=(s,b)=>(b?"bold ":"")+s+"px "+getComputedStyle(document.body).fontFamily;
+
+/* ---------- data ---------- */
+async function getJSON(u){ const r=await fetch(u,{cache:"no-cache"}); if(!r.ok) throw new Error(u+" HTTP "+r.status); return r.json(); }
+async function load(){
+  const q=new URLSearchParams(location.search).get("day"), now=etNow(); const want=q&&/^\d{8}$/.test(q)?q:now.ymd;
+  let ix=null; try{ ix=await getJSON("wide_index.json"); }catch(e){}
+  try{ J=await getJSON("vixmap_"+want+".json"); DAY=want; ERR=""; }
+  catch(e){ const d=ix&&((ix.vix_days||[]).find(x=>x<=want)||(ix.vix_days||[])[0]);
+    if(d){ try{ J=await getJSON("vixmap_"+d+".json"); DAY=d; ERR=d!==want?`Today's file (vixmap_${want}.json) is not written yet - showing ${dshort(d)}.`:""; }catch(e2){ ERR="Could not load the VIX map."; } }
+    else ERR="No VIX map file stored yet."; }
+  if(J&&HISTDAY!==DAY&&ix){ HISTDAY=DAY; HIST=[];          // the two sessions before, candles only (left of the chart)
+    for(const d of (ix.vix_days||[]).filter(x=>x<DAY).slice(0,2).reverse()){ try{ const h=await getJSON("vixmap_"+d+".json"); HIST.push({day:d,px:h.px||[]}); }catch(e){} } }
+  draw();
+}
+
+/* ---------- helpers on the file ---------- */
+function pick(o,v,t){ if(!o) return null; if(S.basis==="oi") return o; if(S.basis==="ois") return o.map((x,i)=>x+(t?t[i]:0)); return o.map((x,i)=>x+(v?v[i]:0)); }
+const vals=(c,L)=>{ const k=L+S.book; return pick(c[k+"o"],c[k+"v"],c[k+"t"]); };
+const bookVals=b=>{ const k="g"+S.book; return pick(b[k+"o"],b[k+"v"],b[k+"t"]); };
+const bookCharm=b=>{ const k="h"+S.book; return pick(b[k+"o"],b[k+"v"],b[k+"t"]); };
+function colCharm(c){ const h=c&&c.ch; if(!h) return null; const k="c"+S.book; return S.basis==="oi"?h[k+"o"]:S.basis==="ois"?h[k+"o"]+h[k+"t"]:h[k+"o"]+h[k+"v"]; }
+function heatLetter(){ if(S.heat==="off") return null; if(S.heat==="c"&&J&&!(J.books||[]).some(b=>b.hao)) return "g"; return S.heat; }
+function bookAt(m){ let b=null; for(const q of J.books||[]) if(mins(q.t)<=m+0.5) b=q; return b||(J.books||[])[0]; }
+const strikeY=(b,i)=>FUT()?b.k[i]:b.y[i];            // future price: a strike sits at its own number
+function candles(px,step){ const out=[]; let cur=null;
+  for(const p of px){ const m=mins(p[0]), b=Math.floor(m/step)*step, x=PX(p); if(x==null) continue;
+    if(!cur||cur.b!==b){ cur={b,o:x,h:x,l:x,c:x,n:0,buy:0,sell:0}; out.push(cur); }
+    cur.h=Math.max(cur.h,x); cur.l=Math.min(cur.l,x); cur.c=x; cur.n+=p[3]||0; cur.buy+=p[4]||0; cur.sell+=p[5]||0; }
+  return out; }
+function restingBars(px){ const g={}; for(const p of px){ const b=Math.floor((mins(p[0])-T0)/30); (g[b]=g[b]||[]).push(PX(p)); }
+  return Object.keys(g).map(b=>{ const cnt={}; for(const x of g[b]){ const k=(Math.round(x/0.05)*0.05).toFixed(2); cnt[k]=(cnt[k]||0)+1; }
+    const best=Object.keys(cnt).sort((a,c)=>cnt[c]-cnt[a]||(+a)-(+c))[0]; return {t0:T0+30*b,t1:T0+30*b+30,y:+best}; }).sort((a,b)=>a.t0-b.t0); }
+function tideLine(px){ let sv=0, sn=0; const out=[]; for(const p of px){ const n=p[3]||0; if(n>0){ sv+=PX(p)*n; sn+=n; } if(sn>0) out.push([mins(p[0]),sv/sn]); } return out; }
+
+/* ---------- layout: two earlier sessions (candles) on the left, today with the heat map on the right ---------- */
+function fit(cv){ const r=cv.getBoundingClientRect(), d=window.devicePixelRatio||1; cv.width=Math.max(1,Math.round(r.width*d)); cv.height=Math.max(1,Math.round(r.height*d)); const ctx=cv.getContext("2d"); ctx.setTransform(d,0,0,d,0,0); return {ctx,w:r.width,h:r.height}; }
+function draw(){
+  segSync(); const cv=$("cv"), {ctx,w,h}=fit(cv); ctx.clearRect(0,0,w,h); ctx.fillStyle="#0B0F14"; ctx.fillRect(0,0,w,h);
+  if(!J||!J.px||!J.px.length){ ctx.fillStyle="#E8EFF8"; ctx.font=FONT(16); ctx.fillText(ERR||"Waiting for the VIX map file…",16,30); $("read").innerHTML=ERR||"Waiting for data."; return; }
+  const phone=w<700, axisW=phone?48:62, gutW=S.walls?(phone?92:150):0, padT=6, padB=24, padL=4;
+  const PW=w-padL-axisW-gutW, PH=h-padT-padB, x0=padL, y0=padT;
+  const px=J.px, last=px[px.length-1], nowM=mins(last[0]), pNow=PX(last), vixNow=last[1], basis=(last[2]!=null?last[2]:vixNow)-vixNow;
+  const hist=phone?HIST.slice(-1):HIST, HW=hist.length?PW*(phone?0.16:0.13)*hist.length:0, TW=PW-HW;
+  // today's axis runs from the open to a little past now (the vendor's heat block stops just after the last candle)
+  const tEnd=DAY===etNow().ymd?Math.min(T1,Math.max(nowM+40,T0+120)):Math.max(nowM+10,T0+60);
+  const X=m=>x0+HW+TW*(m-T0)/(tEnd-T0), XH=(k,m)=>x0+(HW/hist.length)*(k+(m-T0)/(T1-T0));
+  const allP=px.map(PX).concat(...hist.map(d=>d.px.map(PX))).filter(v=>v!=null);
+  let lo=Math.min(...allP)-0.5, hi=Math.max(...allP)+1.6; if(hi-lo<5){ const c=(hi+lo)/2; lo=c-2.5; hi=c+2.5; } if(S.rng==="wide"){ lo-=3; hi+=4; } lo=Math.max(5,lo);
+  const Y=v=>y0+PH*(1-(v-lo)/(hi-lo)), Vy=y=>lo+(1-(y-y0)/PH)*(hi-lo);
+  GEO={X,Y,Vy,x0,y0,PW,PH,HW,lo,hi,basis,pNow,tEnd};
+  ctx.save(); ctx.beginPath(); ctx.rect(x0,y0,PW,PH); ctx.clip();
+  ctx.strokeStyle="#161E28"; ctx.lineWidth=1; for(let v=Math.ceil(lo*2)/2; v<=hi; v+=0.5){ ctx.beginPath(); ctx.moveTo(x0,Y(v)); ctx.lineTo(x0+PW,Y(v)); ctx.stroke(); }
+  // heat map (today only)
+  const L=heatLetter(); let field=null; if(L){ field=heatField(L,lo,hi); if(field) drawHeat(ctx,field,X,Y,tEnd); }
+  // zones: thin lines from the left edge across, like the vendor
+  const zs=S.zones?zonesInView(lo,hi,pNow,phone):[];
+  for(const z of zs){ const sup=z.lo>pNow, at=!sup&&z.hi>=pNow, col=at?"250,204,21":sup?"248,113,113":"74,222,128";
+    ctx.fillStyle=`rgba(${col},${z.grade==="A"?0.10:0.05})`; ctx.fillRect(x0,Y(z.hi),PW,Math.max(1,Y(z.lo)-Y(z.hi)));
+    ctx.strokeStyle=`rgba(${col},.55)`; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(x0,Y(z.hi)); ctx.lineTo(x0+PW,Y(z.hi)); ctx.moveTo(x0,Y(z.lo)); ctx.lineTo(x0+PW,Y(z.lo)); ctx.stroke(); }
+  // walls across the chart: the two biggest solid cyan, the biggest negative near price pink dashed
+  const W=S.walls?wallsInView(lo,hi,basis):{rows:[],max:1};
+  for(const r of W.rows){ if(!r.big&&!r.pink) continue; ctx.strokeStyle=r.big?"rgba(56,189,248,.9)":"rgba(244,114,182,.85)"; ctx.lineWidth=r.big?2.5:1.6; ctx.setLineDash(r.big?[]:[7,5]);
+    if(r.big){ ctx.shadowColor="rgba(56,189,248,.8)"; ctx.shadowBlur=6; } ctx.beginPath(); ctx.moveTo(x0,Y(r.y)); ctx.lineTo(x0+PW,Y(r.y)); ctx.stroke(); ctx.shadowBlur=0; } ctx.setLineDash([]);
+  // earlier sessions: 15-minute candles + a faint divider and date
+  hist.forEach((d,k)=>{ const cs=candles(d.px,15), cw=Math.max(1.5,(XH(k,T0+15)-XH(k,T0))*0.6);
+    for(const c of cs){ const xx=XH(k,c.b+7.5), up=c.c>=c.o; ctx.strokeStyle=ctx.fillStyle=up?"#16A34A":"#DC2626"; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(xx,Y(c.h)); ctx.lineTo(xx,Y(c.l)); ctx.stroke();
+      const a=Y(Math.max(c.o,c.c)), b=Y(Math.min(c.o,c.c)); ctx.fillRect(xx-cw/2,a,cw,Math.max(1,b-a)); }
+    ctx.strokeStyle="#2A3442"; ctx.setLineDash([3,4]); ctx.beginPath(); ctx.moveTo(XH(k+1,T0),y0); ctx.lineTo(XH(k+1,T0),y0+PH); ctx.stroke(); ctx.setLineDash([]); });
+  // volume (bottom 14%, today)
+  const cs=candles(px,5);
+  if(S.vol&&px.some(p=>p[3]!=null)){ const vmax=Math.max(1,...cs.map(c=>c.n)), vb=PH*0.14, cw=Math.max(1.5,(X(T0+5)-X(T0))*0.7);
+    for(const c of cs){ if(!c.n) continue; const hh=vb*c.n/vmax; ctx.fillStyle=c.buy>=c.sell?"rgba(34,197,94,.7)":"rgba(239,68,68,.7)"; ctx.fillRect(X(c.b+2.5)-cw/2,y0+PH-hh,cw,hh); } }
+  // today's candles
+  const cw=Math.max(2,(X(T0+5)-X(T0))*0.62);
+  for(const c of cs){ const xx=X(c.b+2.5), up=c.c>=c.o; ctx.strokeStyle=ctx.fillStyle=up?"#22C55E":"#EF4444"; ctx.lineWidth=1.2;
+    ctx.beginPath(); ctx.moveTo(xx,Y(c.h)); ctx.lineTo(xx,Y(c.l)); ctx.stroke(); const a=Y(Math.max(c.o,c.c)), b=Y(Math.min(c.o,c.c)); ctx.fillRect(xx-cw/2,a,cw,Math.max(1.2,b-a)); }
+  if(S.rest){ for(const r of restingBars(px)){ const live=nowM<r.t1-1&&DAY===etNow().ymd; ctx.strokeStyle="#FFFFFF"; ctx.lineWidth=5; ctx.lineCap="round"; ctx.setLineDash(live?[6,5]:[]);
+      ctx.beginPath(); ctx.moveTo(X(r.t0+4),Y(r.y)); ctx.lineTo(X(Math.min(r.t1,nowM+1)-4),Y(r.y)); ctx.stroke(); } ctx.setLineDash([]); ctx.lineCap="butt"; }
+  if(S.tide){ const tl=tideLine(px); if(tl.length>1){ ctx.strokeStyle="#FFFFFF"; ctx.lineWidth=2.8; ctx.beginPath(); tl.forEach((p,i)=>{ const xx=X(p[0]), yy=Y(p[1]); i?ctx.lineTo(xx,yy):ctx.moveTo(xx,yy); });
+      const e=tl[tl.length-1]; ctx.lineTo(X(tEnd),Y(e[1])); ctx.stroke(); } }      // held flat to the right edge, as the vendor's
+  ctx.strokeStyle="#EF4444"; ctx.setLineDash([2,4]); ctx.lineWidth=1.2; ctx.beginPath(); ctx.moveTo(x0,Y(pNow)); ctx.lineTo(x0+PW,Y(pNow)); ctx.stroke(); ctx.setLineDash([]);
+  ctx.restore();
+  // zone labels (just right of the heat block) + date tags at the left edge
+  ctx.textBaseline="middle"; const used=[], labX=Math.min(x0+PW-8,X(nowM)+(phone?6:26));
+  for(const z of zs){ const sup=z.lo>pNow, at=!sup&&z.hi>=pNow, yy=Y((z.lo+z.hi)/2), kind=at?"At price":sup?"Supply":"Demand",
+      txt=phone?`${z.grade} ${at?"@":sup?"S":"D"} ${z.lo.toFixed(2)}–${z.hi.toFixed(2)}`:`${z.grade} · ${kind} ${z.lo.toFixed(2)}–${z.hi.toFixed(2)} · ${kfmt(z.n)}`;
+    ctx.font=FONT(phone?12:13,true); const tw=ctx.measureText(txt).width+12; let by=yy; for(const u of used) if(Math.abs(u-by)<17) by=u+17; used.push(by);
+    const bx=Math.min(labX,x0+PW-tw-2), brd=at?"#FACC15":sup?"#F87171":"#4ADE80";
+    ctx.fillStyle="rgba(11,15,20,.88)"; ctx.fillRect(bx,by-9,tw,18); ctx.strokeStyle=brd; ctx.lineWidth=1.3; ctx.strokeRect(bx,by-9,tw,18); ctx.fillStyle=at?"#FDE68A":sup?"#FCA5A5":"#86EFAC"; ctx.fillText(txt,bx+6,by+1);
+    if(z.day){ const dt="→ "+dshort(z.day); ctx.font=FONT(phone?11:12,true); const dw=ctx.measureText(dt).width+10; ctx.fillStyle=sup?"rgba(153,27,27,.92)":"rgba(21,94,52,.92)"; ctx.fillRect(x0+1,yy-8,dw,16); ctx.fillStyle="#fff"; ctx.fillText(dt,x0+6,yy+1); } }
+  // right axis
+  ctx.font=FONT(13); ctx.fillStyle="#C9D4E0"; const ax=x0+PW+gutW+4; for(let v=Math.ceil(lo*2)/2; v<=hi; v+=0.5) ctx.fillText(v.toFixed(2),ax,Y(v));
+  if(S.walls){ const gx=x0+PW+4, lastY=[]; ctx.font=FONT(phone?12:13,true);
+    for(const r of W.rows){ let yy=Y(r.y); for(const u of lastY) if(Math.abs(u-yy)<16) yy=u+16; lastY.push(yy);
+      const col=r.big?"#38BDF8":(r.v>=0?"#4ADE80":"#F472B6"); ctx.fillStyle=col; ctx.beginPath(); ctx.arc(gx+5,Y(r.y),3.5,0,7); ctx.fill();
+      ctx.fillText((r.star?"★":"")+(r.k%1?r.k.toFixed(1):r.k.toFixed(0))+(phone?" ":" · ")+(phone?money(r.v).replace("$",""):money(r.v)),gx+12,yy); } }
+  const ty=Y(pNow); ctx.font=FONT(14,true); ctx.fillStyle="#DC2626"; ctx.fillRect(ax-3,ty-10,axisW,20); ctx.fillStyle="#fff"; ctx.fillText(pNow.toFixed(2),ax+1,ty+1);
+  const en=etNow(); if(DAY===en.ymd&&en.min>=T0&&en.min<960){ const left=(5-(en.min%5))*60-en.sec, cd=String(Math.floor(left/60)).padStart(2,"0")+":"+String(left%60).padStart(2,"0");
+    ctx.fillStyle="#7F1D1D"; ctx.fillRect(ax-3,ty+10,axisW,18); ctx.fillStyle="#fff"; ctx.font=FONT(12,true); ctx.fillText(cd,ax+3,ty+19); }
+  // time axis: earlier days by date, today by hour
+  ctx.font=FONT(13); ctx.fillStyle="#C9D4E0"; ctx.textBaseline="alphabetic";
+  hist.forEach((d,k)=>ctx.fillText(dshort(d.day),XH(k,T0)+4,h-6));
+  { let lastX=-1e9; for(let m=600; m<tEnd; m+=60){ const xx=X(m); if(xx-x0-HW>24&&xx-lastX>46){ ctx.fillText(hm(m),xx-17,h-6); lastX=xx; } } }
+  // overlay legend (top left) + footer note (bottom left), as the vendor's
+  if(!phone){ const B=J.books&&J.books[J.books.length-1], c=J.cols&&J.cols[J.cols.length-1], ht=L==="c"&&B?B.t:c&&c.t, nm={c:"CHARM BASINS",g:"GAMMA",v:"VANNA"}[L];
+    const lines=[["Liquidity tide",S.tide?"":null],["Dealer walls",S.walls&&B?"LIVE "+B.t:null],["Heat map",L?`${nm} · LIVE ${ht} · ${S.book==="a"?"All expiries":"Front expiry"}`:null],["Volume",S.vol?kfmt(last[3]||0):null]];
+    let ly=y0+14; ctx.textBaseline="middle"; for(const [a,b] of lines){ if(b===null) continue; ctx.font=FONT(13,true); const t1=a, w1=ctx.measureText(t1).width; ctx.font=FONT(12,true); const w2=b?ctx.measureText("● "+b).width+12:0;
+      ctx.fillStyle="rgba(11,15,20,.8)"; ctx.fillRect(x0+4,ly-10,w1+w2+14,20); ctx.fillStyle="#F2F6FA"; ctx.font=FONT(13,true); ctx.fillText(t1,x0+10,ly+1);
+      if(b){ ctx.font=FONT(12,true); ctx.fillStyle="#86EFAC"; ctx.fillText("● "+b,x0+20+w1,ly+1); } ly+=23; } }
+  const Z2=FUT()?J.zones2f:J.zones2; ctx.font=FONT(12); ctx.fillStyle="#9FB0C3"; ctx.textBaseline="alphabetic";
+  if(S.zones) ctx.fillText(Z2&&Z2.days?`zones from ${dshort(Z2.from)} · ${Z2.days} sessions`:"zones: none stored yet",x0+(phone?6:84),y0+PH-6);
+  stamp(L); readOut(L,field,W,zs);
+}
+/* charm by strike: each strike's book value at its price, blurred a little across price and time */
+function charmField(lo,hi){ const bk=(J.books||[]).filter(b=>b.hao); if(!bk.length) return null;
+  const step=0.05, a0=Math.floor((lo-1.5)/step)*step, n=Math.round((hi+1.5-a0)/step)+1, lv=Array.from({length:n},(_,i)=>+(a0+i*step).toFixed(2));
+  const sig=0.3/step, K=[]; for(let d=-Math.ceil(3*sig); d<=Math.ceil(3*sig); d++) K.push([d,Math.exp(-0.5*(d/sig)*(d/sig))]);
+  const prof=b=>{ const raw=new Array(n).fill(0), v=bookCharm(b); if(!v) return raw; b.k.forEach((k,i)=>{ const j=Math.round((strikeY(b,i)-a0)/step); if(j>=0&&j<n) raw[j]+=(v[i]||0); });
+    const out=new Array(n).fill(0); for(let j=0;j<n;j++){ if(!raw[j]) continue; for(const [d,w] of K){ const q=j+d; if(q>=0&&q<n) out[q]+=raw[j]*w; } } return out; };
+  const cache=new Map(), rows=[], tEnd=mins(bk[bk.length-1].t);
+  for(let m=mins(bk[0].t); m<=tEnd; m+=5){ const b=bookAt(m); if(!cache.has(b)) cache.set(b,prof(b)); rows.push({t:m,v:cache.get(b)}); }
+  if(!rows.length||rows[rows.length-1].t<tEnd){ const b=bk[bk.length-1]; if(!cache.has(b)) cache.set(b,prof(b)); rows.push({t:tEnd,v:cache.get(b)}); }
+  const TK=[[-2,0.14],[-1,0.61],[0,1],[1,0.61],[2,0.14]], sm=rows.map((r,c)=>{ const v=new Array(n).fill(0); let ws=0; for(const [d,w] of TK){ const q=c+d; if(q<0||q>=rows.length) continue; ws+=w; for(let i=0;i<n;i++) v[i]+=rows[q].v[i]*w; } return {t:r.t,v:v.map(x=>x/ws)}; });
+  return finish(sm,lv,lo,hi); }
+/* gamma / vanna by level (the existing columns), moved onto the future price when that is drawn */
+function heatField(L,lo,hi){ if(L==="c"){ const f=charmField(lo,hi); if(f) return f; L="g"; }
+  const lv=J.levels, cols=J.cols.filter(c=>c[L+S.book+"o"]); if(!cols.length) return null;
+  if(!FUT()) return finish(cols.map(c=>({t:mins(c.t),v:vals(c,L)})),lv,lo,hi);
+  const step=lv[1]-lv[0];
+  return finish(cols.map(c=>{ const v=vals(c,L), b=(c.fF!=null?c.fF:c.x)-c.x; return {t:mins(c.t),v:lv.map(y=>{ const q=(y-b-lv[0])/step, i=Math.floor(q), f=q-i; if(i<0||i+1>=lv.length) return 0; return v[i]*(1-f)+v[i+1]*f; })}; }),lv,lo,hi); }
+function finish(rows,lv,lo,hi){ const i0=Math.max(0,lv.findIndex(y=>y>=lo-0.6)); let i1=lv.length-1; while(i1>0&&lv[i1]>hi+0.6) i1--;
+  const a=[]; for(const r of rows) for(let i=i0;i<=i1;i++) if(lv[i]>=lo&&lv[i]<=hi) a.push(Math.abs(r.v[i]||0)); a.sort((p,q)=>p-q);
+  return {rows,i0,i1,lv,lim:a.length?Math.max(1e-9,a[Math.floor(0.95*(a.length-1))]):1}; }
+function drawHeat(ctx,F,X,Y,tEnd){ const {rows,i0,i1,lv,lim}=F; if(!rows.length) return; const nr=i1-i0+1, nc=rows.length;
+  const off=document.createElement("canvas"); off.width=nc; off.height=nr; const o=off.getContext("2d"), img=o.createImageData(nc,nr);
+  rows.forEach((r,cx)=>{ for(let i=i0;i<=i1;i++){ const v=r.v[i]||0, a=Math.min(1,Math.pow(Math.abs(v)/lim,0.6)), p=((nr-1-(i-i0))*nc+cx)*4, g=v>=0;
+    img.data[p]=g?34:225; img.data[p+1]=g?197:29; img.data[p+2]=g?94:72; img.data[p+3]=Math.round(240*a); } });
+  o.putImageData(img,0,0); ctx.save(); ctx.imageSmoothingEnabled=true; ctx.imageSmoothingQuality="high";
+  const step=lv[1]-lv[0], xa=X(rows[0].t), xn=Math.min(X(tEnd),X(rows[nc-1].t+20)), yt=Y(lv[i1]+step/2), yb=Y(lv[i0]-step/2);
+  ctx.drawImage(off,0,0,nc,nr,xa,yt,xn-xa,yb-yt);
+  // white outlines where green turns red (3x3 smoothed field, marching squares)
+  const sm=[]; for(let c=0;c<nc;c++){ sm.push([]); for(let i=i0;i<=i1;i++){ let s=0,n=0; for(let dc=-1;dc<=1;dc++) for(let di=-1;di<=1;di++){ const cc=c+dc, ii=i+di; if(cc<0||cc>=nc||ii<i0||ii>i1) continue; s+=rows[cc].v[ii]||0; n++; } sm[c].push(s/n); } }
+  const cxp=c=>xa+(xn-xa)*(c+0.5)/nc, cyp=k=>Y(lv[i0+k]);
+  ctx.strokeStyle="rgba(255,255,255,.85)"; ctx.lineWidth=1.6; ctx.beginPath();
+  for(let c=0;c<nc-1;c++) for(let k=0;k<nr-1;k++){ const a=sm[c][k], b=sm[c+1][k], d=sm[c][k+1], e=sm[c+1][k+1]; if(!a&&!b&&!d&&!e) continue;
+    const pts=[]; const edge=(p,q,P,Q)=>{ if((p<0)!==(q<0)){ const f=p/(p-q); pts.push([P[0]+(Q[0]-P[0])*f,P[1]+(Q[1]-P[1])*f]); } };
+    const A=[cxp(c),cyp(k)], B=[cxp(c+1),cyp(k)], D=[cxp(c),cyp(k+1)], E=[cxp(c+1),cyp(k+1)]; edge(a,b,A,B); edge(b,e,B,E); edge(e,d,E,D); edge(d,a,D,A);
+    if(pts.length>=2){ ctx.moveTo(pts[0][0],pts[0][1]); ctx.lineTo(pts[1][0],pts[1][1]); if(pts.length===4){ ctx.moveTo(pts[2][0],pts[2][1]); ctx.lineTo(pts[3][0],pts[3][1]); } } }
+  ctx.stroke(); ctx.restore(); }
+function zonesInView(lo,hi,pNow,phone){ const Z=(FUT()?J.zones2f:J.zones2), list=Z&&Z.zones||[];
+  const pr=J.px.map(PX).filter(v=>v!=null), rng=pr.length?[Math.min(...pr),Math.max(...pr)]:[pNow,pNow];
+  let out=list.filter(z=>z.hi>=lo&&z.lo<=hi).map(z=>{ const today=rng[0]<=z.hi&&rng[1]>=z.lo, t=z.touches+(today?1:0); return Object.assign({},z,{touches:t,grade:t<=1?"A":t<=4?"B":"C"}); })
+    .sort((a,b)=>b.n-a.n).slice(0,13);
+  if(phone) out=out.sort((a,b)=>Math.abs((a.lo+a.hi)/2-pNow)-Math.abs((b.lo+b.hi)/2-pNow)).slice(0,6);
+  return out.sort((a,b)=>b.hi-a.hi); }
+function wallsInView(lo,hi,basis){ const B=J.books&&J.books[J.books.length-1]; if(!B) return {rows:[],max:1,book:null}; const v=bookVals(B); if(!v) return {rows:[],max:1,book:B};
+  let rows=B.k.map((k,i)=>({k,y:FUT()?k:k-basis,v:(v[i]||0)*1000})).filter(r=>r.y>=lo&&r.y<=hi&&r.v);
+  const max=Math.max(1,...rows.map(r=>Math.abs(r.v))); rows=rows.filter(r=>Math.abs(r.v)>=0.02*max).sort((a,b)=>Math.abs(b.v)-Math.abs(a.v)).slice(0,14);
+  rows.forEach((r,i)=>{ r.big=i<2&&Math.abs(r.v)>=0.35*max; r.star=i===0; });
+  const pn=GEO?GEO.pNow:0, neg=rows.filter(r=>r.v<0&&!r.big&&r.y>pn).sort((a,b)=>a.y-b.y)[0]; if(neg) neg.pink=true;   // nearest short-gamma wall above price
+  rows.sort((a,b)=>b.y-a.y); return {rows,max,book:B}; }
+function stamp(L){ const B=J.books&&J.books[J.books.length-1];
+  $("stamp").innerHTML=`${dshort(J.day)} · price = ${FUT()?"front VIX future":"VIX index"} · walls ${B?B.t:"–"}${ERR?` · <span style="color:#FFD27A">${ERR}</span>`:""}${S.heat==="c"&&L==="g"?' · <span style="color:#FFD27A">this day has no charm book (files from 12/10 on) - showing gamma</span>':""}`; }
+function heatWords(L,v){ if(L==="c") return v>=0?"as time passes dealers <b class=g>sell VIX</b> here (presses VIX down)":"as time passes dealers <b class=r>buy VIX</b> here (lifts VIX)";
+  if(L==="g") return v>=0?"dealers <b class=g>lean against</b> VIX moves here (calms them)":"dealers <b class=r>chase</b> VIX moves here (speeds them up)";
+  return v>=0?"if VIX's own vol rises, dealers <b class=g>sell VIX</b> here":"if VIX's own vol rises, dealers <b class=r>buy VIX</b> here"; }
+function readOut(L,F,W,zs){ const px=J.px, last=px[px.length-1], first=px[0], p1=PX(last), p0=PX(first), ch=p1-p0, nm=FUT()?"VIX future":"VIX";
+  let s=`<b>${nm} ${p1.toFixed(2)}</b> at ${last[0]} (${ch>=0?"+":""}${ch.toFixed(2)} since ${first[0]})${FUT()?` · VIX index ${last[1].toFixed(2)}`:""}.`;
+  if(F&&L==="c"){ const x=(colCharm(J.cols[J.cols.length-1])||0)*1000; s+=` Charm, all strikes together: <b>${money(x)}</b> of VIX per day - ${x>=0?"as time passes dealers <b class=g>sell VIX</b> to stay hedged (presses VIX down)":"as time passes dealers <b class=r>buy VIX</b> to stay hedged (lifts VIX)"}.`; }
+  else if(F&&L){ const c=J.cols[J.cols.length-1], v=vals(c,L), i=J.levels.reduce((b,y,k)=>Math.abs(y-last[1])<Math.abs(J.levels[b]-last[1])?k:b,0), x=(v[i]||0)*1000;
+    s+=` ${({g:"Gamma",v:"Vanna"})[L]} at today's VIX: <b>${money(x)}</b> ${({g:"per 1-pt move",v:"per +1 vol pt"})[L]} - ${heatWords(L,x)}.`; }
+  const top=W.rows.slice().sort((a,b)=>Math.abs(b.v)-Math.abs(a.v))[0];
+  if(top) s+=`<br>Biggest dealer wall in view: <b>${top.k}</b> strike (${money(top.v)}${FUT()?"":`, sits at VIX ≈ ${top.y.toFixed(2)}`}) - ${top.v>=0?"dealers long gamma there: they <b class=g>sell rips and buy dips</b>, a level that tends to hold":"dealers short gamma there: they <b class=r>chase</b> - a move through it can speed up"}.`;
+  const up=zs.filter(z=>z.lo>p1).sort((a,b)=>a.lo-b.lo)[0], dn=zs.filter(z=>z.hi<p1).sort((a,b)=>b.hi-a.hi)[0];
+  if(up||dn) s+=`<br>Nearest zones: ${up?`<span class=r>Supply ${up.lo.toFixed(2)}–${up.hi.toFixed(2)}</span> (${up.grade}, from ${dshort(up.day)})`:"no supply in view"} above · ${dn?`<span class=g>Demand ${dn.lo.toFixed(2)}–${dn.hi.toFixed(2)}</span> (${dn.grade}, from ${dshort(dn.day)})`:"no demand in view"} below. <span class=note>Positioning read, not a signal.</span>`;
+  $("read").innerHTML=s; }
+
+/* ---------- hover ---------- */
+$("stage").addEventListener("mousemove",ev=>{ if(!GEO||!J) return; const r=$("stage").getBoundingClientRect(), mx=ev.clientX-r.left, my=ev.clientY-r.top, G=GEO, tip=$("tip");
+  if(mx<G.x0+G.HW||mx>G.x0+G.PW||my<G.y0||my>G.y0+G.PH){ tip.style.display="none"; return; }
+  const m=T0+(mx-G.x0-G.HW)/(G.PW-G.HW)*(G.tEnd-T0), y=G.Vy(my), L=heatLetter(); let h=`<b>${hm(Math.round(m))}</b> · ${FUT()?"VIX future":"VIX"} level <b>${y.toFixed(2)}</b>`;
+  const p=J.px.reduce((b,q)=>Math.abs(mins(q[0])-m)<Math.abs(mins(b[0])-m)?q:b,J.px[0]); if(Math.abs(mins(p[0])-m)<6) h+=`<br>Price then: ${PX(p).toFixed(2)}${p[3]?` · ${kfmt(p[3])} VIX option contracts that minute`:""}`;
+  if(L==="c"&&(J.books||[]).some(b=>b.hao)){ const b=bookAt(m), v=bookCharm(b); if(b&&v){ let bi=0; b.k.forEach((k,i)=>{ if(Math.abs(strikeY(b,i)-y)<Math.abs(strikeY(b,bi)-y)) bi=i; }); const x=(v[bi]||0)*1000;
+      h+=`<br>Charm at strike <b>${b.k[bi]}</b> (book ${b.t}): ${money(x)} per day - ${heatWords("c",x)}`; } }
+  else if(L){ const c=J.cols.reduce((b,q)=>Math.abs(mins(q.t)-m)<Math.abs(mins(b.t)-m)?q:b,J.cols[0]), v=vals(c,L), yi=FUT()?y-((c.fF!=null?c.fF:c.x)-c.x):y, i=J.levels.reduce((b,yy,k)=>Math.abs(yy-yi)<Math.abs(J.levels[b]-yi)?k:b,0);
+    if(v){ const x=(v[i]||0)*1000; h+=`<br>${({g:"Gamma",v:"Vanna"})[L]} ${money(x)} ${({g:"per 1-pt move",v:"per +1 vol pt"})[L]}: ${heatWords(L,x)}`; } }
+  const near=(S.walls?wallsInView(G.lo,G.hi,G.basis).rows:[]).filter(r=>Math.abs(r.y-y)<0.3)[0];
+  if(near) h+=`<br>Wall: strike <b>${near.k}</b> ${money(near.v)} (dealer gamma in $ per VIX point when the forward is there)`;
+  const z=(S.zones?zonesInView(G.lo,G.hi,G.pNow,false):[]).find(z=>y>=z.lo&&y<=z.hi);
+  if(z) h+=`<br>Zone <b>${z.grade}</b> ${z.lo.toFixed(2)}–${z.hi.toFixed(2)}: ${kfmt(z.n)} contracts traded while the price sat here, most on ${dshort(z.day)}; price came back ${z.touches} time${z.touches===1?"":"s"} since${z.buy_pct!=null?` · ${z.buy_pct}% bought`:""}`;
+  tip.innerHTML=h; tip.style.display="block"; const tw=tip.offsetWidth; tip.style.left=Math.min(mx+14,r.width-tw-6)+"px"; tip.style.top=Math.max(4,my-10)+"px"; });
+$("stage").addEventListener("mouseleave",()=>{ $("tip").style.display="none"; });
+
+/* ---------- controls ---------- */
+const SEGS=[["segHeat","heat"],["segBook","book"],["segBasis","basis"],["segRng","rng"],["segPx","px"]], CHIPS=[["cWalls","walls"],["cZones","zones"],["cRest","rest"],["cTide","tide"],["cVol","vol"]];
+function segSync(){ for(const [id,k] of SEGS) $(id).querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.v===S[k]?"true":"false"));
+  for(const [id,k] of CHIPS) $(id).setAttribute("aria-pressed",S[k]?"true":"false"); }
+for(const [id,k] of SEGS) $(id).addEventListener("click",ev=>{ const b=ev.target.closest("button"); if(!b) return; S[k]=b.dataset.v; SV(k,S[k]); draw(); });
+for(const [id,k] of CHIPS) $(id).addEventListener("click",()=>{ S[k]=!S[k]; SV(k,S[k]?"1":"0"); draw(); });
+window.addEventListener("resize",()=>draw());
+$("moreBtn").addEventListener("click",()=>{ document.body.classList.toggle("open"); draw(); });
+setInterval(()=>{ if(document.hidden) return; const n=etNow(); if(DAY===n.ymd&&n.min>=T0-5&&n.min<=T1+5) load(); },30000);
+setInterval(()=>{ if(!document.hidden&&J&&DAY===etNow().ymd) draw(); },1000);
+load();
+</script>
+</body>
+</html>

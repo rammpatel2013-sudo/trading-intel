@@ -96,6 +96,28 @@ def fnum(x: object, n: int = 2) -> float | None:
     return round(v, n)
 
 
+def clean(x: object) -> object:
+    """JSON-safe copy: NaN / inf / NaT anywhere (dicts, lists) -> None. 2026-12-10: pandas gaps (close_vs_value,
+    day_type, sa_stage, tc_setup) were written as bare NaN, which browsers refuse ("Unexpected token 'N'")."""
+    if isinstance(x, dict):
+        return {k: clean(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [clean(v) for v in x]
+    if isinstance(x, (str, bool, int)) or x is None:
+        return x
+    if isinstance(x, float):
+        return None if math.isnan(x) or math.isinf(x) else x
+    try:
+        return None if x != x else x  # numpy NaN, pd.NaT  # noqa: PLR0124
+    except (TypeError, ValueError):  # pd.NA - default=str writes it as text
+        return x
+
+
+def dumps(obj: object) -> str:
+    """The one writer for every Stock-tab JSON file (strict JSON: no NaN / Infinity tokens)."""
+    return json.dumps(clean(obj), separators=(",", ":"), default=str, allow_nan=False)
+
+
 def rsi(closes: Sequence[float], n: int = 14) -> float | None:
     """Wilder RSI of the last close; None with fewer than n+1 closes."""
     c = [float(x) for x in closes if x is not None]
@@ -596,7 +618,7 @@ def one_symbol(sym: str, liq: bool, G: dict, H4: dict, day: date):  # noqa: ANN2
            "a200": bool(last.tc_above200) if last.get("tc_above200") is not None and not pd.isna(last.tc_above200) else None,
            "fib": fnum(last.get("tc_fib_pos"), 2), "cvv": last.get("close_vs_value"),
            "dt": last.get("day_type"), "ai": bool(ai), "st_n": len(strikes) > 0, "liq": bool(liq)}
-    (DIR / f"{sym}.json").write_text(json.dumps(det, separators=(",", ":"), default=str), encoding="utf-8")
+    (DIR / f"{sym}.json").write_text(dumps(det), encoding="utf-8")
     dbr = None
     if fw_day is not None and pd.Timestamp(fw_day) in cc:
         dbr = {"symbol": sym, "date": fw_day, "fw_drop": today_chk["drop"], "fw_skew": today_chk["skew"],
@@ -667,7 +689,7 @@ def build(sf: Callable, day: date | None = None, *, h4: bool = True, write_db: b
         del G, H4, old
     index = make_index(screen, day, fires_n2, fires_all, watch,
                        prev=_read_index() if (symbols or limit) else None)
-    (DIR / "index.json").write_text(json.dumps(index, separators=(",", ":"), default=str), encoding="utf-8")
+    (DIR / "index.json").write_text(dumps(index), encoding="utf-8")
     copy_page()
     if write_db and db_rows:
         from trading_intel.equity.store import upsert
@@ -726,9 +748,9 @@ def ai_reads(sf: Callable, names: Sequence[str], day: date) -> int:
                                       "ai_model": settings.LLM_DAILY_MODEL[:40]}], ["symbol", "date"])
         det["ai"] = {"lines": lines, "at": at.isoformat(sep=" ")[:16], "model": settings.LLM_DAILY_MODEL[:40],
                      "day": day.isoformat()}
-        (DIR / f"{sym}.json").write_text(json.dumps(det, separators=(",", ":"), default=str), encoding="utf-8")
+        (DIR / f"{sym}.json").write_text(dumps(det), encoding="utf-8")
         by[sym]["ai"] = True
-        (DIR / "index.json").write_text(json.dumps(idx, separators=(",", ":"), default=str), encoding="utf-8")
+        (DIR / "index.json").write_text(dumps(idx), encoding="utf-8")
         done += 1
         print(f"stock_feed.ai {sym} lines={len(lines)} s={time.time() - t0:.0f}", flush=True)
     return done

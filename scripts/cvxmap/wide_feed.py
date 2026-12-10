@@ -80,6 +80,7 @@ import cvx_live as L   # helpers only; its main() never runs on import
 
 DATA = os.path.join(HERE, "data")
 PAGE = "flow_orbs.html"
+VIX_PAGE = "vixmap_page.html"   # 2026-12-10 VIX map page, served as data/vixmap.html
 SYMS = ("SPX", "SPY", "QQQ")
 WIDE_PTS_SPX = 200.0            # +-200 SPX points
 WIDE_FRAC = WIDE_PTS_SPX / 7400.0   # ~2.7%: the same width for SPY / QQQ
@@ -101,6 +102,11 @@ try:
     import vix_map                                  # VIX tab map (2026-11-09); the Orbs feed runs without it
 except Exception:                                   # pragma: no cover
     vix_map = None
+try:
+    import vix_zones                                # VIX map page zones (2026-12-10); the feed runs without it
+except Exception:
+    vix_zones = None
+
 try:
     import surface_feed as SF                       # Surface tab (2026-11-10); the Orbs feed runs without it
 except Exception:                                   # pragma: no cover
@@ -417,6 +423,12 @@ class Day:
                 self.vix.zones = vix_map.zones_from_dir(DATA, ymd)
             except Exception as exc:
                 log("vix zones %s: %s" % (ymd, str(exc)[:120]))
+            if vix_zones is not None:
+                try:   # 2026-12-10 VIX map page: graded, dated zones from every stored day's volume at price
+                    self.vix.zones2 = vix_zones.zones2_from_dir(DATA, ymd)
+                    self.vix.zones2f = vix_zones.zones2_from_dir(DATA, ymd, key="tpf")
+                except Exception as exc:
+                    log("vix zones2 %s: %s" % (ymd, str(exc)[:120]))
         self.dirty = False
         self.beta = {s: SF.BetaTracker() for s in SF.SURFACE_SYMS} if SF is not None else {}
         self.surf = {}
@@ -581,12 +593,14 @@ def write_index():
 
 
 def copy_page():
-    src = os.path.join(HERE, PAGE)
-    if os.path.exists(src):
-        try:
-            shutil.copyfile(src, os.path.join(DATA, PAGE))
-        except Exception as exc:
-            log("page copy failed: %s" % exc)
+    # 2026-12-10: also the VIX map page (scripts/cvxmap/vixmap_page.html -> data/vixmap.html, cockpit tab "VIX map")
+    for name, dst in ((PAGE, PAGE), (VIX_PAGE, "vixmap.html")):
+        src = os.path.join(HERE, name)
+        if os.path.exists(src):
+            try:
+                shutil.copyfile(src, os.path.join(DATA, dst))
+            except Exception as exc:
+                log("page copy failed (%s): %s" % (name, exc))
 
 
 def rebuild_vix(ymd):

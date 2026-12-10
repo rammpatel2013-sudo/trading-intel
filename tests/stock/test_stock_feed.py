@@ -207,3 +207,23 @@ def test_partial_run_keeps_the_rest_of_the_index(monkeypatch, tmp_path):
 def test_page_has_liquid_chip_on_by_default():
     page = (ROOT / "scripts" / "cvxmap" / "stock_page.html").read_text(encoding="utf-8")
     assert '["liq","Liquid only' in page and 'new Set(["liq"])' in page
+
+
+def test_dumps_writes_strict_json_without_nan():
+    """2026-12-10: the screener carried bare NaN (cvv / dt / st / set) and the page could not load it."""
+    import datetime as _dt
+    import json as _json
+
+    import numpy as np
+    import pandas as pd
+
+    obj = {"screen": [{"s": "MU", "cvv": float("nan"), "dt": np.nan, "st": pd.NaT, "set": float("inf"),
+                       "fib": 0.03, "n": 3, "ok": True, "day": _dt.date(2026, 12, 9)}],
+           "bars": [[1.0, float("nan")], (np.float64("nan"), 2)]}
+    text = SF.dumps(obj)
+    assert "NaN" not in text and "Infinity" not in text
+    back = _json.loads(text)
+    row = back["screen"][0]
+    assert row["cvv"] is None and row["dt"] is None and row["st"] is None and row["set"] is None
+    assert row["fib"] == 0.03 and row["n"] == 3 and row["ok"] is True and row["day"] == "2026-12-09"
+    assert back["bars"] == [[1.0, None], [None, 2]]

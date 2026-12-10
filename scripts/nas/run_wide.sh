@@ -15,6 +15,11 @@
 #   sudo bash /var/services/homes/drmithil/trading-intel/scripts/nas/run_wide.sh vixdays          # 2026-11-21 VIX map C4: replay
 #        only the VIX pulls of every stored day before today, oldest first (volume by VIX level + zones), in the
 #        background at low priority; progress in scripts/cvxmap/data/vixdays.log
+#   sudo bash /var/services/homes/drmithil/trading-intel/scripts/nas/run_wide.sh vixall           # 2026-12-10 VIX map page:
+#        replay the VIX pulls of EVERY stored day with the current vix_map / vix_zones (charm book, volume at price, graded
+#        zones), oldest first, in the FOREGROUND (the caller backgrounds it); then today: rebuilt from its raw file when the
+#        live window is over (after 16:20 / weekend), or the live feed is restarted so it re-reads the day with the new
+#        code and the rebuilt history. Progress in scripts/cvxmap/data/vixdays.log
 #   sudo bash /var/services/homes/drmithil/trading-intel/scripts/nas/run_wide.sh swdays [N]       # 2026-12-04 switches: bank
 #        the wing-speed history (scripts/cvxmap/switches.py --backfill N, default 20) from the last N stored raw days,
 #        in the background at low priority; progress in scripts/cvxmap/data/swdays.log
@@ -66,6 +71,24 @@ case "${1:-}" in
       && echo "  started ${NAME}-vix (log: ${DATA_DIR}/vixdays.log)" | tee -a "$LOG" \
       || echo "  FAILED to start ${NAME}-vix" | tee -a "$LOG"
     ;;
+  vixall)
+    echo "=== $(date '+%Y-%m-%d %H:%M:%S') VIX map page: replay every stored day (vix only) ===" | tee -a "$LOG"
+    "$DOCKER" rm -f "${NAME}-vix" >/dev/null 2>&1 || true
+    "$DOCKER" run --rm --name "${NAME}-vix" \
+        -v "${REPO_DIR}/scripts:/app/scripts" -e "PYTHONPATH=/app" \
+        "$IMAGE" sh -c "nice -n 15 python scripts/cvxmap/wide_feed.py --date --vix-only --all-raw >> /app/scripts/cvxmap/data/vixdays.log 2>&1"
+    TODAY="$(date +%Y%m%d)"; HM="$(date +%H%M)"; DOW="$(date +%u)"
+    if [ -f "${DATA_DIR}/raw_${TODAY}.ndjson.gz" ] && { [ "$DOW" -ge 6 ] || (( 10#$HM > 1620 )); }; then
+      echo "  today ${TODAY}: live window over - rebuilding it" | tee -a "$LOG"
+      "$DOCKER" run --rm --name "${NAME}-vix" \
+          -v "${REPO_DIR}/scripts:/app/scripts" -e "PYTHONPATH=/app" \
+          "$IMAGE" sh -c "nice -n 15 python scripts/cvxmap/wide_feed.py --date --vix-only ${TODAY} >> /app/scripts/cvxmap/data/vixdays.log 2>&1"
+    elif [ "$DOW" -le 5 ] && (( 10#$HM >= 926 )); then
+      echo "  today ${TODAY}: live window open - restarting the live feed with the new code" | tee -a "$LOG"
+      bash "$0" start
+    fi
+    echo "=== $(date '+%Y-%m-%d %H:%M:%S') VIX map page replay DONE ===" | tee -a "$LOG"
+    ;;
   swdays)
     N="${2:-20}"
     echo "=== $(date '+%Y-%m-%d %H:%M:%S') switches wing history backfill (last ${N} raw days) ===" | tee -a "$LOG"
@@ -77,7 +100,7 @@ case "${1:-}" in
       || echo "  FAILED to start ${NAME}-sw" | tee -a "$LOG"
     ;;
   *)
-    echo "usage: run_wide.sh start | stop | status | days [YYYYMMDD ...] | vixdays | swdays [N]"
+    echo "usage: run_wide.sh start | stop | status | days [YYYYMMDD ...] | vixdays | vixall | swdays [N]"
     exit 2
     ;;
 esac

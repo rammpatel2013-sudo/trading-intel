@@ -164,7 +164,8 @@ def test_column_from_a_vix_pull():
     z = V.zero_cross(lv, col["gao"], 17.2)
     assert col["gao"][0] > 0 and col["gao"][-1] < 0 and z is not None
     vd = V.VixDay("20261106")
-    assert vd.feed(dv, now) and vd.payload()["cols"][0]["t"] == "10:35" and vd.payload()["px"] == [["10:35", 17.2, col["fF"]]]
+    assert vd.feed(dv, now) and vd.payload()["cols"][0]["t"] == "10:35" and vd.payload()["px"] == [["10:35", 17.2, col["fF"], 0, 0, 0]]
+    assert vd.payload()["pre"][0] > 0 and vd.payload()["tp"]["lv"] == []   # 2026-12-10: first minute = pre-market
     assert not vd.feed(dv, datetime.datetime(2026, 11, 6, 9, 10))     # before the open: ignored
 
 
