@@ -74,3 +74,24 @@ def test_quote_bar_guards():
     assert quote_bar({"price": 5}, date(2026, 11, 23)) is None
     b = quote_bar({"price": 5.0, "timestamp": _ts(2026, 11, 23)}, date(2026, 11, 23))
     assert b["open"] == 5.0 and b["low"] == 5.0 and isinstance(pd.Timestamp(b["date"]), pd.Timestamp)
+
+
+def test_partial_today_row_dropped_during_session(monkeypatch):
+    """2026-12-10: a 13:40 ET run got today's live bar from the history endpoint and filed it as settled."""
+
+    class _Mid(_Now):
+        fixed = datetime(2026, 12, 10, 13, 40, tzinfo=ET)
+
+    monkeypatch.setattr(fmp_prices, "datetime", _Mid)
+    hist = [{"date": "2026-12-09", "open": 1, "high": 1, "low": 1, "close": 23819.49, "volume": 1},
+            {"date": "2026-12-10", "open": 1, "high": 1, "low": 1, "close": 23323.44, "volume": 0}]
+    for sym in ("NYA", "SMH"):
+        df = FmpPriceSource(_CV(hist, [])).daily_history(sym, period="5d")
+        assert [d.date().isoformat() for d in df["date"]] == ["2026-12-09"]
+
+
+def test_today_row_kept_after_close(monkeypatch):
+    monkeypatch.setattr(fmp_prices, "datetime", _Now)  # 16:40 ET on 11/23
+    hist = HIST + [{"date": "2026-11-23", "open": 1, "high": 1, "low": 1, "close": 7238.1, "volume": 1}]
+    df = FmpPriceSource(_CV(hist, [])).daily_history("SMH", period="5d")
+    assert [d.date().isoformat() for d in df["date"]] == ["2026-11-20", "2026-11-23"]

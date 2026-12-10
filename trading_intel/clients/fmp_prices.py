@@ -56,7 +56,7 @@ class FmpPriceSource:
         df["date"] = pd.to_datetime(df["date"], errors="coerce").dt.normalize()
         df["volume"] = pd.to_numeric(df["volume"], errors="coerce").fillna(0)
         out = df[list(_COLUMNS)].dropna(subset=["date", "close"]).sort_values("date").reset_index(drop=True)
-        return self._with_today(symbol, out)
+        return self._with_today(symbol, _drop_partial_today(out))
 
     def _with_today(self, symbol: str, out: pd.DataFrame) -> pd.DataFrame:
         """2026-11-24: FMP's end-of-day history for a cash index (^GSPC) can lag the close - the 16:xx run
@@ -82,6 +82,16 @@ class FmpPriceSource:
         add["date"] = pd.to_datetime(add["date"]).dt.normalize()
         log.info("fmp_prices.today_from_quote", symbol=symbol, date=today.isoformat(), close=bar["close"])
         return pd.concat([out, add[list(_COLUMNS)]], ignore_index=True) if not out.empty else add[list(_COLUMNS)]
+
+
+def _drop_partial_today(out: pd.DataFrame) -> pd.DataFrame:
+    """2026-12-10: during the session FMP's end-of-day history already carries TODAY's row (the live, partial
+    bar). A daytime run (backfill / seed / manual) filed it as a settled bar (NYA, SMH, IXIC 12/10 at ~13:40 ET).
+    Before 16:05 ET today's row is dropped; after the close it is kept (the evening run files the real bar)."""
+    now = datetime.now(_ET)
+    if out.empty or now.time() >= _CLOSE_DONE:
+        return out
+    return out[out["date"].dt.date < now.date()].reset_index(drop=True)
 
 
 def quote_bar(q: dict, day: object) -> dict | None:
