@@ -110,3 +110,9 @@ CompassDaily.fw_n = mapped_column("fw_n", Integer, nullable=True)
 CompassDaily.ai_read = mapped_column("ai_read", Text, nullable=True)
 CompassDaily.ai_at = mapped_column("ai_at", DateTime, nullable=True)
 CompassDaily.ai_model = mapped_column("ai_model", String(40), nullable=True)
+# 2026-12-10 (0104, cross-asset vol board): written ONLY by scripts/cross_asset_vol_report.py for its ~19 ETFs
+# (vol/cross_asset.py). Vols as decimals, percentiles 0-100, xv_term in vol points (6-month minus 1-month IV).
+XV_FLOATS = ("xv_iv30", "xv_rv30", "xv_iv_pct", "xv_iv_z", "xv_spread_pct", "xv_cone", "xv_term")
+for _c in XV_FLOATS:
+    setattr(CompassDaily, _c, mapped_column(_c, Float, nullable=True))
+CompassDaily.xv_signal = mapped_column("xv_signal", String(24), nullable=True)

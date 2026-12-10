@@ -21,6 +21,7 @@ Start (NAS, once):
         > /dev/null 2>&1 &'      (run_job.sh writes ~/ti_skew_history.log itself)
 Progress: tail ~/ti_skew_history.log  (one "skew_history.name" line per name, "skew_history.done" at the end)
 Options: --symbols HOOD,NVDA  --limit N  --per-min 450  --days 380  --anytime (ignore the quiet-hours rule)
+         --state reports/<file>.json (own progress file for a second targeted run)
 """
 
 from __future__ import annotations
@@ -185,11 +186,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--per-min", type=int, default=450)
     ap.add_argument("--days", type=int, default=380)
     ap.add_argument("--anytime", action="store_true")
+    # 2026-12-10 (cross-asset vol board): a second, targeted run (--symbols ... --days 760) keeps its own progress file
+    # so it never overwrites the progress of the all-names run going at the same time
+    ap.add_argument("--state", default=str(STATE))
     a = ap.parse_args(argv)
     s = get_settings()
     syms = [x.strip() for x in a.symbols.split(",") if x.strip()] or None
     with make_session_factory(s)() as session:
-        res = run(session, s, symbols=syms, limit=a.limit, per_min=a.per_min, days=a.days, anytime=a.anytime)
+        res = run(session, s, symbols=syms, limit=a.limit, per_min=a.per_min, days=a.days, anytime=a.anytime,
+                  state_path=Path(a.state))
     print(json.dumps(res, default=str))
     return 0
 

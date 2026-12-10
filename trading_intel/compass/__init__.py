@@ -21,8 +21,8 @@ import pandas as pd
 GROUPS: dict[str, tuple[str, ...]] = {
     "Indices": ("SPY", "QQQ", "IWM", "DIA", "RSP", "MDY"),
     "Bonds": ("SHY", "IEF", "TLT", "TIP", "LQD", "HYG", "JNK", "EMB"),
-    "Commodities": ("GLD", "SLV", "USO", "UNG", "DBC", "GDX", "COPX", "URA"),
-    "World": ("EFA", "EEM", "INDA", "FXI", "EWJ", "EWZ", "EWW", "EWY", "EWT", "KWEB"),
+    "Commodities": ("GLD", "SLV", "USO", "UNG", "DBC", "GDX", "COPX", "CPER", "URA"),
+    "World": ("EFA", "EEM", "INDA", "FXI", "EWJ", "EWZ", "EWW", "EWY", "EWT", "KWEB", "FEZ", "EWG"),
     "Sectors": ("XLK", "XLF", "XLE", "XLV", "XLI", "XLY", "XLP", "XLU", "XLB", "XLRE", "XLC", "SMH", "IGV",
                 "KRE", "XBI", "ITB"),
     "FX & crypto": ("UUP", "FXE", "FXY", "IBIT"),
