@@ -109,3 +109,31 @@ def test_pre_window_covers_sessions_before_first_sighting():
     assert sorted(pre) == [date(2026, 10, 6), date(2026, 10, 7), date(2026, 10, 8), date(2026, 10, 9)]
     assert pre[date(2026, 10, 7)] == {("SPXW", D31, 7250.0, "P"): 1}
     assert J.pre_windows([dict(sight[0], player_slug="weekly-putspread-seller")], dates) == {}
+
+
+def test_iv_lean_reference_uses_atm_spot_not_close():
+    """Fix of the fix (12/07): the IV-lean reference strike follows ``atm_spot``; gamma keeps the session close."""
+    t = date(2026, 12, 3)
+    k_lo, k_hi, key = ("SPXW", J8, 7300.0, "P"), ("SPXW", J8, 7400.0, "P"), ("SPXW", J8, 7350.0, "C")
+    book_t = {k_lo: {"oi": 10.0, "iv": 0.20, "gamma": 4e-4}, k_hi: {"oi": 10.0, "iv": 0.18, "gamma": 4e-4},
+              key: {"oi": 1000.0, "iv": 0.16, "gamma": 4e-4}}
+    book_n = {k_lo: {"oi": 10.0, "iv": 0.20, "gamma": 4e-4}, k_hi: {"oi": 10.0, "iv": 0.17, "gamma": 4e-4},
+              key: {"oi": 2000.0, "iv": 0.155, "gamma": 4e-4}}
+    st = {kk: {"oi": v["oi"], "cust_pos": 0.0, "known": 0.0, "seed_oi": 0.0, "gamma": 4e-4, "player_slug": None}
+          for kk, v in book_t.items()}
+    a = {r["key"]: r for r in J.compute_session(t, book_t, book_n, {}, [], st, 7400.0)}[key]
+    b = {r["key"]: r for r in J.compute_session(t, book_t, book_n, {}, [], st, 7400.0, atm_spot=7300.0)}[key]
+    assert a["iv_lean"] > 0 > b["iv_lean"]  # strike -0.5 pt: above ATM at 7400 (-1), below ATM at 7300 (0)
+    assert a["spot"] == b["spot"] == 7400.0
+
+
+def test_spread_legs_cannot_both_be_bought():
+    """12/08: 11/24 Jan 8 put spread - the tape tagged BOTH legs 'bought' (5.4k each); one leg must be sold."""
+    t = date(2026, 11, 24)
+    k1, k2 = ("SPXW", J8, 7175.0, "P"), ("SPXW", J8, 7150.0, "P")
+    bt = {k1: {"oi": 66.0, "iv": 0.2, "gamma": 4e-4}, k2: {"oi": 78.0, "iv": 0.21, "gamma": 4e-4}}
+    bn = {k1: {"oi": 11054.0, "iv": 0.2, "gamma": 4e-4}, k2: {"oi": 11029.0, "iv": 0.21, "gamma": 4e-4}}
+    tape = {k1: {"buy": 5441.0, "sell": 0.0}, k2: {"buy": 5440.0, "sell": 0.0}}
+    rows, _ = J.session_book(t, bt, bn, tape, [], [], {}, 7200.0)
+    r = {x["key"]: x for x in rows}
+    assert not (r[k1]["cust_pos"] > 1000 and r[k2]["cust_pos"] > 1000)  # never both long

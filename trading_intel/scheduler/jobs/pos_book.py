@@ -36,7 +36,13 @@ from trading_intel.timeutils import eastern_now, eastern_today
 log = structlog.get_logger(__name__)
 FIRST_BOOK = date(2026, 8, 1)
 STICKY_VETO = 0.3  # the tape must lean at least this hard AGAINST a named builder to keep its own read
-PRE_SESSIONS = 10  # backfill: a named builder's line is signed on its side this many sessions before it was first named
+PRE_SESSIONS = 10
+# 2026-12-08: the IV-change side guess is OFF. Full replays from Aug (read-only, scored on the VolSignals labels + their
+# daily totals) showed it carried no skill - labels 18/27 with or without it - but it swung the whole book with the
+# reference strike (12/03 total -1.6 / -7.2 / -4.3 $bn for three equally defensible references; VS -1.45). The book now
+# signs only what was measured (tape, packages, named players, open/close); the rest stays unsigned (lower confidence).
+# iv_lean is still computed and stored as a diagnostic.
+USE_IV_LEAN = False  # backfill: a named builder's line is signed on its side this many sessions before it was first named
 
 
 def sticky_side(slug: str | None) -> int:
@@ -76,6 +82,7 @@ def compute_session(
     spot: float | None,
     override: dict | None = None,
     sticky: dict | None = None,
+    atm_spot: float | None = None,
 ) -> list[dict]:
     """Rows of pos_book_daily for session t (pure: no DB). ``state`` = {contract: last stored row dict};
     ``override`` = {contract: lean} from a named player's known side (weight 1);
@@ -87,7 +94,11 @@ def compute_session(
         side = sticky_side(prev.get("player_slug"))
         if side and key not in sticky:
             sticky[key] = side
-    atm_t, atm_n = D.atm_iv(book_t, spot), D.atm_iv(book_n, spot)
+    # 2026-12-07 (fix of the fix): the IV-lean reference strike stays where it was before 1.1 (``atm_spot`` = the old
+    # spot rule). Moving it to the session close re-signed thousands of tape-less contracts at once (12/03 total
+    # -1.6 -> -7.2 $bn vs VolSignals -1.45). Gamma and the row's spot keep the session close.
+    ref = atm_spot if atm_spot else spot
+    atm_t, atm_n = D.atm_iv(book_t, ref), D.atm_iv(book_n, ref)
     legs = D.package_legs(pkgs)
     rows = []
     for key in set(book_n) | set(state):
@@ -132,7 +143,12 @@ def compute_session(
         )
         ivl = B.iv_lean(d_iv, d_atm)
         d_oi = oi_after - (oi_before if oi_before is not None else 0.0)
-        lean, w = B.session_lean(buy, sell, d_oi, ivl) if (nxt is not None) else (0.0, 0.0)
+        lean, w = (
+            B.session_lean(buy, sell, d_oi, ivl if USE_IV_LEAN else 0.0) if (nxt is not None) else (0.0, 0.0)
+        )
+        # event detection (who is trading) still uses the IV read: a 60k-lot build the tape missed is found and named;
+        # only a NAMED player's known side then signs the book (override pass), never the IV guess itself
+        lean_detect = B.session_lean(buy, sell, d_oi, ivl)[0] if nxt is not None else 0.0
         if key in override and nxt is not None:
             lean, w = override[key], 1.0
         elif key in sticky and nxt is not None and d_oi > 0 and B.tape_lean(buy, sell) * sticky[key] > -STICKY_VETO:
@@ -158,6 +174,7 @@ def compute_session(
                 "pkg_sell": pk[1],
                 "iv_lean": ivl,
                 "lean": round(lean, 4),
+                "lean_detect": round(lean_detect, 4),
                 "cust_pos": round(new.pos, 1),
                 "known": round(new.known, 1),
                 "seed_oi": round(new.seed_oi, 1),
@@ -181,7 +198,8 @@ def find_players(
     legs = D.package_legs(pkgs)
     by_key = {r["key"]: r for r in rows}
     lines = E.pair_lines(
-        E.line_events(t, rows, tape, spot, legs), {k: r["lean"] for k, r in by_key.items()}
+        E.line_events(t, rows, tape, spot, legs),
+        {k: r.get("lean_detect", r["lean"]) for k, r in by_key.items()},
     )
     evs = E.package_events(t, pkgs, spot) + E.label_actions(lines) + E.print_events(t, prints, spot)
     out, now = [], eastern_now()
@@ -213,6 +231,7 @@ def find_players(
                 "fingerprint": PL.fingerprint(ev),
                 "ingested_at": now,
                 "_override": _override(slug, ev),
+                "_legs": list(ev["legs"]),
             }
         )
     return out
@@ -237,21 +256,44 @@ def session_book(
     state: dict,
     spot: float | None,
     sticky: dict | None = None,
+    atm_spot: float | None = None,
 ) -> tuple[list[dict], list[dict]]:
     """compute_session + find_players; when a named spread trader's known side disagrees with what the legs showed,
     recompute those legs with the trader's side (one extra pass) and re-tag."""
-    rows = compute_session(t, book_t, book_n, tape, pkgs, state, spot, None, sticky)
+    rows = compute_session(t, book_t, book_n, tape, pkgs, state, spot, None, sticky, atm_spot)
     sight = find_players(t, rows, tape, pkgs, prints, spot)
-    override = {k: v for s in sight for k, v in s.get("_override", {}).items()}
+    override = spread_consistency(rows, sight)
+    override.update({k: v for s in sight for k, v in s.get("_override", {}).items()})
     if override:
-        rows = compute_session(t, book_t, book_n, tape, pkgs, state, spot, override, sticky)
+        rows = compute_session(t, book_t, book_n, tape, pkgs, state, spot, override, sticky, atm_spot)
         sight = find_players(t, rows, tape, pkgs, prints, spot)
         for s_ in sight:  # the corrected side is the trader's
             if PL.leg_leans(s_["player_slug"], {"structure": s_["structure"], "legs": [1, 2]}):
                 s_["side"] = PL.RULE_BY_SLUG[s_["player_slug"]].side
     for s_ in sight:
         s_.pop("_override", None)
+        s_.pop("_legs", None)
     return rows, sight
+
+
+def spread_consistency(rows: list[dict], sight: list[dict]) -> dict:
+    """2026-12-08: the two legs of one spread cannot both be bought (or both sold). Replays from Aug showed the tape's
+    per-leg tags often do exactly that on package legs (11/24 Jan 8 iron condor: both put legs 'bought' 5.4k, both
+    call legs 'sold' 5k -> 7,150P and 7,200C signed the wrong way). For every spread event seen this session whose legs
+    carry the SAME sign: if the spread's side is known, the dear leg gets the side and the cheap leg the opposite (half
+    weight lean); if not, both legs stay unsigned for this session. Returns {contract: lean} overrides."""
+    lean = {r["key"]: r["lean"] for r in rows}
+    out: dict = {}
+    for s_ in sight:
+        legs = s_.get("_legs") or []
+        if s_.get("structure") not in ("vertical",) or len(legs) != 2:
+            continue
+        a, b = (lean.get(legs[0]) or 0.0), (lean.get(legs[1]) or 0.0)
+        if a * b <= 0:  # opposite signs (or one unknown): consistent, leave it
+            continue
+        side = int(s_.get("side") or 0)
+        out[legs[0]], out[legs[1]] = (0.5 * side, -0.5 * side) if side else (0.0, 0.0)
+    return out
 
 
 def _d(v) -> date | None:
@@ -374,6 +416,7 @@ def _run_pass(
         if state is None or not backfill:
             _, state = D.load_state(session, t)
         spot = D.close_on(session, t)  # 2026-12-07 (1.1): session t's own close, never a later session's spot
+        atm_spot = D.spot_on(session, n) or D.spot_on(session, t)  # IV-lean reference only (pre-1.1 rule)
         book_t, book_n = D.load_book(session, t), D.load_book(session, n)
         tape, pkgs = D.load_tape(session, t), D.load_packages(session, t)
         rows, sight = session_book(
@@ -386,10 +429,13 @@ def _run_pass(
             state,
             spot,
             (pre or {}).get(t),
+            atm_spot,
         )
         sight_all.extend(sight)
         now = eastern_now()
-        db_rows = [{k: v for k, v in r.items() if k != "key"} | {"ingested_at": now} for r in rows]
+        db_rows = [
+            {k: v for k, v in r.items() if k not in ("key", "lean_detect")} | {"ingested_at": now} for r in rows
+        ]
         _upsert(
             session, PosBookDaily, db_rows, ["date", "symbol", "root", "expiry", "strike", "cp"]
         )

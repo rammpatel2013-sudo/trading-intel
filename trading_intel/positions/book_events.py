@@ -54,7 +54,8 @@ def line_events(
     out = []
     for r in rows:
         doi = r.get("d_oi") or 0.0
-        if abs(doi) < LINE_MIN_DOI or abs(r.get("lean") or 0) < LINE_MIN_LEAN:
+        ld = r.get("lean_detect", r.get("lean")) or 0  # 2026-12-08: detection may use the IV read; signing does not
+        if abs(doi) < LINE_MIN_DOI or abs(ld) < LINE_MIN_LEAN:
             continue
         key = r["key"]
         pk = pkg_legs.get(key, [0.0, 0.0])
@@ -74,7 +75,7 @@ def line_events(
                 "otm": _otm(key[2], spot),
                 "width": None,
                 "lots": abs(doi),
-                "side": 1 if r["lean"] > 0 else -1,
+                "side": 1 if ld > 0 else -1,
                 "action": "build" if doi > 0 else "unwind",
                 "premium": t.get("premium"),
                 "clips": t.get("clips"),
