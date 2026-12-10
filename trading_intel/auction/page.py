@@ -47,7 +47,7 @@ border-radius:8px;margin:0 4px 6px 0;font-weight:700;font-size:14px;cursor:point
 .tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px}
 .tiles div{border:1px solid var(--rule);border-radius:8px;padding:5px 7px}.tiles b{font-size:17px;display:block}
 .tiles span{font-size:11px;color:var(--mut)}
-.w{display:grid;grid-template-columns:minmax(0,1.3fr) 70px 92px 50px 70px;gap:2px 6px;font-size:12px;align-items:center}
+.w{display:grid;grid-template-columns:minmax(58px,1fr) max-content minmax(60px,1.3fr) 30px minmax(0,0.8fr);gap:2px 6px;font-size:12px;align-items:center}.w>span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.w>span.mv{display:flex;align-items:center;gap:3px;overflow:visible}.w>span.mv svg{flex:1 1 auto;min-width:0}.w>span.mv i{font-style:normal;flex:none}.w svg{max-width:100%}
 .w .g{grid-column:1/-1;font-weight:800;font-size:11px;color:var(--mut);margin-top:6px}.no{color:var(--mut);font-size:11px}
 svg{display:block;width:100%;height:auto}svg.c text{font:10px -apple-system,Segoe UI,Roboto,Arial,sans-serif;fill:var(--mut)}
 svg.c text.k{fill:var(--ink);font-weight:700}
@@ -164,12 +164,14 @@ def iv_block(term: Sequence[dict], rr: dict) -> str:
 def world_block(w: dict) -> str:
     out = ['<div class="w"><b>Market</b><b class="num">Last</b><b>Move</b><b>20-day</b><b>Trend</b>']
     for grp, rows in w.items():
-        scale = max([abs(r["move"]) for r in rows if r.get("move") is not None] + [0.1])
+        scale = max([abs(r["move"]) for r in rows if r.get("open") and r.get("move") is not None] + [0.1])  # shown bars only
         out.append(f'<div class="g">{esc(grp)} · bar scale ±{scale:.1f}{"bp" if grp.startswith("Gov") else "%"}</div>')
         for r in rows:
-            mv = (ch.move_bar(r["move"], scale) + f' {r["move"]:+.2f}{"bp" if r["kind"] == "yld" else "%"}'
+            mv = (ch.move_bar(r["move"], scale) + f'<i>{r["move"]:+.2f}{"bp" if r["kind"] == "yld" else "%"}</i>'
                   if r.get("open") and r.get("move") is not None else '<span class="no">not open</span>')
-            out.append(f'<span>{esc(r["label"])}</span><span class="num">{_f(r["last"])}</span><span>{mv}</span>'
+            dp = 4 if r["kind"] == "px" and abs(r["last"] or 0) < 10 else 2          # FX quotes need 4 places
+            out.append(f'<span title="{esc(r["label"])}">{esc(r["label"])}</span><span class="num">{_f(r["last"], dp)}</span>'
+                       f'<span class="mv">{mv}</span>'
                        f'<span>{ch.range_dot(r.get("pct20"))}</span><span>{ch.spark(r.get("spark") or [])}</span>')
     out.append("</div>")
     return "".join(out) if len(out) > 2 else ""
@@ -238,5 +240,5 @@ def render(data: dict) -> str:
             f'value area = 70% of volume grown from the POC two rows at a time. Poor high / low = the extreme has a tail '
             f'of under two rows (no rejection). Options: chain-bank closing pass (CVForge), OI + the day\'s volume, naive '
             f'dealer sign; flips re-price every contract with its own IV across ±6%. Vol: Cboe daily history; world: FMP '
-            f'quotes; calendar: ConvexValue. No AI: every sentence is a template filled from these numbers.</p></details>'
+            f'hourly / 15-minute bars + daily closes, foreign bars moved to New York time; calendar: ConvexValue. No AI: every sentence is a template filled from these numbers.</p></details>'
             f'Market analysis for discussion. It is not investment advice. Descriptors, not signals.</footer></body></html>')

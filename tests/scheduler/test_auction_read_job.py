@@ -88,6 +88,44 @@ def test_world_tape_from_hourly_bars():
     assert y["move"] == pytest.approx((101.0 - 135) * 100)          # yields move in basis points
 
 
+def test_world_tape_falls_back_to_15min_bars():
+    """FMP hourly comes back empty for futures / commodities / FX (2026-12-10): the 15-minute bars fill the row, and
+    with no daily closes the previous close is the last bar of the day before."""
+    asked = []
+
+    class CV15:
+        def fmp(self, ep, p):
+            asked.append((ep, p["symbol"]))
+            if ep == "historical-chart/1hour":
+                if p["symbol"] == "^N225":        # Tokyo clock: 12/07 15:00 JST = 12/07 01:00 ET, before 08:10 ET
+                    return [{"date": "2026-12-04 15:00:00", "close": 58000.0},
+                            {"date": "2026-12-07 15:00:00", "close": 59000.0}]
+                return [] if p["symbol"] == "CLUSD" else [{"date": "2026-12-07 07:00:00", "close": 101.0}]
+            if ep == "historical-chart/15min":
+                return [{"date": "2026-12-04 16:45:00", "close": 80.0}, {"date": "2026-12-07 08:00:00", "close": 82.0},
+                        {"date": "2026-12-07 08:15:00", "close": 99.0}]      # 08:15 is after 08:10 -> ignored
+            if p["symbol"] == "CLUSD":
+                raise RuntimeError("no daily closes")
+            return [{"date": (date(2026, 11, 1) + timedelta(days=i)).isoformat(), "price": 100 + i} for i in range(37)]
+
+    gaps: list[str] = []
+    w = cx.world(CV15(), NOW, gaps)
+    wti = {r["label"]: r for r in w["Energy"]}["WTI crude"]
+    assert wti["last"] == 82.0 and wti["open"] and wti["move"] == pytest.approx(2.5)   # vs 80 (Fri 16:45 bar)
+    assert wti["spark"] == []                                   # no daily closes -> no sparkline, row still shows
+    assert ("historical-chart/15min", "CLUSD") in asked and ("historical-chart/15min", "^GSPC") not in asked
+    assert not any("Energy" in g for g in gaps)
+    nk = {r["label"]: r for r in w["Asia-Pacific"]}["Nikkei 225"]
+    assert nk["last"] == 59000.0 and nk["open"] is True             # today's Tokyo session, not yesterday's close
+    assert nk["move"] == pytest.approx(100 * (59000 / 135 - 1))       # vs the daily close before the Tokyo session day
+
+
+def test_foreign_bar_clock():
+    assert cx._to_et(datetime(2026, 12, 10, 9, 0), "^N225") == datetime(2026, 12, 9, 19, 0)     # JST -> ET
+    assert cx._to_et(datetime(2026, 12, 10, 9, 0), "^GDAXI") == datetime(2026, 12, 10, 3, 0)    # CET -> ET
+    assert cx._to_et(datetime(2026, 12, 10, 9, 0), "CLUSD") == datetime(2026, 12, 10, 9, 0)     # already ET
+
+
 def test_calendar_times_to_eastern_and_noise_dropped():
     class A:
         _logged_in = True

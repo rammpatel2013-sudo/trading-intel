@@ -124,21 +124,57 @@ def _closes(cv: Any, sym: str, since: date) -> list[tuple[date, float]]:  # noqa
     return sorted((date.fromisoformat(str(r["date"])[:10]), float(r["price"])) for r in raw if _f(r.get("price")))
 
 
-def _last_trade(cv: Any, sym: str, now: datetime) -> tuple[float, datetime] | None:  # noqa: ANN401
-    """Last hourly bar (FMP historical-chart answers for futures, FX and commodities, where ``quote`` does not)."""
-    raw = cv.fmp("historical-chart/1hour", {"symbol": sym, "from": (now.date() - timedelta(days=5)).isoformat(),
-                                            "to": now.date().isoformat()}) or []
-    bars = sorted((str(r["date"])[:19], _f(r.get("close"))) for r in raw if _f(r.get("close")) is not None)
-    bars = [(t, c) for t, c in bars if datetime.fromisoformat(t) <= now]
-    if not bars:
-        return None
-    return bars[-1][1], datetime.fromisoformat(bars[-1][0])
+# FMP intraday bar sizes to try, in order, with how many days back to ask for. Hourly answers for cash indexes,
+# yields and ETFs but comes back EMPTY for futures, commodities, FX and crypto (CLUSD, GCUSD, ZCUSX, EURUSD,
+# BTCUSD, ESUSD checked 2026-12-10); those answer at 15 minutes.
+INTRADAY: tuple[tuple[str, int], ...] = (("1hour", 5), ("15min", 4))
+
+# FMP stamps foreign cash-index bars in the exchange's own clock (Nikkei 09:00-15:00, DAX 09:00-17:00; checked
+# 2026-12-10). Everything else (US indexes, futures, FX, commodities, crypto) comes in New York time. Without this,
+# at 08:10 ET today's Asian / European bars looked like the future and the page showed yesterday's close.
+LOCAL_TZ: dict[str, str] = {
+    "^N225": "Asia/Tokyo", "^KS11": "Asia/Seoul", "^TWII": "Asia/Taipei", "^HSI": "Asia/Hong_Kong",
+    "000001.SS": "Asia/Shanghai", "^AXJO": "Australia/Sydney", "^NSEI": "Asia/Kolkata",
+    "^GDAXI": "Europe/Berlin", "^STOXX50E": "Europe/Berlin", "^FTSE": "Europe/London", "^FCHI": "Europe/Paris",
+    "^SSMI": "Europe/Zurich", "^IBEX": "Europe/Madrid"}
+
+Bar = tuple[datetime, float]
+
+
+def _to_et(t: datetime, sym: str) -> datetime:
+    """A vendor bar time as naive New York time."""
+    tz = LOCAL_TZ.get(sym)
+    return t.replace(tzinfo=ZoneInfo(tz)).astimezone(ET).replace(tzinfo=None) if tz else t
+
+
+def _last_trade(cv: Any, sym: str, now: datetime) -> tuple[float, datetime, date, list[Bar]] | None:  # noqa: ANN401
+    """Last intraday bar at or before ``now`` (FMP ``quote`` does not answer for futures / FX / commodities):
+    (close, its time in New York, its session date on the exchange's own calendar, all bars in New York time oldest
+    first, for the previous-close fallback)."""
+    for interval, back in INTRADAY:
+        since = (now.date() - timedelta(days=back)).isoformat()
+        raw = cv.fmp(f"historical-chart/{interval}", {"symbol": sym, "from": since,
+                                                       "to": (now.date() + timedelta(days=1)).isoformat()}) or []
+        local = sorted((datetime.fromisoformat(str(r["date"])[:19]), c) for r in raw
+                       if (c := _f(r.get("close"))) is not None)
+        bars = [(_to_et(t, sym), c, t.date()) for t, c in local]
+        bars = [b for b in bars if b[0] <= now]
+        if bars:
+            return bars[-1][1], bars[-1][0], bars[-1][2], [(t, c) for t, c, _ in bars]
+    return None
+
+
+def _prev_from_bars(bars: Sequence[Bar], day: date) -> float | None:
+    """Last bar close on an earlier calendar day than ``day`` (used when the daily closes do not answer)."""
+    before = [c for t, c in bars if t.date() < day]
+    return before[-1] if before else None
 
 
 def world(cv: Any, now: datetime, gaps: list[str]) -> dict[str, list[dict]]:  # noqa: ANN401
     """Per market: last, move vs the previous session close, 20-day range position, 30 closes. ``open`` False = no
-    trade yet today (its last hourly bar is from an earlier day): the page shows "not open" instead of a move bar.
-    Built from hourly bars + daily closes (FMP's ``quote`` does not answer for futures / FX / commodities)."""
+    trade yet today (its last bar is from an earlier New York day): the page shows "not open" instead of a move bar.
+    Built from intraday bars (hourly, else 15-minute) + daily closes (FMP's ``quote`` does not answer for futures /
+    FX / commodities)."""
     out: dict[str, list[dict]] = {}
     if cv is None:
         gaps.append("world tape (CVForge)")
@@ -152,9 +188,13 @@ def world(cv: Any, now: datetime, gaps: list[str]) -> dict[str, list[dict]]:  # 
                     lt = _last_trade(cv, sym, now)
                     if lt is None:
                         continue
-                    px, t_last = lt
-                    hist = [h for h in _closes(cv, sym, now.date() - timedelta(days=60)) if h[0] < t_last.date()]
-                    prev = hist[-1][1] if hist else None
+                    px, t_last, session_day, intraday = lt
+                    try:
+                        hist = [h for h in _closes(cv, sym, now.date() - timedelta(days=60)) if h[0] < session_day]
+                    except Exception as exc:  # noqa: BLE001 - daily closes missing: the row still shows, from bars
+                        log.warning("auction.world_closes_failed", symbol=sym, error=str(exc)[:80])
+                        hist = []
+                    prev = hist[-1][1] if hist else _prev_from_bars(intraday, t_last.date())
                     move = ((px - prev) * 100 if kind == "yld" else 100 * (px / prev - 1)) if prev else None
                     st = series_stats(hist[-30:], px) or {}
                     got = {"label": label, "symbol": sym, "kind": kind, "last": px, "move": move,
