@@ -73,7 +73,7 @@ def test_build_marks_stale_rows_and_counts():
     assert "RVX below its 50-day average" in b["stale"]
     sbr = names["Stockbee: no red columns (S&P 1500)"]
     assert sbr["ok"] is False and "25% month" in sbr["val"]
-    assert names["NYMO > 0 (our S&P 500 McClellan)"]["arrow"] == "up"
+    assert names["NYMO > 0 (our NYSE McClellan)"]["arrow"] == "up"
     assert b["four_index"] == 4
     assert b["n"] == 15 and 0 < b["pass"] < b["n"]
 

@@ -193,8 +193,8 @@ def heal_html(hb: dict | None) -> str:
             f'<span class="vs">data {e(_md(hb.get("ref_date") or ""))}{old}</span></div>'
             f'<div class="hg">{"".join(groups)}</div>'
             '<div class="note">Arrows compare with the last session. Stockbee and highs/lows use the S&amp;P 1500; '
-            'NYMO is our S&amp;P 500 McClellan, NASI our Nasdaq 100 summation (levels differ from the official ones, the '
-            'direction is what counts). RSP stands in for the TC2000 T1+T2 index. Slopes in % per day. Thresholds v1.</div>')
+            'NYMO and NASI are our own McClellan numbers from every NYSE and Nasdaq common stock (levels differ a little '
+            'from the official ones, the direction is what counts). RSP stands in for the TC2000 T1+T2 index. Slopes in % per day. Thresholds v1.</div>')
 
 
 def render(p: dict) -> str:
@@ -229,7 +229,7 @@ def render(p: dict) -> str:
 <div class="note">Each 3%+ day leaves the 1-month window 21 sessions later; that is when the buying steps up. A new 3%+ day, up or down, resets the clock.</div></div></div>
 </div>
 {heal_html(p.get("heal"))}
-<div class="note">{"Missing today: " + e(", ".join(miss)) + ". " if miss else ""}Sources: vol-control + CTA replica, repair checklist (S&amp;P 1500 + Nasdaq 100 bars, VIX/VXN/RVX), SPX gamma history, week map, VIX / credit, SPX 1-month skew, Cboe implied correlation, S&amp;P breadth, equity gate, SqueezeMetrics, events.json, earnings calendar. Thresholds v1. This page describes conditions. It is not a trade signal.</div>
+<div class="note">{"Missing today: " + e(", ".join(miss)) + ". " if miss else ""}Sources: vol-control + CTA replica, repair checklist (S&amp;P 1500 bars, NYSE + Nasdaq breadth, VIX/VXN/RVX), SPX gamma history, week map, VIX / credit, SPX 1-month skew, Cboe implied correlation, S&amp;P breadth, equity gate, SqueezeMetrics, events.json, earnings calendar. Thresholds v1. This page describes conditions. It is not a trade signal.</div>
 </main></body></html>"""
 
 

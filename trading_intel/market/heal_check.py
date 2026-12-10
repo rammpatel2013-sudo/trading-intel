@@ -8,8 +8,8 @@ Groups and rows (thresholds v1, not tested as a signal - descriptor only, rule 4
   Breadth     Stockbee columns on the S&P 1500 (4% day with volume up, 5-day + 10-day 4% ratios, 25% up vs down in a
               quarter = 65 sessions and a month = 21 sessions): PASS = no red column (red = down side bigger).
               52-week highs vs lows: PASS = day >= 1.0x and 10-day >= 0.75x.
-              NYMO = our S&P 500 McClellan oscillator (breadth_snapshots) > 0.
-              NASI = our Nasdaq-100 McClellan summation (ratio-adjusted, 19/39 EMA) > its 10-session average.
+              NYMO = our NYSE McClellan oscillator > 0; NASI = our Nasdaq McClellan summation > its 10-session average
+              (ratio-adjusted, 19/39 EMA, from the exchange_breadth NYSE / Nasdaq common-stock counts; 12/10).
   Fear        VIX, VXN, RVX each below its 50-day average. VIX / VIX3M below 1.
   Trend       SPX, Nasdaq (IXIC), small caps (IWM), NYSE Composite (NYA), equal-weight S&P (RSP): 10-day EMA above the
               21-day EMA. Nasdaq: both lines rising.
@@ -188,16 +188,19 @@ def stockbee_rows(sb: Mapping[str, Mapping[str, int]]) -> list[dict]:
     return [sb_row, hl_row]
 
 
-def osc_rows(nymo: Sequence[tuple[str, float]], nasi: Sequence[tuple[str, float, float]]) -> list[dict]:
+def osc_rows(nymo: Sequence[tuple[str, float]], nasi: Sequence[tuple[str, float, float]],
+             nymo_src: str = "NYSE", nasi_src: str = "Nasdaq") -> list[dict]:
     out = []
+    n1 = f"NYMO > 0 (our {nymo_src} McClellan)"
+    n2 = f"NASI above its 10-day average (our {nasi_src})"
     if nymo:
         d, v = nymo[-1]
         pv = nymo[-2][1] if len(nymo) > 1 else None
-        out.append(_row("Breadth", "NYMO > 0 (our S&P 500 McClellan)", f"{v:+.1f}", v > 0,
+        out.append(_row("Breadth", n1, f"{v:+.1f}", v > 0,
                         "" if v > 0 else f"+{-v:.1f} to reach 0",
                         "Above 0 = more stocks rising than falling lately.", d, v, pv))
     else:
-        out.append(_row("Breadth", "NYMO > 0 (our S&P 500 McClellan)", "no data", None, "", "", None))
+        out.append(_row("Breadth", n1, "no data", None, "", "", None))
     if len(nasi) >= 12:
         s = [x[2] for x in nasi]
         sma, psma = sum(s[-10:]) / 10, sum(s[-11:-1]) / 10
@@ -209,12 +212,12 @@ def osc_rows(nymo: Sequence[tuple[str, float]], nasi: Sequence[tuple[str, float,
                 break
             up += 1
         note = f"turning up, day {up}" if (not ok and up >= 1) else ("turning down" if ok and s[-1] < s[-2] else "")
-        out.append(_row("Breadth", "NASI above its 10-day average (our Nasdaq 100)",
+        out.append(_row("Breadth", n2,
                         f"{s[-1]:,.0f} vs {sma:,.0f} (gap {gap:+,.0f})", ok,
                         "" if ok else f"+{-gap:,.0f} pts to reach its average", "Nasdaq breadth trend: above its average = improving.",
                         nasi[-1][0], gap, pgap, note))
     else:
-        out.append(_row("Breadth", "NASI above its 10-day average (our Nasdaq 100)", "no data", None, "", "", None))
+        out.append(_row("Breadth", n2, "no data", None, "", "", None))
     return out
 
 
@@ -310,7 +313,8 @@ def lead_rows(idx: Mapping[str, Sequence[tuple[str, float]]]) -> list[dict]:
 
 def build(h: Mapping[str, Any]) -> dict[str, Any]:
     """The checklist block for the safety page / MCP. ``h`` = heal_data.collect output."""
-    rows = (stockbee_rows(h.get("sb") or {}) + osc_rows(h.get("nymo") or [], h.get("nasi") or [])
+    rows = (stockbee_rows(h.get("sb") or {}) + osc_rows(h.get("nymo") or [], h.get("nasi") or [],
+                                                                      h.get("nymo_src") or "NYSE", h.get("nasi_src") or "Nasdaq")
             + vol_rows(h.get("vol") or {}) + trend_rows(h.get("idx") or {}) + lead_rows(h.get("idx") or {}))
     ref = h.get("ref_date")
     for r in rows:
