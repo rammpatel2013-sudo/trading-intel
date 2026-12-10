@@ -328,11 +328,11 @@ def assemble(inp: dict, today: date | None = None) -> dict:  # noqa: C901, PLR09
         old = hist[-1]["score"] if len(hist) > 1 else None
         swing.append({"c": ec, "k": "Gate", "t": f"{str(eq.get('color', '')).title()} {eq.get('score', 0):+d}" + (
             f" (was {old:+d} on {_md(hist[-1]['date'])})" if old is not None and old != eq.get("score") else "") + "."})
-        neg = [x["means"] for x in eq.get("votes") or [] if x.get("value", 0) < 0]
+        neg = [x["means"] for x in eq.get("votes") or [] if (x.get("value") or 0) < 0]
         if neg and ec != G:
             swing.append({"c": A, "k": "Turns better when", "t": "; ".join(neg[:3]) + " — these votes turn up."})
     vc = inp.get("vc") or {}
-    steps = [b for b in vc.get("big_days") or [] if b.get("leaves_1m", "") > today.isoformat()]
+    steps = [b for b in vc.get("big_days") or [] if (b.get("leaves_1m") or "") > today.isoformat()]
     if steps:
         swing.append({"c": G, "k": "Tailwinds coming", "t": "Vol-control buying steps on " + ", ".join(_md(d) for d in sorted({b["leaves_1m"] for b in steps})) + " if days stay calm."})
     er = [(d, n) for d, n in sorted((inp.get("earnings") or {}).items()) if today.isoformat() < d <= (today + timedelta(days=7)).isoformat()]
@@ -360,7 +360,17 @@ def assemble(inp: dict, today: date | None = None) -> dict:  # noqa: C901, PLR09
         "hist_big": hist_big, "hist_broken": hist_broken,
         "rv5": _f(inp.get("rv5")), "rv21": rv21, "gap": gap, "gex_pct": gexp,
         "sources": inp.get("sources") or [],
+        "heal": _heal(inp.get("heal")),
     }
+
+
+def _heal(h: dict | None) -> dict | None:
+    """2026-12-10: the market repair checklist block (trading_intel/market/heal_check.py)."""
+    if not h:
+        return None
+    from trading_intel.market import heal_check
+
+    return heal_check.build(h)
 
 
 # ------------------------------------------------------------------ DB -> inputs (no vendor calls)
@@ -523,4 +533,11 @@ def collect(session: Any, today: date | None = None) -> dict:  # noqa: ANN401, C
         note("big-name earnings", bool(big))
     except Exception:  # noqa: BLE001
         note("big-name earnings", False)
+    try:
+        from trading_intel.market import heal_data
+
+        inp["heal"] = heal_data.collect(session, today)
+        note("repair checklist", bool(inp["heal"].get("idx")))
+    except Exception:  # noqa: BLE001
+        note("repair checklist", False)
     return inp

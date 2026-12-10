@@ -366,6 +366,9 @@ class VixData(Base):
     vix3m: Mapped[float | None] = mapped_column(Float)
     vix6m: Mapped[float | None] = mapped_column(Float)
     vrp: Mapped[float | None] = mapped_column(Float)  # VIX - SPX 20d realized vol (vol pts)
+    # 2026-12-10 (alembic 0102, safety page repair checklist): Nasdaq-100 + Russell 2000 vol index closes
+    vxn: Mapped[float | None] = mapped_column(Float)
+    rvx: Mapped[float | None] = mapped_column(Float)
 
 
 class VixExpiration(Base):

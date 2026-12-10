@@ -13,7 +13,10 @@ def register(mcp: Any, settings: Any, session_factory: Any) -> None:  # noqa: AN
     def get_trade_safety() -> dict[str, Any]:
         """How safe to trade? Three verdicts (market healing, SPX 0DTE, week swing in stocks) as green / amber / red,
         the ten-line healing checklist, the SPX level ladder (gamma flip, CTA lines, dealer support, week range,
-        Bull/Bear Line), 0DTE + swing conditions, flow + event calendar, and the history odds from the 12/03 test.
+        Bull/Bear Line), 0DTE + swing conditions, flow + event calendar, the history odds from the 12/03 test, and
+        ``heal`` = the 16-row market repair checklist (Stockbee breadth, 52-week highs/lows, NYMO/NASI, VIX/VXN/RVX vs
+        50-day, VIX/VIX3M, 10 vs 21-day trend on SPX/Nasdaq/IWM/NYSE/RSP, Nasdaq + semis leadership) - each row with
+        pass/fail, what it needs to pass, arrow vs last session, data date and a stale flag.
         Same data as the page :8899/safety.html. Conditions, not trade signals."""
         from trading_intel.market import trade_safety as ts
 

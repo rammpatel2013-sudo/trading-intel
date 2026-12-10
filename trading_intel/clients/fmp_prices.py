@@ -19,7 +19,7 @@ from trading_intel.errors import DataSourceError
 from trading_intel.timeutils import eastern_today
 
 log = structlog.get_logger(__name__)
-_FMP_SYMBOL_MAP = {"SPX": "^GSPC", "TSX": "^GSPTSE", "VIX": "^VIX", "NDX": "^NDX", "RUT": "^RUT", "DJI": "^DJI", "IXIC": "^IXIC"}
+_FMP_SYMBOL_MAP = {"SPX": "^GSPC", "TSX": "^GSPTSE", "VIX": "^VIX", "NDX": "^NDX", "RUT": "^RUT", "DJI": "^DJI", "IXIC": "^IXIC", "NYA": "^NYA"}
 _COLUMNS = ("date", "open", "high", "low", "close", "volume")
 _ET = ZoneInfo("America/New_York")
 #: After this ET time the day's quote is the session's close for an index (cash indices stop at 16:00).

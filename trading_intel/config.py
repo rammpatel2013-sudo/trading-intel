@@ -126,7 +126,7 @@ class Settings(BaseSettings):
     QUOTES_REFRESH_PERIOD: str = "6mo"  # daily-job pull window (enough for rv60)
     # Price-only reference symbols (no options collection) — breadth rails for the
     # Norseman regime monitor: RSP = the average stock, IWM = small caps, SPX/SPY = price.
-    REGIME_REF_SYMBOLS: str = "SPX,SPY,RSP,IWM,QQQ,QQEW,IXIC,TSX,NDX"  # 2026-11-22: + Nasdaq 100, avg Nasdaq 100 stock, all-Nasdaq; 2026-11-23: + TSX (S&P/TSX, safe-to-buy card); 2026-11-25: + NDX (CTA flip levels, monday1 #22)
+    REGIME_REF_SYMBOLS: str = "SPX,SPY,RSP,IWM,QQQ,QQEW,IXIC,TSX,NDX,NYA,SMH"  # 2026-12-10: + NYSE Composite, SMH (safety page repair checklist); 2026-11-22: + Nasdaq 100, avg Nasdaq 100 stock, all-Nasdaq; 2026-11-23: + TSX (S&P/TSX, safe-to-buy card); 2026-11-25: + NDX (CTA flip levels, monday1 #22)
 
     # ── Options flow snapshots ────────────────────────────────────────
     FLOW_TOP_N: int = 10  # largest prints kept per snapshot

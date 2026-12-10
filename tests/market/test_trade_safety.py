@@ -141,4 +141,13 @@ def test_collect_maps_real_tool_outputs(monkeypatch):
     assert inp["equity"]["streak"] == 1 and inp["bbl"] == 7060.07
     p = ts.assemble(inp, TODAY)
     assert p["verdicts"][2]["c"] == "r" and p["key"] == 7382.64
-    assert [s["name"] for s in inp["sources"] if not s["ok"]] == ["big-name earnings"]
+    assert [s["name"] for s in inp["sources"] if not s["ok"]] == ["big-name earnings", "repair checklist"]
+
+
+def test_missing_leave_date_and_vote_value_do_not_crash():
+    """2026-12-10: get_trade_safety crashed ('>' NoneType vs str) on a big day with leaves_1m=None."""
+    inp = _inp()
+    inp["vc"]["big_days"].append({"date": "2026-11-28", "move": -2.1, "leaves_1m": None})
+    inp["equity"]["votes"].append({"means": "stocks up 25% vs down 25%", "value": None})
+    p = ts.assemble(inp, TODAY)
+    assert p

@@ -92,6 +92,44 @@ def _history_close(cboe: CboeClient, name: str, as_of: date) -> float | None:
     return None
 
 
+#: 2026-12-10 (alembic 0102): extra vol indexes filed beside the VIX term - vix_data column -> index name.
+_EXTRA_INDEXES = {"vxn": "VXN", "rvx": "RVX"}
+_EXTRA_REFILL_DAYS = 10
+
+
+def _fill_extra_indexes(session: Session, cboe: CboeClient, as_of: date,
+                        index_close: Callable[[str, date], float | None] | None) -> dict[str, float | None]:
+    """VXN / RVX close for ``as_of`` (FMP first, then the Cboe history file) and a refill of the last
+    ``_EXTRA_REFILL_DAYS`` stored rows still missing them from the Cboe history files (those get the day's
+    row the next morning). Never raises - a missing index just stays empty."""
+    out: dict[str, float | None] = {}
+    hist: dict[str, dict[date, float]] = {}
+    for col, name in _EXTRA_INDEXES.items():
+        v = None
+        if index_close is not None:
+            try:
+                v = index_close(name, as_of)
+            except Exception as exc:  # noqa: BLE001 - one missing index never kills the snapshot
+                log.warning("vix_snapshot.extra_fmp_failed", name=name, error=str(exc)[:120])
+        try:
+            hist[col] = {d: float(x) for d, x in (getattr(cboe, "index_history", lambda _n: [])(name) or [])}
+        except Exception as exc:  # noqa: BLE001
+            log.warning("vix_snapshot.extra_history_failed", name=name, error=str(exc)[:120])
+            hist[col] = {}
+        out[col] = float(v) if v is not None else hist[col].get(as_of)
+    try:
+        rows = session.execute(
+            select(VixData).where(VixData.date < as_of).order_by(VixData.date.desc()).limit(_EXTRA_REFILL_DAYS)
+        ).scalars().all()
+        for r in rows:
+            for col in _EXTRA_INDEXES:
+                if getattr(r, col) is None and r.date in hist[col]:
+                    setattr(r, col, hist[col][r.date])
+    except Exception as exc:  # noqa: BLE001
+        log.warning("vix_snapshot.extra_refill_failed", error=str(exc)[:120])
+    return out
+
+
 def _dated(series: pd.Series | None) -> dict[date, float]:
     """``{observation date: value}`` for a FRED series; ``{}`` when it carries no dates.
 
@@ -274,12 +312,15 @@ def run(
     row.vix3m = term.get("VIX3M")
     row.vix6m = term.get("VIX6M")
     row.vrp = vrp
+    extra = _fill_extra_indexes(session, cboe, as_of, index_close)
+    row.vxn = extra.get("vxn")
+    row.rvx = extra.get("rvx")
     session.commit()
     log.info(
         "vix_snapshot.done",
         date=as_of.isoformat(), vix=vix, vvix=vvix, zone=row.vega_zone,
         hy_oas=hy_oas, ig_oas=ig_oas,
-        vix9d=row.vix9d, vix3m=row.vix3m, vix6m=row.vix6m, vrp=vrp,
+        vix9d=row.vix9d, vix3m=row.vix3m, vix6m=row.vix6m, vrp=vrp, vxn=row.vxn, rvx=row.rvx,
     )
 
 
@@ -298,7 +339,7 @@ def build_feeds(settings: object) -> tuple[FredClient, CboeClient, Callable | No
         today = eastern_now().date()
 
         def index_close(name: str, d: date) -> float | None:
-            """FMP close for a Cboe index (^VIX, ^VVIX, ^VIX9D, ^VIX3M, ^VIX6M): the live quote when
+            """FMP close for a Cboe index (^VIX, ^VVIX, ^VIX9D, ^VIX3M, ^VIX6M, ^VXN, ^RVX): the live quote when
             ``d`` is today (run after 16:15 ET = the close), else the end-of-day history row."""
             sym = "^" + name
             if d == today:

@@ -64,6 +64,17 @@ line.ld{stroke:var(--r);stroke-width:2;stroke-dasharray:4 3}line.lc{stroke:var(-
 .lkt{fill:var(--r)!important;font-weight:800}.lst{font-weight:800}
 .grid{stroke:var(--line)}.ax{font-size:13px;fill:var(--mut)!important}.vca{fill:var(--gs)}.vcl{stroke:var(--g);stroke-width:3;fill:none}
 .vcd{fill:var(--g)}.vv{font-size:14px;font-weight:700}
+.hv{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin-bottom:8px}.hv .vw{font-size:24px}
+.hg{display:grid;grid-template-columns:minmax(0,1fr);gap:0 14px}
+@media(min-width:900px){.hg{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(min-width:1400px){.hg{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.hr{display:grid;grid-template-columns:14px minmax(0,1fr) auto;column-gap:8px;padding:7px 0;border-bottom:1px solid var(--line)}
+.hr:last-child{border:0}.hr i{width:13px;height:13px;border-radius:50%;margin-top:4px;display:block}
+.hn{font-weight:700}.hw{font-weight:800;font-size:15px;white-space:nowrap}.hx{grid-column:2/4;font-size:14px}
+.hval{grid-column:2/4;font-size:15px}.hneed{grid-column:2/4;font-size:14px;color:var(--r);font-weight:600}
+.hpl{grid-column:2/4;font-size:14px;color:var(--mut)}.up{color:var(--g)}.dn{color:var(--r)}.fl{color:var(--mut)}
+.tag{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:0 6px;margin-left:6px;background:var(--as);color:var(--ink)}
+.old{background:var(--ns)}.stale{opacity:.55}
 """
 
 
@@ -150,6 +161,42 @@ def _rows(items: list[dict]) -> str:
                    for x in items) or '<div class="note">No data.</div>'
 
 
+ARROW = {"up": ('<span class="up">▲ better</span>'), "down": ('<span class="dn">▼ worse</span>'),
+         "flat": ('<span class="fl">● same</span>')}
+
+
+def heal_html(hb: dict | None) -> str:
+    """2026-12-10: the market repair checklist - verdict line + four group cards, one row per check."""
+    if not hb:
+        return ""
+    groups = []
+    for g in hb["groups"]:
+        rows = []
+        for r in g["rows"]:
+            c = "n" if r["ok"] is None or r["stale"] else ("g" if r["ok"] else "r")
+            word = "OLD DATA" if r["stale"] else {"g": "PASS", "r": "FAIL", "n": "NO DATA"}[c]
+            tags = (f'<span class="tag">{e(r["note"])}</span>' if r.get("note") else "")
+            tags += (f'<span class="tag old">data {e(r["when"])}</span>' if r["stale"] else "")
+            rows.append(
+                f'<div class="hr{" stale" if r["stale"] else ""}"><i style="background:{COL[c]}"></i>'
+                f'<div class="hn">{e(r["name"])}{tags}</div><div class="hw" style="color:{COL[c]}">{word}</div>'
+                f'<div class="hval">{e(r["val"])} {ARROW.get(r.get("arrow") or "", "")}</div>'
+                + (f'<div class="hneed">Needs: {e(r["need"])}</div>' if r.get("need") and r["ok"] is False else "")
+                + (f'<div class="hpl">{e(r["plain"])}</div>' if r.get("plain") else "") + "</div>")
+        groups.append(f'<div><h2>{e(g["name"])} <span class="vk">{g["pass"]} of {g["n"]} pass</span></h2>'
+                      f'<div class="card">{"".join(rows)}</div></div>')
+    c = hb["color"]
+    old = f' · old data: {e(", ".join(hb["stale"]))}' if hb.get("stale") else ""
+    return (f'<h2 style="margin-top:16px">Market repair checklist</h2>'
+            f'<div class="v v{c} hv"><span class="vw">{e(hb["head"])}</span>'
+            f'<span class="vh">{hb["pass"]} of {hb["n"]} pass · indexes in uptrend {hb["four_index"]} of 4</span>'
+            f'<span class="vs">data {e(_md(hb.get("ref_date") or ""))}{old}</span></div>'
+            f'<div class="hg">{"".join(groups)}</div>'
+            '<div class="note">Arrows compare with the last session. Stockbee and highs/lows use the S&amp;P 1500; '
+            'NYMO is our S&amp;P 500 McClellan, NASI our Nasdaq 100 summation (levels differ from the official ones, the '
+            'direction is what counts). RSP stands in for the TC2000 T1+T2 index. Slopes in % per day. Thresholds v1.</div>')
+
+
 def render(p: dict) -> str:
     v = "".join(f'<div class="v v{x["c"]}"><div class="vk">{e(x["k"])}</div><div class="vw">{WORD[x["c"]]}</div>'
                 f'<div class="vh">{e(x["h"])}</div><div class="vs">{e(x["s"])}</div></div>' for x in p["verdicts"])
@@ -181,7 +228,8 @@ def render(p: dict) -> str:
 <div class="card"><div class="bl"><b>Vol-control funds: % invested if days stay calm</b></div>{vc_svg(p["vc_path"])}
 <div class="note">Each 3%+ day leaves the 1-month window 21 sessions later; that is when the buying steps up. A new 3%+ day, up or down, resets the clock.</div></div></div>
 </div>
-<div class="note">{"Missing today: " + e(", ".join(miss)) + ". " if miss else ""}Sources: vol-control + CTA replica, SPX gamma history, week map, VIX / credit, SPX 1-month skew, Cboe implied correlation, S&amp;P breadth, equity gate, SqueezeMetrics, events.json, earnings calendar. Thresholds v1. This page describes conditions. It is not a trade signal.</div>
+{heal_html(p.get("heal"))}
+<div class="note">{"Missing today: " + e(", ".join(miss)) + ". " if miss else ""}Sources: vol-control + CTA replica, repair checklist (S&amp;P 1500 + Nasdaq 100 bars, VIX/VXN/RVX), SPX gamma history, week map, VIX / credit, SPX 1-month skew, Cboe implied correlation, S&amp;P breadth, equity gate, SqueezeMetrics, events.json, earnings calendar. Thresholds v1. This page describes conditions. It is not a trade signal.</div>
 </main></body></html>"""
 
 
