@@ -34,6 +34,63 @@ from sqlalchemy.orm import Session
 
 INFORMED_MIN = 6          # MOD-LIKE badge at this score or more
 
+# PICKS v2 (2026-12-10, Mithil "yes" to tightening MOD-like): the 0-8 score above gave 335 / 542 / 401 MOD-like lines on
+# the first live days 12/07-12/09 (live rows almost always earn "single" + "worked"), so the page needs a short list.
+# A PICK is the biggest-premium line per stock per session that passes ALL of these (thresholds picked so the real
+# MOD 190C of 12/04 still passes - it was only 9.7% of MOD's normal day and its side was not seen):
+PICK_X_OI = 5.0           # >= 5x open interest (MOD 6.4x)
+PICK_OTM = 15.0           # >= 15% out of the money (MOD 33%)
+PICK_DTE = (30, 150)      # 30-150 days to expiry (MOD 105)
+PICK_PREM = 250_000.0     # >= $250K premium (MOD ~$585K)
+PICK_PXN, PICK_PCT = 0.20, 8.0   # big for the stock: >= 20% of its normal premium day OR >= 8% of its normal contracts
+PICK_BOUGHT, PICK_SIGNED = 0.6, 0.5  # live tape only: >= half the lots signed and >= 60% of those bought
+# plus no earnings within 30 days / last 3 (the stored no_earn tag). EOD history rows skip the bought test (sides only
+# from $25K+ prints). Real data: 7 / 7 / 7 picks on 12/07 / 12/08 / 12/09 (tape + next-morning EOD lines); 42 in
+# 6/18-12/04 on 17 sessions (most from late Nov, when the chain covers ~1,550 names).
+# Descriptive list, NOT a signal (rule 4): best-20-day move hit >= 15% for ~30% of picks vs ~21% for all OTM 14-150d
+# flags, n = 10 - too few to call an edge (doc claude/unusual-picks-v2-20261210.md).
+
+
+def pick_ok(r: dict) -> bool:
+    """One flagged line (table columns) passes the v2 PICK gates (before the one-per-stock cut)."""
+    if (r.get("x_oi") or 0) < PICK_X_OI or (r.get("otm_pct") if r.get("otm_pct") is not None else -1) < PICK_OTM:
+        return False
+    if not PICK_DTE[0] <= (r.get("dte") or 0) <= PICK_DTE[1] or (r.get("premium_usd") or 0) < PICK_PREM:
+        return False
+    if (r.get("prem_x_name") or 0) < PICK_PXN and (r.get("pct_name") or 0) < PICK_PCT:
+        return False
+    if "no_earn" not in (r.get("informed_tags") or "").split(","):
+        return False
+    if r.get("source") != "eod_chain":
+        b, sl, lots = r.get("buy_lots") or 0, r.get("sell_lots") or 0, r.get("lots") or 0
+        if not lots or b + sl < PICK_SIGNED * lots or b < PICK_BOUGHT * (b + sl):
+            return False
+    return True
+
+
+def mark_picks(rows: list[dict]) -> int:
+    """Set r["pick"] = True on the biggest-premium passing line per (session, stock); returns how many."""
+    best: dict = {}
+    for r in rows:
+        r["pick"] = False
+        if pick_ok(r):
+            k = (r.get("trade_date"), r.get("symbol") or r.get("root"))
+            if k not in best or (r.get("premium_usd") or 0) > (best[k].get("premium_usd") or 0):
+                best[k] = r
+    for r in best.values():
+        r["pick"] = True
+    return len(best)
+
+
+def pick_sql() -> str:
+    """The same gates as pick_ok as a SQL predicate on tas_unusual_contract (constants only, no user input)."""
+    return (f"(x_oi >= {PICK_X_OI} AND otm_pct >= {PICK_OTM} AND dte BETWEEN {PICK_DTE[0]} AND {PICK_DTE[1]} "
+            f"AND premium_usd >= {PICK_PREM} AND (COALESCE(prem_x_name, 0) >= {PICK_PXN} OR "
+            f"COALESCE(pct_name, 0) >= {PICK_PCT}) AND (',' || COALESCE(informed_tags, '') || ',') LIKE '%,no_earn,%' "
+            f"AND (source = 'eod_chain' OR (lots > 0 AND COALESCE(buy_lots, 0) + COALESCE(sell_lots, 0) >= "
+            f"{PICK_SIGNED} * lots AND COALESCE(buy_lots, 0) >= {PICK_BOUGHT} * (COALESCE(buy_lots, 0) + "
+            f"COALESCE(sell_lots, 0)))))")
+
 
 # ---------------------------------------------------------------- pure (tests/flow/test_unusual_context.py)
 def _sma(xs: list[float], n: int) -> float | None:

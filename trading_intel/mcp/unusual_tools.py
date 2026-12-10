@@ -16,6 +16,7 @@ from typing import Any
 
 from sqlalchemy import select
 
+from trading_intel.flow import unusual_context as C
 from trading_intel.flow import unusual_contracts as U
 from trading_intel.memory.models import TasUnusualContract
 
@@ -29,7 +30,7 @@ def unusual(session: Any, *, day: str | None = None, days: int = 1, symbol: str 
             cp: str | None = None, build_only: bool = False, min_dte: int = 0, min_otm_pct: float | None = None,
             min_peak_pct: float = 0.0, min_informed: int = 0, min_confluence: int = 0,
             limit: int = 100, date_from: str | None = None, date_to: str | None = None,
-            stock_history: bool = False) -> dict[str, Any]:
+            stock_history: bool = False, picks_only: bool = False) -> dict[str, Any]:
     if stock_history:
         return _stock_history(session, symbol, date_from, date_to, limit)
     end = session.execute(select(TasUnusualContract.trade_date).order_by(
@@ -56,7 +57,11 @@ def unusual(session: Any, *, day: str | None = None, days: int = 1, symbol: str 
             session.rollback()
     rows = []
     for d in sessions:
-        for r in U.day_rows(session, d):
+        day_all = U.day_rows(session, d)
+        C.mark_picks(day_all)
+        for r in day_all:
+            if picks_only and not r.get("pick"):
+                continue
             if symbol and r["symbol"] != symbol.upper():
                 continue
             if cp and r["cp"] != cp.upper()[:1]:
@@ -76,7 +81,7 @@ def unusual(session: Any, *, day: str | None = None, days: int = 1, symbol: str 
             if (r.get("informed") or 0) < min_informed or (r.get("confluence") or 0) < min_confluence:
                 continue
             rows.append({k: _num(v) for k, v in r.items() if k not in ("ingested_at", "rule", "ctx_at")})
-    rows.sort(key=lambda d: (-(d.get("informed") or 0), not d.get("build"), -(d.get("x_oi") or 0)))
+    rows.sort(key=lambda d: (not d.get("pick"), -(d.get("informed") or 0), not d.get("build"), -(d.get("x_oi") or 0)))
     rows = rows[:max(1, int(limit))]
     return {"found": bool(rows), "sessions": [d.isoformat() for d in sessions], "count": len(rows),
             "rule": f"{U.RULE}: >= {U.MIN_LOTS} lots, >= {U.X_OI:g}x open interest before the day, >= "
@@ -88,6 +93,8 @@ def unusual(session: Any, *, day: str | None = None, days: int = 1, symbol: str 
                        "in pieces; build = flagged the session before or the line traded >= its OI on an earlier day; "
                        "informed (0-8) + informed_tags = MOD-like pattern (otm, bought, single-leg, no earnings near, "
                        "calm stock, worked / repeated, 7-150 days, big for the stock) - a pattern, not proof; "
+                       "pick = v2 short list (one per stock per session: >= 5x OI, >= 15% OTM, 30-150 days, >= $250k, "
+                       "big for the stock, no earnings near, mostly bought on live rows) - a short list, not a signal; "
                        "confluence (0-5) = flow + trend (trend / trend_ok, ext_atr) + market gate + a gamma / vanna "
                        "level between price and strike + not stretched; invalid_px = 20-day low (calls) / high (puts); "
                        "next_earn (earn_est = estimated); move_1d / move_5d = what the stock did next; "
@@ -114,7 +121,9 @@ def _stock_history(session: Any, symbol: str | None, date_from: str | None, date
     for d in sorted(by, reverse=True)[:max(1, int(limit))]:
         rs = by[d]
         top = max(rs, key=lambda r: (r.informed or 0, r.premium_usd or 0))
-        out.append({"date": d.isoformat(), "flags": len(rs), "modlike": sum(1 for r in rs if (r.informed or 0) >= 6),
+        cols = TasUnusualContract.__table__.c.keys()
+        pick = any(C.pick_ok({k: getattr(r, k) for k in cols}) for r in rs)
+        out.append({"date": d.isoformat(), "flags": len(rs), "modlike": sum(1 for r in rs if (r.informed or 0) >= 6), "pick": pick,
                     "calls": sum(1 for r in rs if r.cp == "C"), "puts": sum(1 for r in rs if r.cp == "P"),
                     "premium_usd": round(sum(r.premium_usd or 0 for r in rs)),
                     "top": f"{top.expiry.isoformat()} {top.strike:g}{top.cp} {top.lots} lots, {top.x_oi}x OI, "
@@ -133,7 +142,7 @@ def register(mcp: Any, settings: Any, session_factory: Any) -> None:  # noqa: AN
                               min_dte: int = 0, min_otm_pct: float | None = None, min_peak_pct: float = 0.0,
                               min_informed: int = 0, min_confluence: int = 0, limit: int = 100,
                               date_from: str | None = None, date_to: str | None = None,
-                              stock_history: bool = False) -> dict[str, Any]:
+                              stock_history: bool = False, picks_only: bool = False) -> dict[str, Any]:
         """MOD-like unusual single-stock option contracts caught from EVERY tape print (not only $25k prints).
         Rule v1: >= 100 lots, >= 3x the open interest before the day, >= 5% of the name's normal day. ``day``
         YYYY-MM-DD (default newest session) and ``days`` sessions back; filters: symbol, min_lots, min_x_oi,
@@ -145,10 +154,13 @@ def register(mcp: Any, settings: Any, session_factory: Any) -> None:  # noqa: AN
         normal day, % out of the money, days to expiry and the time it was flagged. ``date_from`` / ``date_to``
         (YYYY-MM-DD) = any range back to 2026-06-18 (history rows, source eod_chain, from the end-of-day chain).
         ``stock_history=True`` with ``symbol`` = every session that stock had flags (count, MOD-like count, top line,
-        move 1 / 5 days after). Descriptor, not a signal."""
+        move 1 / 5 days after). ``picks_only=True`` = only the v2 PICKS (about 7 a live day: the biggest line
+        per stock that is >= 5x OI, >= 15% out of the money, 30-150 days, >= $250k premium, big for the stock, no
+        earnings near, mostly bought). Rows sort picks first. Descriptor, not a signal."""
         with session_factory() as s:
             return unusual(s, day=day, days=days, symbol=symbol, min_lots=min_lots, min_x_oi=min_x_oi,
                            min_pct_name=min_pct_name, min_premium=min_premium, cp=cp, build_only=build_only,
                            min_dte=min_dte, min_otm_pct=min_otm_pct, min_peak_pct=min_peak_pct,
                            min_informed=min_informed, min_confluence=min_confluence, limit=limit,
-                           date_from=date_from, date_to=date_to, stock_history=stock_history)
+                           date_from=date_from, date_to=date_to, stock_history=stock_history,
+                           picks_only=picks_only)

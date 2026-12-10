@@ -90,6 +90,7 @@ def _row_json(r: dict) -> dict:
         "inv": r.get("invalid_px"), "earn": r["next_earn"].isoformat() if r.get("next_earn") else None,
         "earn_est": r.get("earn_est"), "conf": r.get("confluence"), "inf": r.get("informed"),
         "inf_tags": r.get("informed_tags"), "m1": r.get("move_1d"), "m5": r.get("move_5d"),
+        "pick": True if r.get("pick") else None,
     }
 
 
@@ -97,12 +98,13 @@ def day_json(rows: list[dict], day: date) -> dict:
     from trading_intel.flow import unusual_context as C
     from trading_intel.flow import unusual_contracts as U
 
+    picks = C.mark_picks(rows)
     return {"day": day.isoformat(), "gen": _now(),
             "asof": max((_t(r.get("last_ts")) or "" for r in rows), default="") or None,
             "rule": {"v": U.RULE, "min_lots": U.MIN_LOTS, "x_oi": U.X_OI, "name_pct": U.NAME_SHARE * 100,
                      "no_base_lots": U.NO_BASE_LOTS},
             "n": len(rows), "builds": sum(1 for r in rows if r.get("build")),
-            "modlike": sum(1 for r in rows if (r.get("informed") or 0) >= C.INFORMED_MIN),
+            "modlike": sum(1 for r in rows if (r.get("informed") or 0) >= C.INFORMED_MIN), "picks": picks,
             "rows": [row_json(r) for r in rows]}
 
 
@@ -141,7 +143,7 @@ def write_index(sf: Callable, today: date | None = None) -> dict:
         try:
             j = json.loads(p.read_text(encoding="utf-8"))
             out.append({"day": d.isoformat(), "n": j.get("n", 0), "builds": j.get("builds", 0),
-                        "modlike": j.get("modlike", 0)})
+                        "modlike": j.get("modlike", 0), "picks": j.get("picks", 0)})
         except (OSError, ValueError):
             out.append({"day": d.isoformat(), "n": None, "builds": None})
     idx = {"gen": _now(), "days": out}
@@ -183,19 +185,20 @@ def write_top(day: date, table: dict) -> None:
 
 
 def write_stocks(sf: Callable) -> dict:
-    """stocks.json: {symbol: [[session, flags, MOD-like, BUILD, best MOD-like score], ...newest first]}."""
+    """stocks.json: {symbol: [[session, flags, MOD-like, BUILD, best MOD-like score, PICK 0/1], ...newest first]}."""
     from sqlalchemy import text
 
     from trading_intel.flow import unusual_context as C
 
     out: dict = {}
     with sf() as s:
-        for sym, d, n, ml, b, best in s.execute(text(
+        for sym, d, n, ml, b, best, pk in s.execute(text(
                 "SELECT symbol, trade_date, count(*), sum(CASE WHEN informed >= :m THEN 1 ELSE 0 END), "
-                "sum(CASE WHEN build THEN 1 ELSE 0 END), max(informed) FROM tas_unusual_contract "
+                "sum(CASE WHEN build THEN 1 ELSE 0 END), max(informed), "
+                f"max(CASE WHEN {C.pick_sql()} THEN 1 ELSE 0 END) FROM tas_unusual_contract "
                 "GROUP BY symbol, trade_date ORDER BY trade_date DESC"), {"m": C.INFORMED_MIN}).all():
             d = d if isinstance(d, date) else date.fromisoformat(str(d))
-            out.setdefault(str(sym), []).append([d.isoformat(), int(n), int(ml or 0), int(b or 0), best])
+            out.setdefault(str(sym), []).append([d.isoformat(), int(n), int(ml or 0), int(b or 0), best, int(pk or 0)])
     write_json(DIR / "stocks.json", out)
     return out
 
@@ -334,6 +337,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--once", action="store_true", help="today + catch-up, then exit")
     ap.add_argument("--date", help="YYYY-MM-DD: rewrite one stored day")
+    ap.add_argument("--repage", nargs=2, metavar=("FROM", "TO"),
+                    help="rewrite the stored day files FROM..TO + index + stocks.json (no recount, e.g. after a page change)")
     ap.add_argument("--history", nargs=2, metavar=("FROM", "TO"), help="back-fill sessions FROM..TO from the EOD chain")
     a = ap.parse_args()
     from trading_intel.config import get_settings
@@ -343,6 +348,15 @@ def main() -> int:
     if a.history:
         got = history(sf, date.fromisoformat(a.history[0]), date.fromisoformat(a.history[1]))
         print(f"unusual_feed.history_done sessions={len(got)} rows={sum(got.values())}", flush=True)
+        return 0
+    if a.repage:
+        lo, hi = date.fromisoformat(a.repage[0]), date.fromisoformat(a.repage[1])
+        days = [d for d in _sessions(sf, KEEP_DAYS) if lo <= d <= hi]
+        picks = sum(write_day(sf, d).get("picks", 0) for d in sorted(days))
+        write_index(sf)
+        write_stocks(sf)
+        copy_page()
+        print(f"unusual_feed.repage_done sessions={len(days)} picks={picks}", flush=True)
         return 0
     if a.date:
         write_day(sf, date.fromisoformat(a.date))
