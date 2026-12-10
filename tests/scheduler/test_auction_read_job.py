@@ -100,7 +100,9 @@ def test_world_tape_falls_back_to_15min_bars():
                 if p["symbol"] == "^N225":        # Tokyo clock: 12/07 15:00 JST = 12/07 01:00 ET, before 08:10 ET
                     return [{"date": "2026-12-04 15:00:00", "close": 58000.0},
                             {"date": "2026-12-07 15:00:00", "close": 59000.0}]
-                return [] if p["symbol"] == "CLUSD" else [{"date": "2026-12-07 07:00:00", "close": 101.0}]
+                if p["symbol"] == "CLUSD":
+                    raise RuntimeError("CVForge GET /fmp/stable/historical-chart/1hour -> 502")   # as on the NAS
+                return [{"date": "2026-12-07 07:00:00", "close": 101.0}]
             if ep == "historical-chart/15min":
                 return [{"date": "2026-12-04 16:45:00", "close": 80.0}, {"date": "2026-12-07 08:00:00", "close": 82.0},
                         {"date": "2026-12-07 08:15:00", "close": 99.0}]      # 08:15 is after 08:10 -> ignored

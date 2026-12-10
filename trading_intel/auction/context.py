@@ -126,7 +126,7 @@ def _closes(cv: Any, sym: str, since: date) -> list[tuple[date, float]]:  # noqa
 
 # FMP intraday bar sizes to try, in order, with how many days back to ask for. Hourly answers for cash indexes,
 # yields and ETFs but comes back EMPTY for futures, commodities, FX and crypto (CLUSD, GCUSD, ZCUSX, EURUSD,
-# BTCUSD, ESUSD checked 2026-12-10); those answer at 15 minutes.
+# BTCUSD, ESUSD checked 2026-12-10; on the NAS it answers HTTP 502 for them); those answer at 15 minutes.
 INTRADAY: tuple[tuple[str, int], ...] = (("1hour", 5), ("15min", 4))
 
 # FMP stamps foreign cash-index bars in the exchange's own clock (Nikkei 09:00-15:00, DAX 09:00-17:00; checked
@@ -153,8 +153,12 @@ def _last_trade(cv: Any, sym: str, now: datetime) -> tuple[float, datetime, date
     first, for the previous-close fallback)."""
     for interval, back in INTRADAY:
         since = (now.date() - timedelta(days=back)).isoformat()
-        raw = cv.fmp(f"historical-chart/{interval}", {"symbol": sym, "from": since,
-                                                       "to": (now.date() + timedelta(days=1)).isoformat()}) or []
+        try:
+            raw = cv.fmp(f"historical-chart/{interval}", {"symbol": sym, "from": since,
+                                                           "to": (now.date() + timedelta(days=1)).isoformat()}) or []
+        except Exception as exc:  # noqa: BLE001 - hourly answers 502 (not empty) for futures / FX / commodities
+            log.info("auction.world_interval_failed", symbol=sym, interval=interval, error=str(exc)[:60])
+            continue
         local = sorted((datetime.fromisoformat(str(r["date"])[:19]), c) for r in raw
                        if (c := _f(r.get("close"))) is not None)
         bars = [(_to_et(t, sym), c, t.date()) for t, c in local]
