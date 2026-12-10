@@ -3,7 +3,7 @@
 Three tools powering the 6-panel exposure board:
 
     get_exposure_by_strike  — Net DEX + GEX by strike, call/put split
-    get_vol_drift           — Intraday realized vol vs 0DTE ATM IV
+    get_vol_drift           — Intraday realized vol (1-min bars) vs live 0DTE ATM IV (cockpit live.json)
     get_net_premium_drift   — Cumulative call $ vs put $ flow (tas_daily_flow, root family)
 
 All read from banked NAS data. READ-ONLY, no Convex calls, descriptor only
@@ -23,14 +23,12 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any
 
-import numpy as np
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from trading_intel.mcp.tools import _iso_day, _iso_ts
 from trading_intel.memory.models import (
     GreeksSnapshot,
-    LiveGex,
     OiChainEod,
 )
 from trading_intel.market.clean_iv import book_fix
@@ -204,80 +202,33 @@ def get_exposure_by_strike(
 # ---------------------------------------------------------------------------
 
 def get_vol_drift(
-    session: Session,
+    session: Session,  # noqa: ARG001 - kept for server.py
     symbol: str = "SPX",
     *,
     as_of: date | None = None,
+    live: dict | None = None,
+    bars: list[dict] | None = None,
 ) -> dict[str, Any]:
-    """Intraday volatility drift: realized vol from per-minute spot vs 0DTE ATM IV.
+    """Intraday volatility drift: how much price really moved today vs what 0DTE options price.
 
-    Uses ``live_gex`` (intraday spot snapshots at ~1min cadence) to compute
-    intraday realized vol, and compares it to the 0DTE ATM IV from the morning
-    chain. Shows whether the tape is moving more or less than implied.
-
-    Pass ``as_of`` to override the date (defaults to eastern_now().date()).
-    Descriptor only (rule 4).
+    2026-12-10: real moves come from today's 1-minute bars (FMP via CVForge, one call; falls back to
+    the cockpit's last-2-hours price path), the priced side from the cockpit's live 0DTE ATM IV
+    (``live.json``). The ``live_gex`` tick table it used to read is no longer fed. Today only - the
+    live file holds no history. Descriptor only (rule 4).
     """
+    from trading_intel.mcp import live_readers as lr
+
     sym = symbol.upper()
-
-    # Get today's intraday spot ticks from live_gex
-    today = as_of or eastern_now().date()
-    ticks = session.execute(
-        select(LiveGex.ts, LiveGex.spot)
-        .where(
-            LiveGex.symbol == sym,
-            LiveGex.ts >= datetime.combine(today, datetime.min.time()),
-        )
-        .order_by(LiveGex.ts)
-    ).all()
-
-    if len(ticks) < 10:
-        return {"symbol": sym, "found": False, "reason": "insufficient intraday ticks"}
-
-    spots = np.array([float(t.spot) for t in ticks if t.spot is not None])
-    if len(spots) < 10:
-        return {"symbol": sym, "found": False, "reason": "insufficient spot data"}
-
-    # Intraday log returns
-    log_ret = np.diff(np.log(spots))
-
-    # Annualized intraday RV: scale by sqrt(252 * minutes_per_day / interval_minutes)
-    # Approximate: ~390 minutes in a trading day, ticks at ~1 min intervals
-    n_ticks = len(log_ret)
-    intervals_per_day = 390  # 6.5 hours * 60
-    annual_scale = np.sqrt(252 * intervals_per_day)
-    intraday_rv = float(np.std(log_ret, ddof=1) * annual_scale) if n_ticks > 1 else None
-
-    # 0DTE ATM IV from OI chain
-    atm_iv = None
-    gs = session.execute(
-        select(GreeksSnapshot.atm_iv)
-        .where(GreeksSnapshot.symbol == sym, GreeksSnapshot.source == "convex")
-        .order_by(GreeksSnapshot.ts.desc())
-        .limit(1)
-    ).scalar_one_or_none()
-    if gs is not None:
-        atm_iv = float(gs)
-
-    # Drift = realized − implied
-    drift = round(intraday_rv - atm_iv, 4) if intraday_rv is not None and atm_iv is not None else None
-
-    return {
-        "symbol": sym,
-        "found": True,
-        "as_of": _iso_day(today),
-        "n_ticks": n_ticks,
-        "intraday_rv_annualized": round(intraday_rv, 4) if intraday_rv is not None else None,
-        "atm_iv_0dte": round(atm_iv, 4) if atm_iv is not None else None,
-        "vol_drift": drift,
-        "drift_label": (
-            "tape hotter than implied" if drift and drift > 0.02
-            else "tape cooler than implied" if drift and drift < -0.02
-            else "in line" if drift is not None
-            else None
-        ),
-        "units": "annualized vol (decimal)",
-    }
+    today = eastern_now().date()
+    if as_of is not None and as_of != today:
+        return {"symbol": sym, "found": False, "reason": "today only - the live file keeps no history"}
+    if live is None:
+        live, err = lr.load_live()
+        if live is None:
+            return {"symbol": sym, "found": False, "reason": f"cockpit not reachable ({err})"}
+    if bars is None:
+        bars = lr.load_bars(sym)
+    return lr.vol_drift_from(live, sym, bars, today)
 
 
 # ---------------------------------------------------------------------------

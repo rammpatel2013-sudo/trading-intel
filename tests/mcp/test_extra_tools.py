@@ -507,41 +507,6 @@ def test_get_vix_options_past_day_and_phantom(session: Session) -> None:
 # ── live gex / intraday / delta flow ───────────────────────────────────
 
 
-def test_get_live_gex_signs_by_side(session: Session) -> None:
-    ts = datetime(2026, 6, 2, 15, 50)
-    session.add(LiveGex(symbol="NVDA", ts=ts, strike=215.0, cp="C", gxoi=10.0, spot=214.0))
-    session.add(LiveGex(symbol="NVDA", ts=ts, strike=215.0, cp="P", gxoi=4.0, spot=214.0))
-    session.commit()
-    out = et.get_live_gex(session, "NVDA")
-    assert out["found"] is True
-    assert out["spot"] == 214.0
-    # net at 215 = +10 (call) - 4 (put) = 6
-    assert out["by_strike"][0] == {"strike": 215.0, "net_gex": 6.0}
-
-
-def test_get_intraday_flow_series_and_strikes(session: Session) -> None:
-    ts = datetime(2026, 6, 2, 15, 50)
-    session.add(
-        IntradayFlow(
-            symbol="SPX",
-            ts=ts,
-            expiry=date(2026, 6, 2),
-            dte=0,
-            strike=5000.0,
-            cp="C",
-            spot=5005.0,
-            gamma_vol=12.0,
-            delta_vol=3.0,
-            volume=100,
-        )
-    )
-    session.commit()
-    out = et.get_intraday_flow(session, "SPX")
-    assert out["found"] is True
-    assert out["by_strike"][0]["strike"] == 5000.0
-    assert len(out["series"]) == 1
-
-
 def test_get_delta_flow_recent(session: Session) -> None:
     ts = datetime.now() - timedelta(hours=1)
     session.add(

@@ -16,8 +16,7 @@ Coverage (table -> tool):
     index_skew_daily -> get_index_skew
     iv_tenor_snapshots-> get_iv_tenor
     vix_options_chain-> get_vix_options
-    live_gex         -> get_live_gex
-    intraday_flow    -> get_intraday_flow
+    live.json (cockpit) -> get_live_gex, get_intraday_flow  (live_gex / intraday_flow tables no longer fed, 2026-12-10)
     delta_flow       -> get_delta_flow
     research_notes   -> get_research_note
     surface_reports  -> get_surface_report
@@ -41,10 +40,7 @@ from trading_intel.config import Settings
 from trading_intel.timeutils import live_expiry_floor, same_day_years, same_front_basis
 from trading_intel.dashboard.skew_data import vix_options_today
 from trading_intel.dashboard.ticker_data import (
-    intraday_by_strike,
     latest_snapshot,
-    load_intraday_flow_series,
-    load_latest_intraday_flow,
 )
 from trading_intel.errors import ComputationError
 from trading_intel.flow.report import build_flow_report
@@ -58,7 +54,6 @@ from trading_intel.memory.models import (
     GreeksSnapshot,
     IndexSkewDaily,
     IvTenorSnapshot,
-    LiveGex,
     OiChainEod,
     QuoteDaily,
     ResearchNote,
@@ -948,93 +943,41 @@ def _drop_phantom_vix_expiries(df: pd.DataFrame) -> pd.DataFrame:
 # ── live_gex ───────────────────────────────────────────────────────────
 
 
-def get_live_gex(session: Session, symbol: str) -> dict[str, Any]:
-    """Latest intraday per-strike net GEX profile for one ticker.
+def get_live_gex(session: Session, symbol: str, *, live: dict | None = None) -> dict[str, Any]:  # noqa: ARG001
+    """Live dealer gamma by strike for SPX / SPY / QQQ - the cockpit's own 0DTE book.
 
-    Reads ``live_gex`` (near-the-money delta band, refreshed every few minutes in
-    RTH, pruned at EOD). Sums signed gamma-OI per strike (calls +, puts -) for the
-    newest snapshot — the live gamma map. Descriptor only (rule 4).
+    2026-12-10: reads the cockpit's ``live.json`` (rewritten every minute). The ``live_gex`` table it
+    used to read is no longer fed (DSM job switched off on purpose). ``session`` stays in the
+    signature for server.py. Descriptor only (rule 4).
     """
-    sym = symbol.strip().upper()
-    ts = session.execute(
-        select(LiveGex.ts).where(LiveGex.symbol == sym).order_by(LiveGex.ts.desc()).limit(1)
-    ).scalar_one_or_none()
-    if ts is None:
-        return {"symbol": sym, "found": False, "by_strike": [], "count": 0}
+    from trading_intel.mcp import live_readers as lr
 
-    rows = session.execute(
-        select(LiveGex.strike, LiveGex.cp, LiveGex.gxoi, LiveGex.spot).where(
-            LiveGex.symbol == sym, LiveGex.ts == ts
-        )
-    ).all()
-    spot = next((_num(r.spot) for r in rows if r.spot is not None), None)
-    by_strike: dict[float, float] = {}
-    for r in rows:
-        if r.strike is None or r.gxoi is None:
-            continue
-        sign = 1.0 if str(r.cp).upper().startswith("C") else -1.0
-        by_strike[float(r.strike)] = by_strike.get(float(r.strike), 0.0) + sign * float(r.gxoi)
-    profile = [{"strike": k, "net_gex": v} for k, v in sorted(by_strike.items())]
-    net_total = sum(v for _, v in by_strike.items())
-    return {
-        "symbol": sym,
-        "as_of": _iso_ts(ts),
-        "spot": spot,
-        "net_gex_total": net_total,
-        "by_strike": profile,
-        "count": len(profile),
-        "found": True,
-    }
+    if live is None:
+        live, err = lr.load_live()
+        if live is None:
+            return {"symbol": symbol.strip().upper(), "found": False, "by_strike": [], "count": 0,
+                    "reason": f"cockpit not reachable ({err})"}
+    return lr.live_gex_from(live, symbol)
 
 
-# ── intraday_flow (0DTE/1DTE) ──────────────────────────────────────────
+# ── intraday_flow (0DTE) ───────────────────────────────────────────────
 
 
-def get_intraday_flow(session: Session, symbol: str) -> dict[str, Any]:
-    """Intraday 0DTE/1DTE volume-weighted exposure build for one ticker.
+def get_intraday_flow(session: Session, symbol: str, *, live: dict | None = None) -> dict[str, Any]:  # noqa: ARG001
+    """How today's 0DTE book built (gamma / delta / vanna / charm, last 2 hours, one point a minute)
+    and today's volume by strike, SPX / SPY / QQQ.
 
-    Reads ``intraday_flow``: the aggregate cumulative gamma/delta/vanna/charm-vol
-    time series (latest session) plus the latest per-strike bars. Focused names
-    only (SPX/SPY/QQQ). Descriptor only (rule 4).
+    2026-12-10: reads the cockpit's ``live.json``. The ``intraday_flow`` table it used to read is no
+    longer fed. ``session`` stays in the signature for server.py. Descriptor only (rule 4).
     """
-    sym = symbol.strip().upper()
-    ts, frame = load_latest_intraday_flow(session, sym)
-    if ts is None:
-        return {"symbol": sym, "found": False, "by_strike": [], "series": []}
+    from trading_intel.mcp import live_readers as lr
 
-    day = pd.Timestamp(ts).date()
-    series_df = load_intraday_flow_series(session, sym, day=day)
-    series = []
-    for _, r in series_df.iterrows():
-        series.append(
-            {
-                "ts": _iso_ts(r.get("ts")),
-                "spot": _num(r.get("spot")),
-                "gamma_vol": _num(r.get("gamma_vol")),
-                "delta_vol": _num(r.get("delta_vol")),
-                "vanna_vol": _num(r.get("vanna_vol")),
-                "charm_vol": _num(r.get("charm_vol")),
-            }
-        )
-    bs_df = intraday_by_strike(frame)
-    by_strike = []
-    for _, r in bs_df.iterrows():
-        by_strike.append(
-            {
-                "strike": _num(r.get("strike")),
-                "gamma_vol": _num(r.get("gamma_vol")),
-                "delta_vol": _num(r.get("delta_vol")),
-                "volume": _num(r.get("volume")),
-            }
-        )
-    return {
-        "symbol": sym,
-        "as_of": _iso_ts(ts),
-        "series": series,
-        "by_strike": by_strike,
-        "count": len(by_strike),
-        "found": True,
-    }
+    if live is None:
+        live, err = lr.load_live()
+        if live is None:
+            return {"symbol": symbol.strip().upper(), "found": False, "by_strike": [], "series": [],
+                    "reason": f"cockpit not reachable ({err})"}
+    return lr.intraday_flow_from(live, symbol)
 
 
 # ── delta_flow ─────────────────────────────────────────────────────────

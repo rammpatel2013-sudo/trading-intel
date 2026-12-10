@@ -66,36 +66,6 @@ def _seed_chain(session: Session, *, spot: float = 5800.0) -> datetime:
     return ts
 
 
-def _seed_live_gex_ticks(session: Session, n: int = 60) -> None:
-    """Seed ``n`` intraday LiveGex ticks for vol_drift."""
-    from datetime import timedelta
-
-    base = 5800.0
-    start = datetime(2026, 9, 28, 9, 30)
-    for i in range(n):
-        session.add(
-            LiveGex(
-                symbol="SPX",
-                ts=start + timedelta(minutes=i),
-                strike=5800.0,
-                cp="C",
-                spot=base + (i % 5) * 0.5 - 1.0,
-                source="convex",
-            )
-        )
-    session.add(
-        GreeksSnapshot(
-            symbol="SPX",
-            ts=datetime(2026, 9, 28, 15, 0),
-            spot=5800.0,
-            atm_iv=0.15,
-            gex_total=1.0,
-            source="convex",
-        )
-    )
-    session.commit()
-
-
 def _seed_flow_snapshots(session: Session, days: int = 5) -> None:
     """Seed ``days`` of tas_daily_flow rows (2026-11-23: the drift reads the tape roll-up)."""
     for i in range(days):
@@ -151,20 +121,7 @@ def test_exposure_by_strike_net_is_call_minus_put(session: Session) -> None:
 # ── get_vol_drift ───────────────────────────────────────────────────
 
 
-def test_vol_drift_empty(session: Session) -> None:
-    out = ext.get_vol_drift(session)
-    assert out["found"] is False
-
-
-def test_vol_drift_returns_shape(session: Session) -> None:
-    _seed_live_gex_ticks(session, n=60)
-    out = ext.get_vol_drift(session, as_of=date(2026, 9, 28))
-    assert out["found"] is True
-    assert "intraday_rv_annualized" in out
-    assert "atm_iv_0dte" in out
-    assert "vol_drift" in out
-    assert "drift_label" in out
-    assert out["units"] == "annualized vol (decimal)"
+# (moved to test_live_readers.py on 2026-12-10 - the tool now reads the cockpit's live.json)
 
 
 # ── get_net_premium_drift ───────────────────────────────────────────
