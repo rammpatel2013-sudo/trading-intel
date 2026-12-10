@@ -16,6 +16,11 @@ RED, GREEN, GREY = "#f87171", "#4ade80", "#9ca3af"
 LEVEL = {"LIGHT": 0.25, "MODERATE": 0.5, "HEAVY": 0.75, "EXTREME": 1.0}
 
 
+def _size_warn(g: dict) -> str:
+    """2026-12-07: funds whose vendor share count failed the size check (share_check.py)."""
+    return "".join(f'<div class="warn">Size check · {E(n)}</div>' for n in g.get("size_notes") or ())
+
+
 def _card(g: dict, window: str) -> str:
     d = g["direction"]
     col = RED if d == "SELL" else GREEN if d == "BUY" else GREY
@@ -43,8 +48,8 @@ def _card(g: dict, window: str) -> str:
 <div class="bar"><div style="width:{fill:.0f}%;background:{col}"></div></div>
 <div class="row"><span class="str" style="color:{col}">{E(g["strength"])}</span>{idx}</div>
 <div class="row small"><span>{fmt_usd(g["per_1pct_usd"])} per 1% move · funds {fmt_usd(g["aum_usd"])}</span></div>
-{extra}</div>"""
-    warn = ""
+{extra}{_size_warn(g)}</div>"""
+    warn = _size_warn(g)
     if g["n_missing"]:
         warn += f'<div class="warn">{g["n_missing"]} fund(s) missing shares or prices - total is low</div>'
     if g["n_index_fallback"]:
@@ -156,7 +161,9 @@ td:first-child,th:first-child{{text-align:left}} th{{color:#cbd5e1}}
 <div class="note">Leveraged and inverse funds must reset their exposure near the close. On a down day every one of
 them sells, on an up day every one buys: trade = leverage × (leverage − 1) × fund size × index move. The sign
 flips at the prior close. Prices are FMP 1-minute bars (can be a few minutes late). Some funds hedge with swaps
-or earlier in the day, so read this as the upper estimate.</div>
+or earlier in the day, so read this as the upper estimate. Size check: a fund whose share count makes it far
+bigger than its own normal day of trading is not trusted - the page says which count was used instead, or that the
+fund was left out.</div>
 {err}{"".join(cards)}{"".join(paths)}{"".join(tables)}
 <div class="note">Updates every 2 min in the last hour; page reloads every 60 s.</div>
 </body></html>"""

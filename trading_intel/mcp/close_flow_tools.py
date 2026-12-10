@@ -46,6 +46,10 @@ def close_flow(s: Session, day: str = "", with_funds: bool = True) -> dict[str, 
             g["latest"]["gross_notional_usd_m"] = round(sum(abs(f.get("notional_usd") or 0) for f in r.funds) / 1e6)
         if r.grp == "VOLCTL" and r.funds:
             g["latest"]["model"] = r.funds[0]
+        # 2026-12-07: funds whose share count failed the size check (and what was used instead)
+        checks = [f["size_check"] for f in (r.funds or []) if isinstance(f, dict) and f.get("size_check")]
+        if checks:
+            g["latest"]["size_checks"] = checks
         if with_funds:
             g["funds"] = r.funds
     # 2026-11-25 (monday1 #21): net end-of-day imbalance = every equity LETF group + vol control, at the
@@ -68,6 +72,8 @@ def register(mcp: Any, settings: Any, session_factory: Any) -> None:  # noqa: AN
         DJI -> YM; semis, tech, Mag7 / other single stocks, financials, bitcoin, gold, silver, other; VIX ETNs
         with net / gross notional), the VOLCTL row (vol-control same-day re-size, model) and ``net`` = all equity
         groups + vol control into the close.
+        ``latest.size_checks`` (2026-12-07) = funds whose vendor share count failed the fund-size check and what
+        was used instead (quote count, a nearby banked count, or left out).
         the $ to trade (+ buy / - sell), direction, strength (LIGHT / MODERATE / HEAVY / EXTREME), flip level
         (= prior close), $ per 1% move, the per-fund rows and the path every 2 min in the last hour.
         ``day`` YYYY-MM-DD (default latest). Estimate from FMP 1-minute bars; descriptor only."""

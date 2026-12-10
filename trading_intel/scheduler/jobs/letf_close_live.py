@@ -18,6 +18,10 @@ a half day), then every 2 minutes until 6 min after the close:
 
 One database rule ([stated] 2026-11-18): vendor -> DB -> calc; the calc and the page read only the DB.
 Manual: ``python -m trading_intel.scheduler.jobs.letf_close_live --once`` (one pass now, no wait).
+2026-12-07 fund-size check (``etf_flows/share_check.py``): a fund whose share count makes it far bigger than its
+own normal day of trading is not trusted (TSLL came in ~12x too big) -> FMP quote count, else the nearest banked
+count that passes, else left out; the reason rides on the fund row (``size_check``), the page and the MCP tool.
+``--redo FROM TO`` re-runs stored past passes from the DB with the check.
 Descriptor only (rule 4). No AI (rule 7).
 """
 
@@ -32,12 +36,13 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 import structlog
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from trading_intel.equity.store import upsert
 from trading_intel.etf_flows import close_flow as cf
 from trading_intel.etf_flows import close_flow_page as page
+from trading_intel.etf_flows import share_check as sc
 from trading_intel.flow import bank
 from trading_intel.memory.models import LetfSharesSnapshot, QuoteDaily
 from trading_intel.memory.models_close_flow import LetfCloseFlow
@@ -113,8 +118,88 @@ def official_close(session: Session, sym: str, day: date) -> float | None:
     return float(r[0]) if r and r[0] else None
 
 
+# ── 2b. fund-size check (2026-12-07: TSLL banked at ~12x its real size) ──────────────────────────────
+def normal_dollar_volume(session: Session, symbols: Sequence[str], day: date) -> dict[str, float | None]:
+    """Median daily $ volume per fund over the full sessions of the last 21 calendar days before ``day``."""
+    d = func.date(Bars1m.ts)
+    q = (
+        select(Bars1m.symbol, d, func.sum(Bars1m.close * Bars1m.volume), func.count())
+        .where(Bars1m.symbol.in_(list(symbols)), Bars1m.ts >= datetime.combine(day - timedelta(days=21), time(0)),
+               Bars1m.ts < datetime.combine(day, time(0)), Bars1m.volume.is_not(None))
+        .group_by(Bars1m.symbol, d)
+    )
+    per: dict[str, list[tuple[float, int]]] = {}
+    for sym, _, usd, n in session.execute(q).all():
+        per.setdefault(sym, []).append((float(usd or 0.0), int(n)))
+    return {s: sc.normal_dollar_volume(per.get(s, [])) for s in symbols}
+
+
+_QUOTE_TRIED: set[tuple[str, date]] = set()  # one quote look-up per fund per day (passes run every 2 min)
+
+
+def quote_shares(cvf, sym: str, day: date | None = None) -> float | None:  # noqa: ANN001
+    """Second vendor field: FMP ``quote`` sharesOutstanding (via CVForge)."""
+    if day is not None:
+        if (sym, day) in _QUOTE_TRIED:
+            return None
+        _QUOTE_TRIED.add((sym, day))
+    try:
+        data = cvf.fmp("quote", {"symbol": sym})
+    except Exception:  # noqa: BLE001 - a failed look-up just means no second opinion
+        return None
+    row = data[0] if isinstance(data, list) and data else None
+    try:
+        v = float((row or {}).get("sharesOutstanding") or 0)
+    except (TypeError, ValueError):
+        return None
+    return v if v > 0 else None
+
+
+def checked_shares(session: Session, cvf, metas, shares: dict[str, float], day: date,  # noqa: ANN001
+                   prev_close: dict[str, float | None]) -> tuple[dict[str, float], dict[str, str]]:
+    """Drop / replace share counts that make a fund far bigger than its own trading. Returns (shares, notes).
+
+    Order: today's count passes -> keep. Fails -> FMP quote count (if it passes, banked as today's row,
+    source ``cvforge_quote``) -> nearest banked count within 30 days that passes -> left out (missing)."""
+    dvol = normal_dollar_volume(session, [m.symbol for m in metas], day)
+    out = dict(shares)
+    notes: dict[str, str] = {}
+    for m in metas:
+        sym, px = m.symbol, prev_close.get(m.symbol)
+        ok, days = sc.check(out.get(sym), px, dvol.get(sym), m.verify)
+        if ok:
+            continue
+        bad = sc.why(sym, float(out[sym]), float(px), float(days), m.verify)
+        log.warning("letf_close_live.size_check_failed", symbol=sym, days=round(days or 0), day=str(day))
+        alt = quote_shares(cvf, sym, day) if cvf is not None else None
+        if alt and sc.check(alt, px, dvol.get(sym), m.verify)[0]:
+            upsert(session, LetfSharesSnapshot, [{"symbol": sym, "ts": day, "shares_outstanding": int(alt),
+                                                  "source": "cvforge_quote"}], ["symbol", "ts"])
+            out[sym] = alt
+            notes[sym] = bad + "; used the quote feed count instead"
+            continue
+        near = session.execute(
+            select(LetfSharesSnapshot.ts, LetfSharesSnapshot.shares_outstanding).where(
+                LetfSharesSnapshot.symbol == sym,
+                LetfSharesSnapshot.ts >= day - timedelta(days=30), LetfSharesSnapshot.ts <= day + timedelta(days=30),
+                LetfSharesSnapshot.ts != day)
+        ).all()
+        good = [(abs((ts - day).days), ts, float(n)) for ts, n in near
+                if n and sc.check(float(n), px, dvol.get(sym), m.verify)[0]]
+        if good:
+            _, ts, n = min(good)
+            out[sym] = n
+            notes[sym] = bad + f"; used the count banked on {ts:%m/%d}"
+        else:
+            out.pop(sym, None)
+            notes[sym] = bad + "; fund left out"
+    return out, notes
+
+
 # ── 3. one pass ──────────────────────────────────────────────────────────
-def one_pass(session: Session, cvf, now: datetime, settings=None) -> dict:  # noqa: ANN001
+def one_pass(session: Session, cvf, now: datetime, settings=None, *, pull: bool = True) -> dict:  # noqa: ANN001
+    """One estimate at ``now``. ``pull=False`` (re-run of a past day): no bar pulls, the DB only - ``cvf`` is
+    then used for nothing but the fund-size check's second share count."""
     day = now.date()
     prev = cf.prev_session(day, is_trading_session)
     close_t = cf.session_close(day)
@@ -123,12 +208,12 @@ def one_pass(session: Session, cvf, now: datetime, settings=None) -> dict:  # no
     fund_syms = [m.symbol for ms in groups.values() for m in ms]
     errors: list[str] = []
 
-    shares = ensure_shares(session, cvf, fund_syms, day, settings)
+    shares = ensure_shares(session, cvf if pull else None, fund_syms, day, settings)
 
     unds = sorted({m.underlying for ms in groups.values() for m in ms} & set(cf.UNDERLYINGS))
     pulls = [(m.symbol, m.symbol) for m in (x for ms in groups.values() for x in ms)]
     pulls += [(cf.UNDERLYINGS[u][1], cf.UNDERLYINGS[u][0]) for u in unds]
-    if cvf is not None:
+    if cvf is not None and pull:
         for fmp_sym, sym in pulls:
             frm = day if has_day(session, sym, prev) else prev
             try:
@@ -146,6 +231,11 @@ def one_pass(session: Session, cvf, now: datetime, settings=None) -> dict:  # no
         il = bar_at(session, sym, day, upto)
         return ip, (il[0] if il else None), (il[1] if il else None)
 
+    # 2026-12-07: fund-size check before any $ is computed (TSLL came in ~12x too big on 12/04 + 12/07)
+    all_metas = [m for ms in groups.values() for m in ms]
+    pcs = {m.symbol: (bar_at(session, m.symbol, prev, prev_close_t) or (None,))[0] for m in all_metas}
+    shares, size_notes = checked_shares(session, cvf, all_metas, shares, day, pcs)
+
     und = {u: und_px(u) for u in unds}
     und_ret = {u: (v[1] / v[0] - 1.0) if v[0] and v[1] else None for u, v in und.items()}
     out_groups = []
@@ -161,6 +251,10 @@ def one_pass(session: Session, cvf, now: datetime, settings=None) -> dict:  # no
         ip, il, its = und.get(gu[0], (None, None, None)) if len(gu) == 1 else (None, None, None)
         res = cf.group_flow(g, funds, ip, il, now)
         res["index_ts"] = its.isoformat() if its else None
+        for f in res["funds"]:
+            if f["symbol"] in size_notes:
+                f["size_check"] = size_notes[f["symbol"]]
+        res["size_notes"] = [size_notes[m.symbol] for m in metas if m.symbol in size_notes]
         out_groups.append(res)
 
     # G3: the vol-control cohort's same-day re-size on SPX (target vol 10%, cap 1.5x, configured AUM)
@@ -201,7 +295,24 @@ def one_pass(session: Session, cvf, now: datetime, settings=None) -> dict:  # no
     upsert(session, LetfCloseFlow, rows, ["grp", "ts"])
     net = cf.net_imbalance(out_groups, vc["rebalance_usd"] if vc else None)
     return {"day": day, "ts": now, "close": close_t, "groups": out_groups, "errors": errors,
-            "vol_control": vc, "net": net}
+            "vol_control": vc, "net": net, "size_notes": [v for _, v in sorted(size_notes.items())]}
+
+
+def redo_day(session: Session, cvf, day: date, settings=None, folder: Path = COCKPIT_DATA) -> int:  # noqa: ANN001
+    """Re-run every stored pass of a past day from the DB (2026-12-07 fund-size fix). Each pass replaces its
+    own rows (same ts). Writes the page / json only when ``day`` is the newest day in the table."""
+    stamps = [t for (t,) in session.execute(
+        select(LetfCloseFlow.ts).where(LetfCloseFlow.date == day).distinct().order_by(LetfCloseFlow.ts)).all()]
+    res = None
+    for ts in stamps:
+        res = one_pass(session, cvf, ts, settings, pull=False)
+    newest = session.execute(select(func.max(LetfCloseFlow.date))).scalar()
+    if res is not None and newest == day:
+        write_outputs(session, res, folder)
+    if res is not None:
+        log.info("letf_close_live.redo", day=str(day), passes=len(stamps), notes=res["size_notes"],
+                 net_usd_m=round(res["net"]["net_usd"] / 1e6) if res.get("net") else None)
+    return len(stamps)
 
 
 def history(session: Session, day: date) -> dict[str, list[tuple[datetime, float]]]:
@@ -292,6 +403,8 @@ def run(session: Session, cvf, settings, *, once: bool = False, now_fn=eastern_n
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--once", action="store_true", help="one pass now, no waiting")
+    ap.add_argument("--redo", nargs=2, metavar=("FROM", "TO"),
+                    help="re-run the stored passes of past sessions FROM..TO (YYYY-MM-DD), DB only")
     a = ap.parse_args(sys.argv[1:] if argv is None else argv)
     from trading_intel.clients.cvforge import CVForgeClient
     from trading_intel.config import get_settings
@@ -300,6 +413,13 @@ def main(argv: list[str] | None = None) -> int:
     settings = get_settings()
     cvf = CVForgeClient(settings)
     with make_session_factory(settings)() as session:
+        if a.redo:
+            d, end = date.fromisoformat(a.redo[0]), date.fromisoformat(a.redo[1])
+            while d <= end:
+                if is_trading_session(d):
+                    redo_day(session, cvf, d, settings)
+                d += timedelta(days=1)
+            return 0
         run(session, cvf, settings, once=a.once)
     return 0
 
