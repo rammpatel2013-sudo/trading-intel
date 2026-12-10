@@ -113,3 +113,97 @@ def test_copy_page(tmp_path, monkeypatch):
     monkeypatch.setattr(SF, "DIR", tmp_path / "stock")
     SF.copy_page()
     assert (tmp_path / "stock.html").read_bytes() == SF.PAGE_SRC.read_bytes()
+
+
+# ---------------------------------------------------------------- v2 (all names with options data, 2026-12-10)
+def test_merge_h4_dedupes_new_wins_and_trims():
+    from datetime import date
+    old = [["2026-06-01 09:30", 1, 1, 1, 1, 1], ["2026-12-08 13:30", 5, 5, 5, 5, 5]]
+    new = [["2026-12-08 13:30", 6, 6, 6, 6, 6], ["2026-12-09 09:30", 7, 7, 7, 7, 7]]
+    out = SF.merge_h4(old, new, date(2026, 12, 9), days=30)
+    assert [b[0] for b in out] == ["2026-12-08 13:30", "2026-12-09 09:30"]
+    assert out[0][1] == 6
+    assert SF.merge_h4([], [], date(2026, 12, 9)) == []
+
+
+def test_h4_from_is_incremental():
+    from datetime import date
+    d = date(2026, 12, 9)
+    assert SF.h4_from([], d) == date(2026, 6, 2)                      # full window (190 days)
+    assert SF.h4_from([["2026-12-08 13:30"]], d) == date(2026, 12, 5)  # 3 days back from the last bar
+    assert SF.h4_from([["2025-01-01 09:30"]], d) == date(2026, 6, 2)   # never older than the window
+    assert SF.h4_from([["bad"]], d) == date(2026, 6, 2)
+
+
+def test_rate_limiter_spaces_calls():
+    t = [100.0]
+    slept = []
+
+    def clock():
+        return t[0]
+
+    def sleep(x):
+        slept.append(x)
+        t[0] += x
+
+    lim = SF.RateLimiter(300, clock=clock, sleep=sleep)              # 0.2 s apart
+    for _ in range(4):
+        lim.wait()
+    assert slept == [0.2, 0.2, 0.2] or [round(x, 6) for x in slept] == [0.2, 0.2, 0.2]
+    t[0] += 5                                                         # idle: no catch-up burst beyond one slot
+    assert lim.wait() == 0
+
+
+def test_pick_names_and_chunks():
+    uni = {"AAA": False, "BBB": True, "CCC": True, "DDD": False}
+    assert SF.pick_names(uni) == ["AAA", "BBB", "CCC", "DDD"]
+    assert SF.pick_names(uni, limit=2) == ["BBB", "CCC"]               # liquid first
+    assert SF.pick_names(uni, symbols=["ddd", "zzz"]) == ["DDD"]
+    assert SF.chunks(list("abcde"), 2) == [["a", "b"], ["c", "d"], ["e"]]
+
+
+def _fake_build(monkeypatch, tmp_path, chunk, **kw):
+    from contextlib import contextmanager
+    from datetime import date
+
+    uni = {f"S{i:02d}": i % 3 == 0 for i in range(10)}
+    monkeypatch.setattr(SF, "DIR", tmp_path / "stock")
+    monkeypatch.setattr(SF, "latest_day", lambda s: date(2026, 12, 9))
+    monkeypatch.setattr(SF, "universe", lambda s, d, w: uni)
+    monkeypatch.setattr(SF, "read_chunk", lambda s, part, d: {"part": part})
+    monkeypatch.setattr(SF, "copy_page", lambda: None)
+
+    def one(sym, liq, G, H4, day):
+        assert sym in G["part"]
+        i = int(sym[1:])
+        (SF.DIR / f"{sym}.json").write_text("{}", encoding="utf-8")
+        return ({"s": sym, "liq": liq, "fwn": i % 3, "r1": i, "pk": False}, None, [(1.0, float(i))], [])
+
+    monkeypatch.setattr(SF, "one_symbol", one)
+
+    @contextmanager
+    def sf():
+        yield None
+
+    idx = SF.build(sf, h4=False, write_db=False, chunk=chunk, **kw)
+    idx.pop("built")
+    return idx
+
+
+def test_chunked_build_equals_one_pass(monkeypatch, tmp_path):
+    a = _fake_build(monkeypatch, tmp_path / "a", chunk=3)
+    b = _fake_build(monkeypatch, tmp_path / "b", chunk=100)
+    assert a == b
+    assert len(a["screen"]) == 10 and a["n_liq"] == 4 and a["record"]["two"]["n"] == 10
+
+
+def test_partial_run_keeps_the_rest_of_the_index(monkeypatch, tmp_path):
+    full = _fake_build(monkeypatch, tmp_path, chunk=4)
+    part = _fake_build(monkeypatch, tmp_path, chunk=4, symbols=["S01"])
+    assert [x["s"] for x in part["screen"]] == [x["s"] for x in full["screen"]]
+    assert part["record"] == full["record"]
+
+
+def test_page_has_liquid_chip_on_by_default():
+    page = (ROOT / "scripts" / "cvxmap" / "stock_page.html").read_text(encoding="utf-8")
+    assert '["liq","Liquid only' in page and 'new Set(["liq"])' in page

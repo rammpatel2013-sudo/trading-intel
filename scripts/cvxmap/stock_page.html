@@ -147,7 +147,7 @@ body.zoom #veil{display:block}
   <div class="chips" id="chips"></div>
   <div class="pg"><span id="scount" style="font-size:16px"></span><input id="sq" placeholder="Search ticker" aria-label="Search ticker" style="height:38px;width:150px;border-radius:8px;border:1px solid var(--rule);background:var(--night);padding:0 12px;font-size:16px"><span class="note">Tap a column to sort, tap a stock to open it. Flip watch squares = price drop · skew flip · calls building.</span></div>
   <div class="stab"><table><thead><tr id="sHead"></tr></thead><tbody id="sBody"></tbody></table></div>
-  <div class="pg"><button class="btn" id="more">Show more</button><span class="note">Liquid names (5,000+ contracts a day, 50,000+ open interest) + the watchlist. <span id="recNote"></span></span></div>
+  <div class="pg"><button class="btn" id="more">Show more</button><span class="note">Every stock with options data + the watchlist. "Liquid only" (on at start) = 5,000+ contracts a day and 50,000+ open interest. Most of the others show price, stage, levels and unusual flags only: no strike chart, no open-interest change (so no flip check), often no IV or skew. <span id="recNote"></span></span></div>
 </main>
 
 <script>
@@ -171,12 +171,12 @@ function nextSessions(d0,n){const out=[];let d=new Date(d0+"T12:00:00");while(ou
 
 /* ---------- screener ---------- */
 const COLS=[["s","Stock"],["px","Price"],["r1","1 day"],["r5","5 days"],["iv","IV %"],["sk","Skew"],["rsi","RSI"],["a200","200-day"],["st","Stage"],["fib","Fib pos"],["cvv","Close vs value"],["dk","Dark pool"],["cs","Calls %$"],["ed","Earnings"],["un","Unusual"],["mod","MOD-like"],["fwn","Flip watch"]];
-const CHIPS=[["fw1","Any flip check",x=>x.fwn>=1],["un","Unusual today",x=>x.un>0],["mod","MOD-like 6+",x=>x.mod>=6],["skh","Puts rich (skew 10+)",x=>x.sk>=10],["skl","Calls rich (skew < 0)",x=>x.sk!=null&&x.sk<0],["rsl","RSI under 30",x=>x.rsi!=null&&x.rsi<30],["rsh","RSI over 70",x=>x.rsi>70],["a200","Above 200-day",x=>x.a200===true],["st2","Stage 2 uptrend",x=>(x.st||"")[0]==="2"],["st4","Stage 4 downtrend",x=>(x.st||"")[0]==="4"],["cva","Closed above value",x=>x.cvv==="above"],["cs","Calls 60%+ of $",x=>x.cs>=60],["ed","Earnings within 14 days",x=>x.ed!=null&&x.ed<=14],["dn5","Down 5%+ in 5 days",x=>x.r5<=-5],["pk","PICK today",x=>x.pk],["ai","Has AI read",x=>x.ai],["fw2","2+ flip checks",x=>x.fwn>=2]];
-let ON=new Set(),SORT=["un",-1],SHOW=60;
+const CHIPS=[["liq","Liquid only (5k+ contracts/day)",x=>x.liq!==false],["fw1","Any flip check",x=>x.fwn>=1],["un","Unusual today",x=>x.un>0],["mod","MOD-like 6+",x=>x.mod>=6],["skh","Puts rich (skew 10+)",x=>x.sk>=10],["skl","Calls rich (skew < 0)",x=>x.sk!=null&&x.sk<0],["rsl","RSI under 30",x=>x.rsi!=null&&x.rsi<30],["rsh","RSI over 70",x=>x.rsi>70],["a200","Above 200-day",x=>x.a200===true],["st2","Stage 2 uptrend",x=>(x.st||"")[0]==="2"],["st4","Stage 4 downtrend",x=>(x.st||"")[0]==="4"],["cva","Closed above value",x=>x.cvv==="above"],["cs","Calls 60%+ of $",x=>x.cs>=60],["ed","Earnings within 14 days",x=>x.ed!=null&&x.ed<=14],["dn5","Down 5%+ in 5 days",x=>x.r5<=-5],["pk","PICK today",x=>x.pk],["ai","Has AI read",x=>x.ai],["fw2","2+ flip checks",x=>x.fwn>=2]];
+let ON=new Set(["liq"]),SORT=["un",-1],SHOW=60;   /* 2026-12-10 v2: every name with options data; opens on liquid only */
 function renderChips(){$("chips").innerHTML=CHIPS.map(([k,l])=>`<button class="btn" data-k="${k}" aria-pressed="${ON.has(k)}">${l}</button>`).join("");}
 function renderScreen(){
   const q=$("sq").value.trim().toUpperCase();
-  let rows=IDX.screen.filter(x=>[...ON].every(k=>CHIPS.find(c=>c[0]===k)[2](x))&&(!q||x.s.startsWith(q)));
+  let rows=IDX.screen.filter(x=>[...ON].every(k=>(k==="liq"&&q)||CHIPS.find(c=>c[0]===k)[2](x))&&(!q||x.s.startsWith(q)));   /* a typed ticker finds non-liquid names too */
   const [k,dir]=SORT;rows.sort((a,b)=>{let A=a[k],B=b[k];if(typeof A==="boolean"){A=+A;B=+B;}if(A==null)return 1;if(B==null)return -1;return (A>B?1:A<B?-1:0)*dir;});
   $("scount").innerHTML=`<b>${rows.length}</b> of ${IDX.screen.length} stocks`;
   $("sHead").innerHTML=COLS.map(([c,l])=>`<th data-c="${c}">${l}${SORT[0]===c?(SORT[1]>0?" ▲":" ▼"):""}</th>`).join("");
@@ -344,7 +344,7 @@ function drawChecks(){const rows=(DET.rows||[]).slice(-10),d=DET;
 function drawAll(){if(VIEW!=="stock"||!DET)return;drawPrice();drawStr();drawTech();drawBuild();drawSkew();drawFlow();}
 const HAVE=new Set();
 async function getDet(s){if(!HAVE.has(s))return null;if(!FILES[s])FILES[s]=fetch(`stock/${s}.json`,{cache:"no-cache"}).then(r=>{if(!r.ok)throw new Error(r.status);return r.json();});return FILES[s];}
-async function openStock(s){s=(s||"").toUpperCase();if(!HAVE.has(s)){$("findBox").value="";$("findBox").placeholder=s+": not liquid";return;}SYM=s;CUR=null;CURDATE=null;document.querySelectorAll(".tip").forEach(t=>t.hidden=true);setView("stock");$("strip").innerHTML=`<span class="nm">${esc(s)}</span><span class="note">loading…</span>`;try{DET=await getDet(s);}catch(e){$("strip").innerHTML=`<span class="nm">${esc(s)}</span><span class="note">could not load: ${esc(e.message)}</span>`;return;}strip();drawUn();drawAI();drawChecks();drawAll();try{location.hash="stock-"+s;}catch(e){}}
+async function openStock(s){s=(s||"").toUpperCase();if(!HAVE.has(s)){$("findBox").value="";$("findBox").placeholder=s+": no options data";return;}SYM=s;CUR=null;CURDATE=null;document.querySelectorAll(".tip").forEach(t=>t.hidden=true);setView("stock");$("strip").innerHTML=`<span class="nm">${esc(s)}</span><span class="note">loading…</span>`;try{DET=await getDet(s);}catch(e){$("strip").innerHTML=`<span class="nm">${esc(s)}</span><span class="note">could not load: ${esc(e.message)}</span>`;return;}strip();drawUn();drawAI();drawChecks();drawAll();try{location.hash="stock-"+s;}catch(e){}}
 function setView(v){VIEW=v;$("vScreen").setAttribute("aria-pressed",v==="screen");$("vStock").setAttribute("aria-pressed",v==="stock");$("stock").style.display=v==="stock"?"grid":"none";$("screen").style.display=v==="screen"?"flex":"none";if(v==="screen")renderScreen();else requestAnimationFrame(drawAll);}
 const tgl=(id,fn)=>$(id).addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;[...$(id).children].forEach(x=>x.setAttribute("aria-pressed",x===b));fn(b);});
 
