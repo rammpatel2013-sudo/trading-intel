@@ -21,6 +21,9 @@ DOCKER="/usr/local/bin/docker"
 # Credentials from .env (backlog #10); falls back to docker-network default.
 DB_URL="$(grep -oP '(?<=^NAS_DATABASE_URL=).*' "$ENV_FILE" 2>/dev/null | tr -d '"'"'" || true)"
 DB_URL="${DB_URL:-postgresql+psycopg://intel:intel@trading-intel-pg:5432/trading_intel}"
+# 2026-12-10 (Stock tab AI read): same local-Ollama address as run_job.sh (laptop; no paid AI)
+OLLAMA_URL="$(grep -oP '(?<=^NAS_OLLAMA_URL=).*' "$ENV_FILE" 2>/dev/null | tr -d '"'"'" || true)"
+OLLAMA_URL="${OLLAMA_URL:-http://192.168.1.175:11434}"
 
 set -uo pipefail
 if [ "$#" -lt 1 ]; then
@@ -47,6 +50,7 @@ log="$HOME_DIR/ti_${name}.log"
         -v "${REPO_DIR}/reports:/app/reports" \
         -e "PYTHONPATH=/app" \
         -e "DATABASE_URL=${DB_URL}" \
+        -e "OLLAMA_HOST=${OLLAMA_URL}" \
         "$IMAGE" python "scripts/${name}.py" "$@"
     rc=$?
     echo "=== $(date '+%Y-%m-%d %H:%M:%S') ${name} EXIT ${rc} ==="

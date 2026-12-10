@@ -26,7 +26,7 @@ main{padding:10px 14px 16px}
 .card{background:var(--pane);border:1px solid var(--rule);border-radius:10px;padding:10px 14px}
 .card.build{border-color:var(--violet);box-shadow:0 0 0 1px var(--violet) inset}
 .l1{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
-.sym{font-size:26px;font-weight:800}.ct{font-size:19px;font-weight:600}.ct.C{color:var(--longg)}.ct.P{color:var(--shortg)}
+.sym{font-size:26px;font-weight:800}.tostock{margin:0 6px;font-size:16px;padding:0 6px;border-radius:6px;border:1px solid #2a3d63;background:#112141;color:#E8EEF7;cursor:pointer;vertical-align:middle}.ct{font-size:19px;font-weight:600}.ct.C{color:var(--longg)}.ct.P{color:var(--shortg)}
 .bdg{font-size:13px;font-weight:800;border-radius:5px;padding:2px 7px;letter-spacing:.03em}
 .bdg.b{background:var(--violet);color:#160A2E}.bdg.o{background:var(--longg);color:#06210F}.bdg.c{background:var(--shortg);color:#2A0508}.bdg.m{background:var(--warn);color:#2A2205}
 .big{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0 6px}
@@ -103,6 +103,7 @@ table.top tr.hit td{background:#2A2205}.top .C{color:var(--longg)}.top .P{color:
 </header>
 <main><div class="strip" id="strip"></div><div id="sum" class="sum"></div><div class="grid" id="grid"></div></main>
 <script>
+var STOCKTAB=false;try{STOCKTAB=window.parent!==window&&typeof window.parent.cockpitOpenStock==="function";}catch(_){}
 "use strict";
 const $=id=>document.getElementById(id), F=["fLots","fX","fPct","fPrem","fDte","fOtm","fPk","fCp","fLean","fPick","fMod","fConf","fBuild","fOne","fSym","fSort"];
 const TAG={otm:"far out of the money",bought:"bought at the ask",single:"single leg, not a spread",no_earn:"no earnings near",calm:"stock calm (news not out)",worked:"worked in pieces / repeated",horizon:"7-150 days",big:"big for this stock"};
@@ -135,7 +136,7 @@ function card(r){
   const nxt=(v,l)=>v==null?"":`${l} <span class="${v>=0?"up":"dn"}">${v>=0?"+":""}${(+v).toFixed(1)}%</span>`;
   const keys=eod?Object.keys(TAG).filter(t=>t!=="single"):Object.keys(TAG);
   return `<div class="card${r.pick?" pk":mod?" mod":r.build?" build":""}"><div class="l1">`+(r._d&&MODE!=="day"?`<span class="dt">${dayTxt(r._d)}</span>`:"")+
-    `<a class="sym slink" data-s="${esc(r.s)}" data-d="${esc(r._d||DAY||"")}" title="Every day ${esc(r.s)} had flags, and its busiest contracts">${esc(r.s)}</a><span class="ct ${r.cp}">${expTxt(r.exp)} &middot; ${r.k} ${r.cp==="C"?"Call":"Put"}</span>`+
+    `<a class="sym slink" data-s="${esc(r.s)}" data-d="${esc(r._d||DAY||"")}" title="Every day ${esc(r.s)} had flags, and its busiest contracts">${esc(r.s)}</a>${STOCKTAB?`<button class="tostock" data-stock="${esc(r.s)}" title="Open ${esc(r.s)} on the cockpit Stock tab (everything we store)">&#8599;</button>`:""}<span class="ct ${r.cp}">${expTxt(r.exp)} &middot; ${r.k} ${r.cp==="C"?"Call":"Put"}</span>`+
     (r.root!==r.s?`<span class="bdg m" title="Adjusted contract (root ${esc(r.root)}): its deliverable is not 100 plain shares">ADJ ${esc(r.root)}</span>`:"")+
     (eod?`<span class="bdg e" title="History from the end-of-day chain (before the live count began 12/07): premium from the closing mid; no busiest minute, trades count or spread legs; bought / sold only from prints of $25K or more (kept since 9/22).">EOD</span>`:"")+
     (r.pick?`<span class="bdg p" title="PICK (v2): the biggest line for this stock today that passed all of: 5x+ open interest, 15%+ out of the money, 30-150 days, $250K+ premium, big for the stock, no earnings within 30 days${eod?"":", 60%+ of the signed lots bought"}. A short list to look at, not a signal.">PICK</span>`:"")+
@@ -266,4 +267,7 @@ setInterval(async()=>{ if(document.visibilityState!=="visible") return; const wa
   await loadIdx(); if(MODE==="day"&&wasLatest&&IDX.days[0]){ DAY=IDX.days[0].day; $("day").value=DAY; }
   if(MODE==="day"?DAY===today():MODE!=="stock"&&rangeDays().includes(today())) refresh();
   if(MODE==="stock"&&++TICK%10===0){ STOCKS=null; refresh(); } else if(MODE==="stock"&&OPEN&&OPEN[1]===today()) refresh(); }, 60000);
+
+/* 2026-12-10 Stock tab: inside the cockpit, the arrow next to a ticker opens that stock on the Stock tab */
+document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest(".tostock");if(!b)return;e.preventDefault();e.stopPropagation();try{parent.cockpitOpenStock(b.dataset.stock);}catch(_){}},true);
 </script></body></html>

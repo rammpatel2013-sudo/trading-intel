@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Date, DateTime, Float, Integer, String
+from sqlalchemy import Boolean, Date, DateTime, Float, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from trading_intel.memory.models import Base
@@ -102,3 +102,11 @@ CompassDaily.sa_d = mapped_column("sa_d", Integer, nullable=True)
 CompassDaily.sa_stage = mapped_column("sa_stage", String(4), nullable=True)
 CompassDaily.sa_mrs = mapped_column("sa_mrs", Float, nullable=True)
 CompassDaily.sa_next = mapped_column("sa_next", Float, nullable=True)
+# 2026-12-10 (0100, Stock tab): flip-watch checks (scripts/stock_feed.py) + the night's local-AI read of the name
+CompassDaily.fw_drop = mapped_column("fw_drop", Boolean, nullable=True)
+CompassDaily.fw_skew = mapped_column("fw_skew", Boolean, nullable=True)
+CompassDaily.fw_calls = mapped_column("fw_calls", Boolean, nullable=True)
+CompassDaily.fw_n = mapped_column("fw_n", Integer, nullable=True)
+CompassDaily.ai_read = mapped_column("ai_read", Text, nullable=True)
+CompassDaily.ai_at = mapped_column("ai_at", DateTime, nullable=True)
+CompassDaily.ai_model = mapped_column("ai_model", String(40), nullable=True)
