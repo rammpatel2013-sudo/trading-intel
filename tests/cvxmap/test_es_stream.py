@@ -6,7 +6,7 @@ import asyncio
 import json
 import os
 import sys
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
@@ -32,6 +32,7 @@ def col(tmp_path, monkeypatch):
         t.__table__.create(eng)
     monkeypatch.setattr(es, "OUT", str(tmp_path / "es_live.json"))
     monkeypatch.setattr(es, "LOGF", str(tmp_path / "es_stream.log"))
+    monkeypatch.setattr(es, "PAGE_OUT", str(tmp_path / "auction_live.html"))
     return es.Collector(sessionmaker(bind=eng, expire_on_commit=False, future=True))
 
 
@@ -92,7 +93,92 @@ def test_db_failure_keeps_rows_for_retry(col, monkeypatch) -> None:
     assert len(col.pend_secs) == 1 and Path(es.OUT).exists()
 
 
-def test_not_a_session_exits(monkeypatch) -> None:
+def test_not_a_session_exits_but_copies_the_page(monkeypatch, tmp_path) -> None:
     _clock(monkeypatch, datetime(2026, 12, 12, 9, 0))      # Saturday
     monkeypatch.setattr(es, "LOGF", os.devnull)
+    monkeypatch.setattr(es, "PAGE_OUT", str(tmp_path / "auction_live.html"))
     assert es.run() == 0
+    assert "Auction live" in Path(es.PAGE_OUT).read_text(encoding="utf-8")
+
+
+def test_basis_future_minus_index() -> None:
+    syms = {"ES": {"last": 7040.25}, "NQ": {"last": 25933.75}}
+    opt = {"SPX": {"spot": 7048.43}, "NDX": {"spot": 25974.64}}
+    assert es.basis(syms, opt) == {"ES": -8.18, "NQ": -40.89}
+    assert es.basis(syms, {}) == {"ES": None, "NQ": None}
+
+
+def _od_rows(exp: str, fwd: float) -> list[dict]:
+    rows = []
+    base = 1000 if exp.endswith("10") else 2000 if exp.endswith("11") else 3000
+    for i, (k, right) in enumerate([(fwd - 50, "put"), (fwd + 50, "call"), (fwd * 1.2, "call")]):
+        iid = str(base + i)
+        rows += [{"record": "contract", "iid": iid, "strike": str(k), "right": right, "expiration": exp, "root": "NDXP",
+                  "symbol": "X"},
+                 {"record": "option_analytics", "iid": iid, "iv": "0.3", "gamma": "0.0004", "delta": "0.5",
+                  "forward": str(fwd), "tau_minutes": "300"},
+                 {"record": "quote", "iid": iid, "bid": "10", "ask": "11", "bid_time": "1796940000000000000"},
+                 {"record": "trade", "iid": iid, "vendor_day_volume": "7"},
+                 {"record": "oi", "iid": iid, "open_interest": "20"}]
+    return rows
+
+
+class FakeOD:
+    def __init__(self) -> None:
+        self.calls = []
+
+    def expirations(self, symbol):
+        return [date(2026, 12, 10), date(2026, 12, 11), date(2026, 12, 14), date(2027, 1, 15)]
+
+    def chain(self, symbol, expiration, strike_min=None, strike_max=None):
+        self.calls.append(expiration.isoformat())
+        return _od_rows(expiration.isoformat(), 26000.0)
+
+
+def test_options_worker_spx_ndx_and_bank(col, monkeypatch, tmp_path) -> None:
+    from trading_intel.memory.models import GreeksChain
+
+    GreeksChain.__table__.create(col.factory.kw["bind"])
+    live = {"ts": "2026-12-10T10:00:00", "SPX": {"spot": 5000.0, "iv": 0.2, "T_greeks": 0.0005, "step": 5,
+            "rows": [{"k": 5000.0, "gex": 0.1, "gexV": 0.0, "cGEX": 0.2, "pGEX": 0.1, "cOI": 10, "pOI": 5,
+                      "cIV": 0.2, "pIV": 0.2}]}}
+    lp = tmp_path / "live.json"
+    lp.write_text(json.dumps(live))
+    monkeypatch.setattr(es, "LIVE", str(lp))
+    monkeypatch.setattr(es.time, "sleep", lambda s: None)
+    _clock(monkeypatch, datetime(2026, 12, 10, 10, 0, 0))
+    w = es.OptionsWorker(col.factory, None)
+    w.od = FakeOD()
+    w.tick()
+    out = w.snapshot()
+    assert out["SPX"]["found"] and out["SPX"]["zero"]["call_wall"] == 5000.0
+    n = out["NDX"]
+    assert n["found"] and n["spot"] == 26000.0
+    assert n["zero"]["call_wall"] == 26050.0 and n["zero"]["put_wall"] == 25950.0
+    assert set(w.od.calls) == {"2026-12-10", "2026-12-11", "2026-12-14"}      # week pull: expiries to 7 days only
+    with col.factory() as s:
+        got = s.execute(select(GreeksChain)).scalars().all()
+    assert {(g.expiry.isoformat(), g.cp) for g in got} == {("2026-12-10", "C"), ("2026-12-10", "P"),
+                                                           ("2026-12-11", "C"), ("2026-12-11", "P")}  # ±5% only
+    assert all(g.source == "od_min" and g.symbol == "NDX" and g.oi == 20 and g.volume == 7 for g in got)
+    w.od.calls.clear()
+    w.tick()                                                  # nothing due yet: no calls
+    assert w.od.calls == []
+    _clock(monkeypatch, datetime(2026, 12, 10, 17, 30))
+    w.t_spx = 0
+    w.tick()                                                  # after 16:16: the SPX file only, no NDX pulls
+    assert w.od.calls == []
+
+
+def test_write_carries_opt_and_basis(col) -> None:
+    class W:
+        def snapshot(self):
+            return {"SPX": {"found": True, "spot": 7000.0}}
+
+    col.worker = W()
+    ts = datetime(2026, 12, 10, 10, 0)
+    col.bars["ES"][ts] = {"symbol": "ES", "ts": ts, "close": 7005.0, "high": 7006.0, "low": 7004.0, "volume": 10,
+                          "source": "schwab"}
+    col.write(datetime(2026, 12, 10, 10, 1))
+    js = json.load(open(es.OUT, encoding="utf-8"))
+    assert js["opt"]["SPX"]["spot"] == 7000.0 and js["basis"]["ES"] == 5.0

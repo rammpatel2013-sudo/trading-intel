@@ -125,12 +125,16 @@ def contracts(rows: list[dict]) -> dict[int, dict]:
         if rec == "contract":
             out.setdefault(iid, {})
             out[iid].update(iid=iid, strike=_f(r.get("strike")), right=(r.get("right") or "")[:1].upper(),
-                            expiration=r.get("expiration"), occ=r.get("symbol"))
+                            expiration=r.get("expiration"), occ=r.get("symbol"), root=r.get("root") or "")
         elif rec == "option_analytics":
+            # 2026-12-10 (Auction tab NDX levels): + gamma and minutes to expiry
             out.setdefault(iid, {}).update(iv=_f(r.get("iv")), mid=_f(r.get("mid")), delta=_f(r.get("delta")),
-                                           fwd=_f(r.get("forward")))
+                                           fwd=_f(r.get("forward")), gamma=_f(r.get("gamma")),
+                                           tau_min=_f(r.get("tau_minutes")))
         elif rec == "quote":
-            out.setdefault(iid, {}).update(bid=_f(r.get("bid")), ask=_f(r.get("ask")))
+            # 2026-12-10: + the quote's own time (epoch ns) - how fresh the vendor's book is
+            qt = max((_f(r.get(k)) or 0.0) for k in ("bid_time", "ask_time", "event_time"))
+            out.setdefault(iid, {}).update(bid=_f(r.get("bid")), ask=_f(r.get("ask")), quote_ns=qt or None)
         elif rec == "trade":
             out.setdefault(iid, {}).update(volume=_f(r.get("vendor_day_volume")))
         elif rec == "oi":

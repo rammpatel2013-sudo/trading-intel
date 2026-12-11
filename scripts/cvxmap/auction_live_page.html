@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Auction live</title>
+<!-- 2026-12-10 live Auction tab (cockpit tab "Auction", served as data/auction_live.html by es_stream.copy_page).
+     Mithil 12/10: "where is option map level? or auction theory" + "NDX option collect, allow spx equivalent es level
+     mapping on off toggle" + "es spx nq ndx on one tab like this will help a lot".
+     Reads es_live.json every 5 s (scripts/cvxmap/es_stream.py: Schwab ES / NQ 1-min bars + 1-second buy / sell,
+     SPX levels from live.json, NDX levels from optionsdata.ai, basis) and auction_read.json every 5 min (the 08:10
+     auction read: value areas, overnight, THE LINE, scenarios, level ladder). Display only; nothing here is a signal. -->
+<style>
+:root{--bg:#06162b;--ink:#F2F6FA;--dim:#C9D4E0;--grid:#12304f;--up:#4a90e2;--dn:#f2b632;--buy:#3d8fe0;--sell:#d64545;
+--gpos:#1fbf5a;--gneg:#e8312a;--font:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px var(--font)}
+.wrap{display:flex;flex-direction:column;height:100%;min-height:0}
+.bar{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:6px 8px 4px;border-bottom:1px solid var(--grid)}
+.seg{display:inline-flex;border:1px solid #33506f;border-radius:6px;overflow:hidden}
+.seg button{background:#0e2440;color:var(--dim);border:0;border-right:1px solid #33506f;padding:5px 10px;font:600 14px var(--font);cursor:pointer}
+.seg button:last-child{border-right:0}.seg button[aria-pressed=true]{background:#2b4a70;color:#fff}
+.lab{color:var(--dim);font:600 13px var(--font)}
+.chip{border:1px solid #33506f;border-radius:6px;padding:4px 9px;font:600 13px var(--font);background:#0e2440;color:var(--ink)}
+.chip.ok{border-color:#2f8f5b}.chip.warn{border-color:#d99a1f;color:#ffd27a}.chip.bad{border-color:#d64545;color:#ff9a9a}
+a.chip{text-decoration:none}
+.panes{flex:1;display:flex;min-height:0}
+.pane{flex:1;display:flex;flex-direction:column;min-width:0;border-right:1px solid var(--grid)}
+.pane:last-child{border-right:0}.pane[hidden]{display:none}
+.head{padding:5px 10px;font:600 15px/1.35 var(--font);cursor:pointer;border-bottom:1px solid var(--grid)}
+.head .px{font-size:19px;color:#fff;margin-right:8px}.head .dn{color:#ff8a80}.head .up{color:#7ee2a0}.head .bo{color:#ffd27a}
+.cards{display:none;gap:6px;padding:6px 8px;flex-wrap:wrap;border-bottom:1px solid var(--grid)}
+.pane.open .cards{display:flex}
+.card{flex:1 1 200px;background:#0e2a4a;border:1px solid #3d6a99;border-radius:6px;padding:6px 8px;font:14px/1.35 var(--font)}
+.card b{color:#ffd36e;display:block;font-size:14px}.card .then{color:#9fe0a8}
+.stage{position:relative;flex:1;min-height:300px}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#tip{position:fixed;pointer-events:none;background:rgba(6,14,26,.95);border:1px solid #445468;border-radius:6px;padding:7px 9px;font:14px/1.4 var(--font);max-width:340px;display:none;z-index:5}
+@media (max-width:900px){.seg button{padding:4px 7px;font-size:13px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <span class="seg" id="segFocus" title="Show both markets side by side, or one full width"><button data-v="es">S&amp;P</button><button data-v="both">Both</button><button data-v="nq">Nasdaq</button></span>
+    <span class="lab">Book</span><span class="seg" id="segBook" title="Which expiries the gamma ladder, walls and flip use"><button data-v="zero">0DTE</button><button data-v="week">Week</button></span>
+    <span class="lab">Map to futures</span><span class="seg" id="segMap" title="ON: option levels shifted by the live future - index gap so they sit on ES / NQ prices. OFF: raw SPX / NDX strikes and the index price."><button data-v="on">ON</button><button data-v="off">OFF</button></span>
+    <span class="lab">From</span><span class="seg" id="segWin" title="Chart window"><button data-v="08">08:00</button><button data-v="18">18:00 (overnight)</button></span>
+    <span class="seg" id="segLay" title="Which lines to draw"><button data-v="opt" aria-pressed="true">Options</button><button data-v="auc" aria-pressed="true">Auction</button></span>
+    <span class="chip" id="cEs">ES stream …</span><span class="chip" id="cSpx">SPX map …</span><span class="chip" id="cNdx">NDX …</span>
+    <span class="chip" id="cBasis">basis …</span>
+    <a class="chip" href="auction.html" title="The 08:10 morning auction and options read (static page)">Morning read ↗</a>
+  </div>
+  <div class="panes">
+    <div class="pane" id="pES"><div class="head" id="hES">ES …</div><div class="cards" id="kES"></div><div class="stage"><canvas id="cvES"></canvas></div></div>
+    <div class="pane" id="pNQ"><div class="head" id="hNQ">NQ …</div><div class="cards" id="kNQ"></div><div class="stage"><canvas id="cvNQ"></canvas></div></div>
+  </div>
+</div>
+<div id="tip"></div>
+<script>
+"use strict";
+const S={focus:innerWidth<900?"es":"both",book:"zero",map:"on",win:"08",opt:true,auc:true,L:null,A:null,lastA:0,hit:{}};
+const IDX={ES:"SPX",NQ:"NDX"};
+const f2=v=>v==null?"–":Number(v).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+const f0=v=>v==null?"–":Number(v).toLocaleString("en-US",{maximumFractionDigits:0});
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmtG=v=>Math.abs(v)>=1?v.toFixed(2)+" B":(v*1000).toFixed(Math.abs(v)>=0.1?0:1)+" M";
+function seg(id,key){const el=document.getElementById(id);const sync=()=>el.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",String(S[key]===b.dataset.v)));
+ el.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;S[key]=b.dataset.v;sync();layout();draw();});sync();}
+seg("segFocus","focus");seg("segBook","book");seg("segMap","map");seg("segWin","win");
+document.getElementById("segLay").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const k=b.dataset.v;S[k]=!S[k];b.setAttribute("aria-pressed",String(S[k]));draw();});
+["ES","NQ"].forEach(m=>document.getElementById("h"+m).addEventListener("click",()=>document.getElementById("p"+m).classList.toggle("open")));
+function layout(){document.getElementById("pES").hidden=S.focus==="nq";document.getElementById("pNQ").hidden=S.focus==="es";}
+async function get(n){const r=await fetch(n+"?_="+Date.now(),{cache:"no-store"});if(!r.ok)throw new Error(n+" HTTP "+r.status);return r.json();}
+async function poll(){
+ try{S.L=await get("es_live.json");S.err=null;}catch(e){S.err=String(e.message||e);}
+ if(!S.A||Date.now()-S.lastA>300000){try{S.A=await get("auction_read.json");S.lastA=Date.now();}catch(e){}}
+ chips();heads();draw();
+}
+function chip(id,txt,cls){const c=document.getElementById(id);c.textContent=txt;c.className="chip "+(cls||"");}
+function chips(){
+ const L=S.L||{};const st=L.status||(S.err?"no file":"…");
+ chip("cEs","ES stream: "+st+(L.asof?" "+L.asof.slice(11,19):""),st==="live"?"ok":(String(st).startsWith("Schwab")||S.err?"bad":"warn"));
+ const sp=(L.opt||{}).SPX||{};chip("cSpx","SPX map "+(sp.asof?sp.asof.slice(11,16):"–"),sp.found?"ok":"warn");
+ const nd=(L.opt||{}).NDX||{};const a=nd.age_s;
+ chip("cNdx","NDX "+(a==null?"–":(a<90?Math.round(a)+" s old":Math.round(a/60)+" min old")),a==null?"warn":a<=60?"ok":a<=300?"warn":"bad");
+ const b=L.basis||{};chip("cBasis","ES−SPX "+(b.ES==null?"–":(b.ES>=0?"+":"")+b.ES.toFixed(1))+" · NQ−NDX "+(b.NQ==null?"–":(b.NQ>=0?"+":"")+b.NQ.toFixed(1)));
+}
+function mkt(m){return ((S.A||{}).markets||{})[m]||{};}
+function heads(){
+ for(const m of ["ES","NQ"]){
+  const s=((S.L||{}).symbols||{})[m]||{},a=mkt(m),sc=a.scenarios||{},ln=sc.line||{};
+  const lean=(a.lean||"").toUpperCase(),cls=lean==="DOWN"?"dn":lean==="UP"?"up":"bo";
+  document.getElementById("h"+m).innerHTML=`<span class="px">${m} ${f2(s.last)}</span>`+
+   (lean?`<span class="${cls}">lean ${lean}</span> · `:"")+(ln.lo!=null?`THE LINE ${f2(ln.lo)}${ln.hi!==ln.lo?"–"+f2(ln.hi):""} · `:"")+
+   `CVD ${s.cvd==null?"–":(s.cvd>0?"+":"")+f0(s.cvd)} <span class="lab">(tap for scenarios)</span>`;
+  const k=document.getElementById("k"+m);
+  k.innerHTML=(a.headline?`<div class="card" style="flex-basis:100%"><b>Read</b>${esc(a.headline)}</div>`:"")+
+   (sc.list||[]).map(x=>`<div class="card"><b>${esc(x.title)}</b>${esc(x.if||"")}<div class="then">→ ${esc(x.then||"")}</div></div>`).join("");
+ }
+}
+// ---------- drawing ----------
+function candles(trail,win,shift){
+ if(!trail||!trail.length)return[];
+ let i0=0;const start=win==="08"?"08:00":null;
+ if(start){const j=trail.findIndex(t=>t[0]===start);i0=j>=0?j:Math.max(0,trail.length-540);}
+ const T=trail.slice(i0),B=win==="08"?3:15,out=[];
+ for(let i=0;i<T.length;i+=B){const g=T.slice(i,i+B),px=g.map(x=>x[1]-shift),o=i?T[i-1][1]-shift:px[0];
+  out.push({t:g[0][0],o,h:Math.max(o,...px),l:Math.min(o,...px),c:px[px.length-1],v:g.reduce((a,x)=>a+(x[3]||0),0),cvd:g[g.length-1][2]});}
+ return out;
+}
+function levels(m,shift,toFut){
+ // returns [{y, label, color, dash, kind}] in the chart's price units
+ const out=[],L=S.L||{},o=((L.opt||{})[IDX[m]]||{}),b=o[S.book]||o.zero||{},bas=(L.basis||{})[m]||0;
+ const mapK=k=>toFut?k+bas:k;
+ if(S.opt&&o.found){
+  if(b.call_wall!=null)out.push({y:mapK(b.call_wall),t:"Call wall "+f0(b.call_wall),c:"#2ecc71",d:[]});
+  if(b.put_wall!=null)out.push({y:mapK(b.put_wall),t:"Put wall "+f0(b.put_wall),c:"#e74c3c",d:[]});
+  if(b.flip!=null)out.push({y:mapK(b.flip),t:"Gamma flip "+f0(b.flip),c:"#c58cff",d:[6,4]});
+ }
+ if(S.auc){
+  const a=mkt(m),sc=a.scenarios||{};
+  // 2026-12-10: keep the read's main reference levels only - the newest session's value area, this week's value,
+  // overnight high / low, unfilled business and the 3-week extremes (older days stay on the morning page)
+  const dated=lab=>(lab.match(/^(Mon|Tue|Wed|Thu|Fri) \d+ \w+/)||[])[0];
+  const days=(a.ladder||[]).map(r=>dated(r.label||"")).filter(Boolean);
+  const newest=days.length?days.reduce((m,d)=>{const t=Date.parse(d.slice(4)+" 2026");return t>m.t?{t,d}:m;},{t:0,d:null}).d:null;
+  for(const r of a.ladder||[]){
+   const lab=r.label||"",d=dated(lab);
+   const keep=(r.kind==="value"&&((d&&d===newest)||/^This week/.test(lab)))||r.kind==="unfilled"||/Overnight|Three-week (low|high)/.test(lab);
+   if(!keep||/cash (high|low|close)/.test(lab))continue;const y=toFut?r.fut:r.cash;if(y==null)continue;
+   out.push({y,t:lab,c:r.kind==="unfilled"?"#ffb74d":r.kind==="value"?"#7f9fc4":"#c9a227",d:r.kind==="value"?[]:[2,3]});
+  }
+  const ln=sc.line||{};if(ln.lo!=null){const off=toFut?0:-(a.basis||0);out.push({y:ln.lo+off,y2:(ln.hi??ln.lo)+off,t:"THE LINE",c:"#ff5a4f",d:[],band:true});}
+ }
+ return out;
+}
+function draw(){for(const m of ["ES","NQ"])if(!document.getElementById("p"+m).hidden)drawPane(m);}
+function drawPane(m){
+ const cv=document.getElementById("cv"+m),r=cv.getBoundingClientRect(),dpr=devicePixelRatio||1;
+ cv.width=Math.max(1,r.width*dpr);cv.height=Math.max(1,r.height*dpr);const x=cv.getContext("2d");x.setTransform(dpr,0,0,dpr,0,0);
+ const W=r.width,H=r.height;x.fillStyle="#06162b";x.fillRect(0,0,W,H);
+ const s=((S.L||{}).symbols||{})[m];x.font="600 14px system-ui";
+ if(!s||!s.trail||!s.trail.length){x.fillStyle="#C9D4E0";x.fillText(S.err?("Waiting for es_live.json ("+S.err+")"):"Waiting for the ES / NQ stream (starts 08:00 ET).",12,24);return;}
+ const toFut=S.map==="on",bas=((S.L||{}).basis||{})[m]||0,shift=toFut?0:bas;
+ const C=candles(s.trail,S.win,shift),Lv=levels(m,shift,toFut);
+ const o=(((S.L||{}).opt||{})[IDX[m]]||{}),bk=o[S.book]||o.zero||{},lad=(bk.ladder||[]).map(([k,g])=>[toFut?k+bas:k,g]);
+ const prof=(s.rth&&s.rth.vol&&s.rth.vol.some(v=>v>0))?s.rth:s.on;
+ // y range: candles + the 0.5% around price; levels only if near
+ let lo=Math.min(...C.map(c=>c.l)),hi=Math.max(...C.map(c=>c.h));const last=(s.last??C[C.length-1].c)-shift;
+ const pad=Math.max((hi-lo)*0.08,last*0.002);lo-=pad;hi+=pad;
+ for(const l of Lv){if(Math.abs(l.y-last)<last*0.012){lo=Math.min(lo,l.y-pad/3);hi=Math.max(hi,l.y+pad/3);}}
+ const cvH=Math.min(90,H*0.16),top=8,bot=H-cvH-24,Y=p=>top+(hi-p)/(hi-lo)*(bot-top);
+ const labW=Math.min(190,W*0.24),profW=Math.max(50,W*0.12),ladW=Math.max(60,W*0.12),chartW=W-labW-profW-ladW-12;
+ const xL=chartW+4,xP=xL+ladW+4,xT=xP+profW+4;
+ // grid
+ x.strokeStyle="#12304f";x.lineWidth=1;x.fillStyle="#9fb3c8";x.font="12px system-ui";const stp=niceStep(hi-lo);
+ for(let p=Math.ceil(lo/stp)*stp;p<=hi;p+=stp){const y=Y(p);x.beginPath();x.moveTo(0,y);x.lineTo(chartW,y);x.stroke();x.fillText(f0(p),2,y-2);}
+ // cash-session shade + candles
+ const n=C.length,bw=chartW/Math.max(n,1);
+ C.forEach((c,i)=>{const cx=i*bw+bw/2;if(c.t>="09:30"&&c.t<"16:00"){x.fillStyle="rgba(20,50,90,.35)";x.fillRect(i*bw,top,bw+0.5,bot-top);}});
+ C.forEach((c,i)=>{const cx=i*bw+bw/2,col=c.c>=c.o?"#4a90e2":"#f2b632";x.strokeStyle=col;x.fillStyle=col;
+  x.beginPath();x.moveTo(cx,Y(c.h));x.lineTo(cx,Y(c.l));x.stroke();const y1=Y(Math.max(c.o,c.c)),y2=Y(Math.min(c.o,c.c));x.fillRect(cx-bw*0.35,y1,bw*0.7,Math.max(1,y2-y1));});
+ // ladder (dealer gamma by strike)
+ const gmax=Math.max(1e-9,...lad.filter(([k])=>k>lo&&k<hi).map(([,g])=>Math.abs(g)));const mid=xL+ladW/2;
+ x.strokeStyle="#5f7fa3";x.beginPath();x.moveTo(mid,top);x.lineTo(mid,bot);x.stroke();
+ const hstep=lad.length>1?Math.abs(Y(lad[1][0])-Y(lad[0][0])):6;
+ for(const [k,g] of lad){if(k<lo||k>hi)continue;const y=Y(k),w=Math.abs(g)/gmax*(ladW/2-2),h=Math.max(2,Math.min(10,hstep*0.8));
+  x.fillStyle=g>=0?"#1fbf5a":"#e8312a";x.fillRect(g>=0?mid:mid-w,y-h/2,w,h);
+  if(hstep>=13&&Math.abs(g)>gmax*0.15){x.fillStyle="#e8eef5";x.font="11px system-ui";x.textAlign=g>=0?"right":"left";x.fillText(fmtG(g),g>=0?mid-3:mid+3,y+4);x.textAlign="left";}}
+ x.fillStyle="#C9D4E0";x.font="600 12px system-ui";x.fillText("gamma "+(S.book==="zero"?"0DTE":"week"),xL,top+12);
+ // profile (blue buy / red sell where split, else plain)
+ if(prof&&prof.vol&&prof.vol.length){const vm=Math.max(...prof.vol),st=prof.step;
+  prof.vol.forEach((v,i)=>{const p=prof.lo+i*st-shift;if(p<lo||p>hi||!v)return;const y1=Y(p+st),hh=Math.max(1,Y(p)-y1-0.5),w=v/vm*(profW-4);
+   const b=prof.buy[i]||0,sl=prof.sell[i]||0;
+   if(b+sl>0){const wb=w*b/(b+sl);x.fillStyle="#3d8fe0";x.fillRect(xP,y1,wb,hh);x.fillStyle="#d64545";x.fillRect(xP+wb,y1,w-wb,hh);}
+   else{x.fillStyle="rgba(61,143,224,.55)";x.fillRect(xP,y1,w,hh);}});
+  const tag=(p,t,c)=>({y:p-shift,t:f2(p-shift)+" "+t,c,d:[]});
+  if(prof.vah!=null)Lv.push(tag(prof.vah,"VAH","#5f7fa3"));if(prof.poc!=null)Lv.push(tag(prof.poc,"POC","#b9a7e8"));if(prof.val!=null)Lv.push(tag(prof.val,"VAL","#5f7fa3"));
+  x.fillStyle="#C9D4E0";x.font="600 12px system-ui";x.fillText(prof===s.rth?"volume (cash)":"volume (overnight)",xP,top+12);}
+ // level lines + de-collided labels (the price tag takes part, so nothing hides under it)
+ Lv.push({y:last,t:f2(last)+(toFut?"":" idx"),c:"#ffffff",d:[4,3],price:true});
+ const vis=Lv.filter(l=>l.y>lo&&l.y<hi).sort((a,b)=>Y(a.y)-Y(b.y));
+ for(const l of vis){const y=Y(l.y);x.strokeStyle=l.c;x.setLineDash(l.d||[]);x.lineWidth=l.price?1:1.2;
+  if(l.band){x.fillStyle="rgba(255,90,79,.25)";x.fillRect(0,Y(l.y2),xP+profW,Math.max(3,Y(l.y)-Y(l.y2)));}
+  x.beginPath();x.moveTo(0,y);x.lineTo(xP+profW,y);x.stroke();x.setLineDash([]);}
+ // labels: push apart top-down, then pull back up if they ran off the bottom
+ const ys=vis.map(l=>Y(l.y));for(let i=1;i<ys.length;i++)ys[i]=Math.max(ys[i],ys[i-1]+17);
+ for(let i=ys.length-1;i>=0;i--){const lim=i===ys.length-1?bot:ys[i+1]-17;if(ys[i]>lim)ys[i]=lim;}
+ vis.forEach((l,i)=>{const ly=ys[i];x.font=(l.price?"700 ":"600 ")+"12px system-ui";
+  const txt=(l.price||/^\d/.test(l.t)?l.t:f2(l.y)+"  "+l.t).slice(0,30);
+  const tw=Math.min(labW-4,x.measureText(txt).width+8);x.fillStyle=l.c;x.fillRect(xT,ly-9,tw,17);x.fillStyle="#06162b";x.fillText(txt,xT+4,ly+4);
+  if(Math.abs(ly-Y(l.y))>2){x.strokeStyle=l.c;x.beginPath();x.moveTo(xP+profW,Y(l.y));x.lineTo(xT,ly);x.stroke();}});
+ // CVD strip
+ const cy0=bot+14,cy1=H-6,cv2=C.map(c=>c.cvd).filter(v=>v!=null);x.fillStyle="#9fb3c8";x.font="12px system-ui";
+ x.fillText("CVD (buy − sell, rough)"+(s.split_from?" from "+s.split_from:""),4,cy0+10);
+ if(cv2.length>1){const a=Math.min(0,...cv2),b2=Math.max(0,...cv2),YY=v=>cy1-(v-a)/((b2-a)||1)*(cy1-cy0-14);
+  x.strokeStyle="#5f7fa3";x.beginPath();x.moveTo(0,YY(0));x.lineTo(chartW,YY(0));x.stroke();
+  x.strokeStyle=cv2[cv2.length-1]>=0?"#1fbf5a":"#e8312a";x.lineWidth=2;x.beginPath();let st=false;
+  C.forEach((c,i)=>{if(c.cvd==null)return;const px=i*bw+bw/2;st?x.lineTo(px,YY(c.cvd)):x.moveTo(px,YY(c.cvd));st=true;});x.stroke();x.lineWidth=1;}
+ // time ticks
+ x.fillStyle="#9fb3c8";x.font="12px system-ui";const every=Math.max(1,Math.round(n/6));
+ C.forEach((c,i)=>{if(i%every===0)x.fillText(c.t,i*bw,bot+12);});
+ S.hit[m]={Y,lo,hi,top,bot,Lv:vis,chartW,bw,C,lad};
+}
+function niceStep(r){const raw=r/6,p=Math.pow(10,Math.floor(Math.log10(raw))),n=raw/p;return (n<1.5?1:n<3?2:n<7?5:10)*p;}
+// tooltip: price at the pointer + levels within reach
+["ES","NQ"].forEach(m=>{const cv=document.getElementById("cv"+m),tip=document.getElementById("tip");
+ cv.addEventListener("mousemove",e=>{const h=S.hit[m];if(!h)return;const r=cv.getBoundingClientRect(),y=e.clientY-r.top;if(y<h.top||y>h.bot){tip.style.display="none";return;}
+  const p=h.hi-(y-h.top)/(h.bot-h.top)*(h.hi-h.lo);const near=h.Lv.filter(l=>Math.abs(h.Y(l.y)-y)<10).map(l=>esc(l.t)).join("<br>");
+  const i=Math.floor((e.clientX-r.left)/h.bw),c=h.C[i];
+  tip.innerHTML=`<b>${m} ${f2(p)}</b>`+(c&&e.clientX-r.left<h.chartW?`<br>${c.t} O ${f2(c.o)} H ${f2(c.h)} L ${f2(c.l)} C ${f2(c.c)}<br>volume ${f0(c.v)}`:"")+(near?"<br>"+near:"");
+  tip.style.display="block";tip.style.left=Math.min(innerWidth-350,e.clientX+14)+"px";tip.style.top=(e.clientY+12)+"px";});
+ cv.addEventListener("mouseleave",()=>tip.style.display="none");});
+addEventListener("resize",()=>draw());
+layout();poll();setInterval(poll,5000);
+</script>
+</body>
+</html>

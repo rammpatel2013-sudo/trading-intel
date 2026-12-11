@@ -24,10 +24,12 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shutil
 import sys
+import threading
 import time
 import traceback
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from datetime import time as dtime
 
 TI = os.environ.get("TI_DIR") or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -43,7 +45,9 @@ from trading_intel.clients.schwab_auth import SchwabAuth, SchwabAuthError  # noq
 from trading_intel.config import get_settings  # noqa: E402
 from trading_intel.equity.store import upsert  # noqa: E402
 from trading_intel.market import es_tape as et  # noqa: E402
+from trading_intel.market import opt_levels as ol  # noqa: E402
 from trading_intel.memory.db import make_session_factory  # noqa: E402
+from trading_intel.memory.models import GreeksChain  # noqa: E402
 from trading_intel.memory.models_flow import Bars1m, FuturesL1s  # noqa: E402
 from trading_intel.timeutils import eastern_now, is_trading_session  # noqa: E402
 
@@ -53,6 +57,11 @@ STOP_AT = dtime(17, 0)
 WRITE_S = 5.0
 OUT = os.path.join(DASH, "es_live.json")
 LOGF = os.path.join(DASH, "es_stream.log")
+LIVE = os.path.join(DASH, "live.json")                 # the cockpit's minute file (SPX 0DTE + week book)
+PAGE_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "auction_live_page.html")
+PAGE_OUT = os.path.join(DASH, "auction_live.html")      # cockpit Auction tab (2026-12-10)
+NDX_FRONT_S, NDX_WEEK_S, NDX_BANK_S, SPX_S = 60, 300, 300, 20
+NDX_OPEN, NDX_CLOSE = dtime(9, 25), dtime(16, 16)
 L1_COLS = ("last", "bid", "ask", "bid_size", "ask_size", "total_volume", "vol", "buy_vol", "sell_vol", "n_updates")
 
 
@@ -66,6 +75,116 @@ def log(msg: str) -> None:
         pass
 
 
+class OptionsWorker(threading.Thread):
+    """2026-12-10 (Auction tab): SPX levels from the cockpit's live.json every 20 s; NDX from optionsdata.ai -
+    0DTE + next expiry every minute, the rest of the week every 5 min (~3 calls a minute, one at a time, so the
+    1-per-second burst limit never trips); NDX contracts within ±5% banked to greeks_chain (source od_min) every
+    5 min. Never touches Convex. Results land in ``self.out`` (read by Collector.write)."""
+
+    def __init__(self, factory, settings) -> None:  # noqa: ANN001
+        super().__init__(daemon=True, name="opt-worker")
+        self.factory, self.settings = factory, settings
+        self.lock = threading.Lock()
+        self.out: dict = {}
+        self.ndx_cache: dict[str, list[dict]] = {}       # expiration -> contracts
+        self.t_front = self.t_week = self.t_bank = self.t_spx = 0.0
+        self.od = None
+        self.exps: list[date] = []
+        self.exps_day: date | None = None
+
+    def run(self) -> None:
+        while eastern_now().time() < STOP_AT:
+            try:
+                self.tick()
+            except Exception as exc:  # one bad pull must not stop the tab; log and carry on
+                log(f"options worker: {type(exc).__name__}: {str(exc)[:200]}")
+            time.sleep(2)
+
+    def tick(self) -> None:
+        mono, now = time.monotonic(), eastern_now()
+        if mono - self.t_spx >= SPX_S:
+            self.t_spx = mono
+            try:
+                live = json.load(open(LIVE, encoding="utf-8"))
+                spx = ol.spx_from_live(live, now)
+            except (OSError, ValueError) as exc:
+                spx = {"found": False, "why": type(exc).__name__}
+            with self.lock:
+                self.out["SPX"] = spx
+        if not (NDX_OPEN <= now.time() <= NDX_CLOSE):
+            return
+        if self.od is None:
+            from trading_intel.clients.optionsdata import OptionsDataClient
+            self.od = OptionsDataClient(self.settings)
+        front_due, week_due = mono - self.t_front >= NDX_FRONT_S, mono - self.t_week >= NDX_WEEK_S
+        if not (front_due or week_due):
+            return
+        from trading_intel.clients.optionsdata import contracts
+        if self.exps_day != now.date():                    # expiry list once a day (one call)
+            self.exps = self.od.expirations("NDX")
+            self.exps_day = now.date()
+        exps = [e for e in self.exps if now.date() <= e <= now.date() + timedelta(days=7)]
+        spot = ol.front_forward([c for v in self.ndx_cache.values() for c in v])
+        lo, hi = (spot * 0.94, spot * 1.06) if spot else (None, None)
+        want = exps[:2] if front_due else []
+        if week_due:
+            want = exps
+        for e in want:
+            rows = self.od.chain("NDX", e, lo, hi)
+            self.ndx_cache[e.isoformat()] = list(contracts(rows).values())
+            time.sleep(1.0)                                # stay under the 1-per-second burst limit
+        self.ndx_cache = {k: v for k, v in self.ndx_cache.items() if date.fromisoformat(k) >= now.date()}
+        if front_due:
+            self.t_front = mono
+        if week_due:
+            self.t_week = mono
+        self._ndx_levels(now)
+        if mono - self.t_bank >= NDX_BANK_S:
+            self.t_bank = mono
+            self._bank(now, exps[:2])
+
+    def _ndx_levels(self, now: datetime) -> None:
+        allc = [c for v in self.ndx_cache.values() for c in v]
+        spot = ol.front_forward(allc)
+        if not spot:
+            return
+        front = min(self.ndx_cache) if self.ndx_cache else None
+        zero = ol.book(ol.ndx_cons(self.ndx_cache.get(front, [])), spot)
+        zero["book"] = f"nearest expiry {front}, OI + today's volume"
+        week = ol.book(ol.ndx_cons(allc), spot)
+        week["book"] = "expiries to 7 days, OI + today's volume"
+        with self.lock:
+            self.out["NDX"] = {"found": True, "asof": now.strftime("%Y-%m-%d %H:%M:%S"), "spot": round(spot, 2),
+                               "age_s": ol.newest_quote_age(self.ndx_cache.get(front, []), time.time()),
+                               "zero": zero, "week": week, "source": "optionsdata.ai"}
+
+    def _bank(self, now: datetime, exps: list[date]) -> None:
+        """Raw rows (rule 8): NDX contracts within ±5% of the forward, 0DTE + next expiry -> greeks_chain od_min."""
+        allc = [c for e in exps for c in self.ndx_cache.get(e.isoformat(), [])]
+        spot = ol.front_forward(allc)
+        if not spot:
+            return
+        ts = now.replace(second=0, microsecond=0)
+        rows = []
+        for c in allc:
+            k = c.get("strike")
+            if not k or abs(k / spot - 1) > 0.05 or c.get("right") not in ("C", "P"):
+                continue
+            rows.append({"symbol": "NDX", "ts": ts, "source": "od_min", "root": (c.get("root") or "")[:8],
+                         "expiry": date.fromisoformat(str(c["expiration"])), "strike": k, "cp": c["right"],
+                         "oi": int(c["oi"]) if c.get("oi") is not None else None,
+                         "volume": int(c["volume"]) if c.get("volume") is not None else None,
+                         "delta": c.get("delta"), "gamma": c.get("gamma"), "iv": c.get("iv"), "spot": round(spot, 2),
+                         "bid": c.get("bid"), "ask": c.get("ask"), "ingested_at": eastern_now()})
+        if rows:
+            with self.factory() as s:
+                upsert(s, GreeksChain, rows, ["symbol", "ts", "source", "root", "expiry", "strike", "cp"])
+
+    def snapshot(self) -> dict:
+        with self.lock:
+            return dict(self.out)
+
+
 class Collector:
     def __init__(self, factory) -> None:  # noqa: ANN001
         self.factory = factory
@@ -77,6 +196,7 @@ class Collector:
         self.status = "starting"
         self.last_write = 0.0
         self.n_secs = 0
+        self.worker: OptionsWorker | None = None
 
     # ── DB ──────────────────────────────────────────────────────────────────────────────────────────────
     def load_today(self) -> None:
@@ -141,6 +261,9 @@ class Collector:
         except Exception as exc:  # DB hiccup: keep the rows, try again next write; never silent
             log(f"DB write failed (kept for retry): {type(exc).__name__}: {str(exc)[:160]}")
         payload = et.build_live({s: (list(self.bars[s].values()), self.secs[s]) for s in SYMS}, now, self.status)
+        opt = self.worker.snapshot() if self.worker else {}
+        payload["opt"] = opt
+        payload["basis"] = basis(payload["symbols"], opt)
         tmp = OUT + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(payload, fh, separators=(",", ":"), allow_nan=False)
@@ -152,7 +275,25 @@ class Collector:
         self.write(eastern_now())
 
 
+def basis(syms: dict, opt: dict) -> dict:
+    """Future minus index (ES - SPX, NQ - NDX) from the newest prices - the page's "map to futures" shift."""
+    out = {}
+    for fut, idx in (("ES", "SPX"), ("NQ", "NDX")):
+        f, i = (syms.get(fut) or {}).get("last"), (opt.get(idx) or {}).get("spot")
+        out[fut] = round(f - i, 2) if f and i else None
+    return out
+
+
+def copy_page() -> None:
+    """scripts/cvxmap/auction_live_page.html -> data/auction_live.html (the cockpit Auction tab's frame)."""
+    try:
+        shutil.copyfile(PAGE_SRC, PAGE_OUT)
+    except OSError as exc:
+        log(f"page copy failed: {exc}")
+
+
 def run(once: bool = False) -> int:
+    copy_page()                                   # the Auction tab page, even on days the stream does not run
     now = eastern_now()
     if not is_trading_session(now.date()) or now.time() >= STOP_AT:
         log("es_stream: not a trading session or after 17:00 - nothing to do")
@@ -160,6 +301,8 @@ def run(once: bool = False) -> int:
     settings = get_settings()
     col = Collector(make_session_factory(settings))
     col.load_today()
+    col.worker = OptionsWorker(col.factory, settings)
+    col.worker.start()
     stop_at = time.monotonic() + 20 if once else None
     delay = 5.0
     with httpx.Client() as http:
