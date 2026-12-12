@@ -7,7 +7,12 @@
      2026-12-07 history ([stated] "if i select friday then i show me that or i select date or month range ... if i
      select some stock, i can see which date this unusal alert was there"): views Day / Range / Month / Stock, history
      back to 2026-06-18 from the end-of-day chain (rows marked EOD), unusual/stocks.json (stock -> its sessions) and
-     unusual/top_<YYYYMMDD>.json (the stock's highest-volume contracts that day, Unusual Whales-style). Phone first. -->
+     unusual/top_<YYYYMMDD>.json (the stock's highest-volume contracts that day, Unusual Whales-style). Phone first.
+     2026-12-11 ([stated] "unusual tab should has two subtab: one with live flow alert and second in demand that we created",
+     "live alert list need some better visual and if possible click on symbol open stock tab"): sub-tabs LIVE ALERTS (today:
+     tiles, PICK cards, newest-first alert stream with a NEW-since marker, chips PICKs / Big $250K+ / BUILD / All, refresh
+     every minute, tap a stock = cockpit Stock tab) and EXPLORE HISTORY (the Day / Range / Month / Stock views + all filters).
+     MOD-like is no longer shown as a badge or count - it stays only as an optional filter (PICK is the short list). -->
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Unusual contracts</title>
 <style>
@@ -71,7 +76,69 @@ table.top tr.hit td{background:#2A2205}.top .C{color:var(--longg)}.top .P{color:
 @media (max-width:700px){.fbtn{display:inline-block}.flt{display:none}header.open .flt{display:flex}.rule{display:none}header.open .rule{display:block}}
 @media (max-width:420px){.grid{grid-template-columns:1fr}.big b{font-size:21px}.mode button{padding:6px 9px;font-size:15px}
   table.top{font-size:14px}table.top th,table.top td{padding:4px 3px}.top .hide-s{display:none}}
+.subnav{display:flex;gap:0;position:sticky;top:0;z-index:3;background:var(--bg);border-bottom:1px solid var(--rule);padding:8px 14px 0}
+.subnav button{background:none;border:0;border-bottom:3px solid transparent;color:var(--ink);font-size:17px;font-weight:600;padding:8px 16px 9px;cursor:pointer}
+.subnav button[aria-selected="true"]{color:#fff;border-bottom-color:#3FD0FF}
+.subnav .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--longg);margin-right:7px;vertical-align:1px;box-shadow:0 0 0 0 #3DDC8466;animation:pulse 2s infinite}
+.subnav .dot.off{background:var(--mute);animation:none}
+@keyframes pulse{0%{box-shadow:0 0 0 0 #3DDC8488}70%{box-shadow:0 0 0 8px #3DDC8400}100%{box-shadow:0 0 0 0 #3DDC8400}}
+#hist header{top:47px}
+#live{padding:12px 14px 20px;max-width:1500px}
+.lhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin-bottom:10px}.lhead h1{font-size:24px}.lhead .asof b{color:#fff}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.tile{background:var(--pane);border:1px solid var(--rule);border-radius:12px;padding:10px 14px;cursor:pointer;text-align:left;color:#fff;font:inherit}
+.tile b{display:block;font-size:34px;line-height:1.1;font-weight:800}.tile span{font-size:15px;color:var(--ink)}
+.tile.on{border-color:#3FD0FF;box-shadow:0 0 0 2px #3FD0FF inset}.tile.pk b{color:#3FD0FF}.tile.bg b{color:var(--warn)}.tile.bd b{color:var(--violet)}
+.lh2{font-size:19px;margin:6px 0 8px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.lh2 small{font-size:14px;color:var(--ink);font-weight:400}
+.pcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;margin-bottom:18px}
+.pc{background:linear-gradient(180deg,#10284A,#0F1D36);border:2px solid #3FD0FF;border-radius:14px;padding:12px 16px}
+.pc .t{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.pc .lsym{font-size:30px}
+.pc .cc{font-size:20px;font-weight:700}.pc .cc.C{color:var(--longg)}.pc .cc.P{color:var(--shortg)}
+.pc .pr{font-size:36px;font-weight:800;margin:4px 0 2px}.pc .pr small{font-size:15px;color:var(--ink);font-weight:400;margin-left:6px}
+.pc .facts{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0}.pc .facts div{background:#0A1426;border-radius:8px;padding:5px 8px}
+.pc .facts b{display:block;font-size:19px}.pc .facts span{font-size:13px;color:var(--ink)}
+.pc .ft{font-size:15px;color:var(--ink)}.pc .ft b{color:#fff}
+.nopk{background:var(--pane);border:1px dashed var(--rule);border-radius:12px;padding:14px 16px;font-size:16px;color:var(--ink);margin-bottom:18px}
+.sbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:4px 0 8px}.sbar h2{font-size:19px;margin:0}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chips button{background:var(--pane);color:var(--ink);border:1px solid var(--rule);border-radius:999px;font-size:15px;padding:5px 13px;cursor:pointer}
+.chips button[aria-pressed="true"]{background:#3FD0FF;border-color:#3FD0FF;color:#04222E;font-weight:800}
+.lsym{font-weight:800;color:#fff;text-decoration:none;border-bottom:2px dotted #5C7DB8;cursor:pointer}.lsym:hover{border-bottom-color:#3FD0FF}
+.lsym::after{content:" \2197";font-size:.6em;color:#3FD0FF;vertical-align:.35em}
+.stream{display:flex;flex-direction:column;gap:6px}
+.ar{display:grid;grid-template-columns:62px minmax(0,1.5fr) minmax(150px,.8fr) minmax(160px,1fr) 130px;align-items:center;gap:6px 14px;
+  background:var(--pane);border:1px solid var(--rule);border-left:5px solid #4A5A7A;border-radius:10px;padding:8px 12px}
+.ar.C{border-left-color:var(--longg)}.ar.P{border-left-color:var(--shortg)}.ar.pk{background:#10284A;border-color:#3FD0FF;border-left-color:#3FD0FF}
+.ar .tm{font-size:17px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+.ar .who .lsym{font-size:22px}.ar .ctc{font-size:17px;font-weight:700;margin-left:8px}.ar .ctc.C{color:var(--longg)}.ar .ctc.P{color:var(--shortg)}
+.ar .sub2{display:block;font-size:14px;color:var(--ink);margin-top:1px}
+.ar .money b{font-size:22px;font-weight:800;display:block;line-height:1.15}.ar .money b.k{color:var(--ink);font-weight:700}.ar .money span{font-size:14px;color:var(--ink)}
+.ar .side .mbar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--bg)}
+.ar .side .mbar i{display:block}.ar .side .bu{background:var(--longg)}.ar .side .se{background:var(--shortg)}.ar .side .ot{background:#4A5A7A}
+.ar .side span{font-size:14px;color:var(--ink)}.ar .side span.u{color:var(--longg);font-weight:700}.ar .side span.s{color:var(--shortg);font-weight:700}
+.ar .tg{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end}.ar .tgi{display:none;gap:4px;margin-left:6px;vertical-align:3px}
+.ar.new{box-shadow:0 0 0 1px #FFD34D88 inset}.bdg.n{background:var(--warn);color:#2A2205}
+.newbar{display:flex;align-items:center;gap:10px;color:var(--warn);font-size:15px;font-weight:700;margin:2px 0}
+.newbar::before,.newbar::after{content:"";flex:1;height:2px;background:#FFD34D66}.newbar button{background:none;border:1px solid #FFD34D88;color:var(--warn);border-radius:999px;padding:2px 10px;font-size:14px;cursor:pointer}
+.more{margin:10px 0;background:var(--pane);color:#fff;border:1px solid var(--rule);border-radius:8px;font-size:16px;padding:8px 16px;cursor:pointer}
+.lnote{font-size:14px;color:var(--mute);margin-top:10px}
+@media (max-width:700px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.tile b{font-size:28px}
+  .ar{grid-template-columns:46px minmax(0,1fr) minmax(0,1fr);grid-template-areas:"tm who who" "tm money side";padding:8px 10px}
+  .ar .tm{grid-area:tm;align-self:start;font-size:15px;padding-top:4px}.ar .who{grid-area:who}.ar .tg{display:none}.ar .tgi{display:inline-flex}
+  .ar .ctc{font-size:15px;white-space:nowrap;margin-left:6px}
+  .ar .money{grid-area:money}.ar .side{grid-area:side;min-width:110px}.ar .money b{font-size:19px}.ar .who .lsym{font-size:20px}
+  .pc .pr{font-size:30px}.subnav button{padding:8px 12px 9px;font-size:16px}#hist header{top:45px}}
 </style></head><body>
+<nav class="subnav" role="tablist"><button type="button" role="tab" data-t="live" id="tLive"><i class="dot" id="lDot"></i>Live alerts</button><button type="button" role="tab" data-t="hist" id="tHist">Explore history</button></nav>
+<section id="live" hidden>
+  <div class="lhead"><h1>Live alerts</h1><span class="asof" id="lAsof"></span></div>
+  <div class="tiles" id="lTiles"></div>
+  <h2 class="lh2">PICKs today <small>the short list: biggest line per stock, 5&times;+ open interest, 15%+ out of the money, 30&ndash;150 days, $250K+, big for the stock, no earnings near, mostly bought</small></h2>
+  <div id="lPicks"></div>
+  <div class="sbar"><h2>Alert stream</h2><div class="chips" id="lChips"><button type="button" data-c="pick">PICKs</button><button type="button" data-c="big">Big $250K+</button><button type="button" data-c="build">BUILD</button><button type="button" data-c="all">All</button></div><span class="asof" id="lCnt"></span></div>
+  <div class="stream" id="lStream"></div>
+  <div class="lnote">Newest first. Tap a stock to open it on the Stock tab. Flagged = one contract &ge; 100 lots, &ge; 3&times; its open interest and &ge; 5% of the stock&rsquo;s normal day. Bought / sold from the trade side (ask / bid). Display only, not a signal.</div>
+</section>
+<div id="hist" hidden>
 <header>
   <div class="t1"><h1>Unusual contracts</h1>
     <div class="mode" role="group" aria-label="View"><button type="button" data-m="day">Day</button><button type="button" data-m="range">Range</button><button type="button" data-m="month">Month</button><button type="button" data-m="stock">Stock</button></div>
@@ -92,16 +159,17 @@ table.top tr.hit td{background:#2A2205}.top .C{color:var(--longg)}.top .P{color:
     <label><select id="fCp"><option value="">Calls + puts</option><option value="C">Calls</option><option value="P">Puts</option></select></label>
     <label><select id="fLean"><option value="">Any side</option><option value="buy">Mostly bought</option><option value="sell">Mostly sold</option></select></label>
     <label title="v2 short list: the biggest line per stock that is 5x+ open interest, 15%+ out of the money, 30-150 days, $250K+, big for the stock, no earnings near, mostly bought"><input type="checkbox" id="fPick"> <b>Picks only</b></label>
-    <label><input type="checkbox" id="fMod"> MOD-like only</label>
+    <label title="Old 0-8 score (6+ = looked like the MOD buying before deal news). Too many hits on a live day, so it is only a filter now - PICK is the short list."><input type="checkbox" id="fMod"> MOD-like 6+ (old score)</label>
     <label>Checks &ge; <select id="fConf"><option value="0">any</option><option value="3">3 of 5</option><option value="4">4 of 5</option><option value="5">5 of 5</option></select></label>
     <label><input type="checkbox" id="fBuild"> BUILD only</label>
     <label><input type="checkbox" id="fOne"> One per stock</label>
     <label><input type="search" id="fSym" placeholder="Stock" aria-label="Stock"></label>
-    <label>Sort <select id="fSort"><option value="x">&times; open interest</option><option value="lots">Lots</option><option value="prem">Premium</option><option value="pct">% of normal day</option><option value="inf">MOD-like score</option><option value="conf">Checks met</option><option value="pk">Busiest minute</option><option value="tf">Newest flag</option></select></label>
+    <label>Sort <select id="fSort"><option value="x">&times; open interest</option><option value="lots">Lots</option><option value="prem">Premium</option><option value="pct">% of normal day</option><option value="inf">PICKs first, then premium</option><option value="conf">Checks met</option><option value="pk">Busiest minute</option><option value="tf">Newest flag</option></select></label>
     <span class="cnt" id="cnt"></span>
   </div>
 </header>
 <main><div class="strip" id="strip"></div><div id="sum" class="sum"></div><div class="grid" id="grid"></div></main>
+</div>
 <script>
 var STOCKTAB=false;try{STOCKTAB=window.parent!==window&&typeof window.parent.cockpitOpenStock==="function";}catch(_){}
 "use strict";
@@ -128,27 +196,22 @@ function card(r){
   const eod=r.src==="eod", sig=(r.buy||0)+(r.sell||0), oth=Math.max(0,r.lots-sig), w=v=>(100*(v||0)/Math.max(1,r.lots)).toFixed(1)+"%";
   const nx=r.oi_read?`<span class="bdg ${r.oi_read==="opened"?"o":r.oi_read==="closed"?"c":"m"}" title="Open interest the next day: ${num(r.oi_next)} (was ${num(r.oi)})">NEXT DAY: ${r.oi_read.toUpperCase()}</span>`:"";
   const otm=r.otm==null?"":r.otm>=0?`${Math.round(r.otm)}% out of the money`:`${Math.round(-r.otm)}% in the money`;
-  const mod=(r.inf||0)>=6, tg=(r.inf_tags||"").split(",").filter(Boolean);
   const ck=(ok,txt,tip)=>`<span class="${ok?"y":"n"}" title="${esc(tip)}">${ok?"✓":"·"} ${txt}</span>`;
   const lvl=[r.gl!=null?"gamma "+r.gl:"",r.vl!=null?"vanna "+r.vl:""].filter(Boolean).join(" · ");
   const lvlOk=r.spot&&[r.gl,r.vl].some(v=>v!=null&&v>Math.min(r.spot,r.k)&&v<=Math.max(r.spot,r.k));
   const mktOk=r.mkt?(r.cp==="C"?r.mkt!=="red":r.mkt!=="green"):false;
   const nxt=(v,l)=>v==null?"":`${l} <span class="${v>=0?"up":"dn"}">${v>=0?"+":""}${(+v).toFixed(1)}%</span>`;
-  const keys=eod?Object.keys(TAG).filter(t=>t!=="single"):Object.keys(TAG);
-  return `<div class="card${r.pick?" pk":mod?" mod":r.build?" build":""}"><div class="l1">`+(r._d&&MODE!=="day"?`<span class="dt">${dayTxt(r._d)}</span>`:"")+
+  return `<div class="card${r.pick?" pk":r.build?" build":""}"><div class="l1">`+(r._d&&MODE!=="day"?`<span class="dt">${dayTxt(r._d)}</span>`:"")+
     `<a class="sym slink" data-s="${esc(r.s)}" data-d="${esc(r._d||DAY||"")}" title="Every day ${esc(r.s)} had flags, and its busiest contracts">${esc(r.s)}</a>${STOCKTAB?`<button class="tostock" data-stock="${esc(r.s)}" title="Open ${esc(r.s)} on the cockpit Stock tab (everything we store)">&#8599;</button>`:""}<span class="ct ${r.cp}">${expTxt(r.exp)} &middot; ${r.k} ${r.cp==="C"?"Call":"Put"}</span>`+
     (r.root!==r.s?`<span class="bdg m" title="Adjusted contract (root ${esc(r.root)}): its deliverable is not 100 plain shares">ADJ ${esc(r.root)}</span>`:"")+
     (eod?`<span class="bdg e" title="History from the end-of-day chain (before the live count began 12/07): premium from the closing mid; no busiest minute, trades count or spread legs; bought / sold only from prints of $25K or more (kept since 9/22).">EOD</span>`:"")+
     (r.pick?`<span class="bdg p" title="PICK (v2): the biggest line for this stock today that passed all of: 5x+ open interest, 15%+ out of the money, 30-150 days, $250K+ premium, big for the stock, no earnings within 30 days${eod?"":", 60%+ of the signed lots bought"}. A short list to look at, not a signal.">PICK</span>`:"")+
-    (mod?`<span class="bdg x" title="MOD-like pattern ${r.inf}/8: ${esc(tg.map(t=>TAG[t]||t).join(", "))}. The look of buying before unscheduled news - a pattern, not proof.">MOD-LIKE ${r.inf}/8</span>`:"")+
     (r.build?`<span class="bdg b" title="Flagged on the session before, or this line traded more than its open interest on an earlier day this week (${r.acc||0} day${r.acc===1?"":"s"}): someone keeps adding">BUILD</span>`:"")+nx+`</div>`+
     `<div class="big"><div><b>${num(r.lots)}</b><span>lots ${r._d&&r._d!==today()?"that day":"today"}</span></div><div>${r.oi?`<b>${(+r.x_oi||0).toFixed(1)}&times;</b><span>open interest ${num(r.oi)}</span>`:`<b>NEW</b><span>no open interest before</span>`}</div>`+
     `<div><b>${r.pct==null?"–":Math.round(r.pct)+"%"}</b><span>of ${esc(r.s)}&rsquo;s normal day${r.vol20?" ("+num(r.vol20)+")":""}</span></div></div>`+
     `<div class="bar" title="Bought = traded at the ask, sold = at the bid, grey = in between or not seen"><i class="bu" style="width:${w(r.buy)}"></i><i class="ot" style="width:${w(oth)}"></i><i class="se" style="width:${w(r.sell)}"></i></div>`+
     (r.buy||r.sell?`<div class="bl"><span class="u">${num(r.buy)} bought${r.buy_pct!=null?" ("+r.buy_pct+"%)":""}</span>${eod?`<span>(prints &ge; $25K only)</span>`:""}<span class="s">${num(r.sell||0)} sold</span></div>`
       :`<div class="bl"><span>Side not seen${eod?" (EOD history: no $25K+ prints on this line)":" (no trade sides kept for this line)"}</span></div>`)+
-    (mod?`<div class="why">MOD-like: ${esc(tg.map(t=>TAG[t]||t).join(" · "))}`+
-      (keys.some(t=>!tg.includes(t))?` <span class="miss">· not met: ${esc(keys.filter(t=>!tg.includes(t)).map(t=>TAG[t]).join(" · "))}</span>`:"")+(eod?` <span class="miss">· single leg not known in EOD history</span>`:"")+`</div>`:"")+
     (r.conf!=null?`<div class="chk">`+ck(true,"Flow","Flagged: size, open interest and share of the stock's day")+
       ck(r.trend_ok,"Trend",r.trend||"no daily bars")+ck(mktOk,"Market","Market gate: "+(r.mkt||"–"))+
       ck(lvlOk,"Levels",lvl?("Biggest "+lvl+" - counts when one sits between the price and the strike"):"no chain levels")+
@@ -168,11 +231,11 @@ function filt(all,rule){
   let rows=all.filter(r=>r.lots>=L&&(+r.x_oi||0)>=X&&(r.pct==null?r.lots>=nb:r.pct>=P)&&(+r.prem||0)>=M&&(!C||r.cp===C)&&(!B||r.build)&&
     (!S||r.s.indexOf(S)===0)&&(!LE||(r.buy_pct!=null&&(LE==="buy"?r.buy_pct>=60:r.buy_pct<=40)))&&
     (r.dte||0)>=DT&&(OT===""||(r.otm!=null&&r.otm>=+OT))&&(r.pk_pct||0)>=PK&&(!MO||(r.inf||0)>=6)&&(!PI||r.pick)&&(r.conf||0)>=CF);
-  const key={x:r=>+r.x_oi||0,lots:r=>r.lots,prem:r=>+r.prem||0,pct:r=>+r.pct||0,pk:r=>+r.pk_pct||0,inf:r=>(r.pick?1e9:0)+(r.inf||0)*1e6+(+r.x_oi||0),conf:r=>(r.conf||0)*1e6+(+r.x_oi||0),tf:r=>(r._d||"")+(r.tf||"")}[SO]||(r=>+r.x_oi||0);
+  const key={x:r=>+r.x_oi||0,lots:r=>r.lots,prem:r=>+r.prem||0,pct:r=>+r.pct||0,pk:r=>+r.pk_pct||0,inf:r=>(r.pick?1e12:0)+(+r.prem||0),conf:r=>(r.conf||0)*1e6+(+r.x_oi||0),tf:r=>(r._d||"")+(r.tf||"")}[SO]||(r=>+r.x_oi||0);
   rows.sort((a,b)=>{ const ka=key(a), kb=key(b); return ka<kb?1:ka>kb?-1:(b._d||"")<(a._d||"")?-1:1; });
   if(ONE){ const seen=new Set(); rows=rows.filter(r=>{ if(seen.has(r.s)) return false; seen.add(r.s); return true; }); }
   return rows; }
-function countTxt(n,of,ml,bd,pk){ return `${n} of ${of} shown`+(pk?` · ${pk} pick${pk===1?"":"s"}`:"")+(ml?` · ${ml} MOD-like`:"")+(bd?` · ${bd} BUILD`:"")+(val("fPick")?" · Picks only is on":""); }
+function countTxt(n,of,ml,bd,pk){ return `${n} of ${of} shown`+(pk?` · ${pk} pick${pk===1?"":"s"}`:"")+(bd?` · ${bd} BUILD`:"")+(val("fPick")?" · Picks only is on":""); }
 function setMode(m){ MODE=m; sv("mode",m); document.querySelectorAll(".mode button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.m===m)));
   $("pDay").hidden=m!=="day"; $("pRange").hidden=m!=="range"; $("pMonth").hidden=m!=="month"; $("pStock").hidden=m!=="stock"; refresh(); }
 function rangeDays(){ const all=(IDX&&IDX.days||[]).map(x=>x.day);
@@ -181,7 +244,7 @@ function rangeDays(){ const all=(IDX&&IDX.days||[]).map(x=>x.day);
 function stripSvg(days,by){
   const W=Math.max(days.length*14,300), H=64, mx=Math.max(1,...days.map(d=>(by[d]||{}).n||0)), bw=W/days.length;
   return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Flags per session">`+[...days].reverse().map((d,i)=>{ const v=by[d]||{n:0,m:0}, h=Math.max(1,(H-14)*v.n/mx);
-    return `<g data-d="${d}"><rect x="${i*bw+1}" y="${H-12-h}" width="${Math.max(2,bw-2)}" height="${h}" fill="${v.p?"#3FD0FF":v.m?"#FFD34D":"#5C7DB8"}"><title>${dayTxt(d)}: ${v.n} shown${v.p?", "+v.p+" picks":""}${v.m?", "+v.m+" MOD-like":""} - tap for that day</title></rect><rect x="${i*bw}" y="0" width="${bw}" height="${H}" fill="transparent"/></g>`; }).join("")+`</svg>`; }
+    return `<g data-d="${d}"><rect x="${i*bw+1}" y="${H-12-h}" width="${Math.max(2,bw-2)}" height="${h}" fill="${v.p?"#3FD0FF":"#5C7DB8"}"><title>${dayTxt(d)}: ${v.n} shown${v.p?", "+v.p+" picks":""} - tap for that day</title></rect><rect x="${i*bw}" y="0" width="${bw}" height="${H}" fill="transparent"/></g>`; }).join("")+`</svg>`; }
 async function drawRange(){
   const days=rangeDays(), g=$("grid");
   if(!days.length){ $("strip").innerHTML=""; $("sum").innerHTML=""; g.innerHTML=`<div class="none">No sessions on file in this range.</div>`; return; }
@@ -191,7 +254,7 @@ async function drawRange(){
   const rows=filt(all,js[0]&&js[0].rule), by={}, names={};
   rows.forEach(r=>{ const b=by[r._d]=by[r._d]||{n:0,m:0,p:0}; b.n++; if((r.inf||0)>=6) b.m++; if(r.pick) b.p++; names[r.s]=(names[r.s]||0)+1; });
   const topN=Object.entries(names).sort((a,b)=>b[1]-a[1]).slice(0,6);
-  $("strip").innerHTML=stripSvg(use,by)+`<div class="cap">Flags shown per session (blue = has a pick, gold = MOD-like). Tap a bar for that day.</div>`;
+  $("strip").innerHTML=stripSvg(use,by)+`<div class="cap">Flags shown per session (blue = has a pick). Tap a bar for that day.</div>`;
   $("sum").innerHTML=`<b>${num(rows.length)}</b> flags shown across <b>${use.length}</b> session${use.length===1?"":"s"} (${dayTxt(use[use.length-1])} – ${dayTxt(use[0])})`+
     (days.length>use.length?` · only the newest ${MAXS} sessions loaded`:"")+(topN.length?` · most often: `+topN.map(([s,n])=>`<a class="slink" data-s="${esc(s)}">${esc(s)}</a> ${n}`).join(", "):"");
   $("cnt").textContent=countTxt(rows.length,all.length,rows.filter(r=>(r.inf||0)>=6).length,rows.filter(r=>r.build).length,rows.filter(r=>r.pick).length);
@@ -207,7 +270,7 @@ async function openDay(sym,d,el){
   body.innerHTML=`<div class="l3">Loading…</div>`;
   const [j,t]=await Promise.all([getDay(d,d===today()),getTop(d)]);
   const rows=(j.rows||[]).filter(r=>r.s===sym).map(r=>Object.assign(r,{_d:d}));
-  rows.sort((a,b)=>((b.pick?1:0)-(a.pick?1:0))||((b.inf||0)-(a.inf||0))||((+b.prem||0)-(+a.prem||0)));
+  rows.sort((a,b)=>((b.pick?1:0)-(a.pick?1:0))||((+b.prem||0)-(+a.prem||0)));
   const hits=new Set(rows.map(r=>r.exp+"|"+r.k+"|"+r.cp));
   body.innerHTML=topHtml(t,sym,hits)+`<div class="grid">${rows.map(card).join("")}</div>`; }
 async function drawStock(){
@@ -217,9 +280,9 @@ async function drawStock(){
   const h=STOCKS[sym]||[]; $("fBtn").textContent="Filters"; $("cnt").textContent="";
   if(!h.length){ $("sum").innerHTML=""; g.innerHTML=`<div class="none">No unusual contracts on file for ${esc(sym)}.</div>`; return; }
   const ml=h.filter(x=>x[2]).length, np=h.filter(x=>x[5]).length;
-  $("sum").innerHTML=`<b>${esc(sym)}</b> had unusual contracts on <b>${h.length}</b> session${h.length===1?"":"s"}`+(np?` · a pick on <b>${np}</b>`:"")+(ml?` · MOD-like on <b>${ml}</b>`:"")+` · newest first, tap a day`;
+  $("sum").innerHTML=`<b>${esc(sym)}</b> had unusual contracts on <b>${h.length}</b> session${h.length===1?"":"s"}`+(np?` · a pick on <b>${np}</b>`:"")+` · newest first, tap a day`;
   if(!OPEN||OPEN[0]!==sym) OPEN=[sym,h[0][0]];
-  g.innerHTML=`<div class="hist">`+h.map(([d,n,m,b,best,pk])=>`<div class="hrow${OPEN[1]===d?" open":""}" data-d="${d}"><div class="hh"><b>${dayTxt(d)}</b><span>${d.slice(0,4)}</span><span>${n} flag${n===1?"":"s"}</span>${pk?`<span class="p">PICK</span>`:""}${m?`<span class="m">${m} MOD-like</span>`:""}${b?`<span class="bb">${b} BUILD</span>`:""}${best!=null?`<span>best ${best}/8</span>`:""}</div>${OPEN[1]===d?`<div class="hbody"></div>`:""}</div>`).join("")+`</div>`;
+  g.innerHTML=`<div class="hist">`+h.map(([d,n,m,b,best,pk])=>`<div class="hrow${OPEN[1]===d?" open":""}" data-d="${d}"><div class="hh"><b>${dayTxt(d)}</b><span>${d.slice(0,4)}</span><span>${n} flag${n===1?"":"s"}</span>${pk?`<span class="p">PICK</span>`:""}${b?`<span class="bb">${b} BUILD</span>`:""}</div>${OPEN[1]===d?`<div class="hbody"></div>`:""}</div>`).join("")+`</div>`;
   g.style.display="block"; const el=g.querySelector(".hrow.open"); if(el) openDay(sym,OPEN[1],el); }
 function fillList(){ $("stockList").innerHTML=Object.keys(STOCKS||{}).sort().map(s=>`<option value="${esc(s)}">`).join(""); }
 async function drawDay(){
@@ -237,7 +300,7 @@ async function refresh(){ if(BUSY) return; BUSY=true; const g=$("grid"); g.style
   catch(e){ g.innerHTML=`<div class="none">Could not load: ${esc(e)}</div>`; } BUSY=false; }
 async function loadIdx(){ try{ IDX=await get("unusual/index.json"); }catch(e){ IDX={days:[]}; }
   const ds=IDX.days||[], sel=$("day"), cur=DAY;
-  sel.innerHTML=ds.map(x=>`<option value="${x.day}">${dayTxt(x.day)}${x.day.slice(0,4)!==today().slice(0,4)?" "+x.day.slice(0,4):""}${x.n!=null?" · "+x.n+" flagged":""}${x.picks?" · "+x.picks+" pick"+(x.picks===1?"":"s"):""}${x.modlike?" · "+x.modlike+" MOD-like":""}</option>`).join("");
+  sel.innerHTML=ds.map(x=>`<option value="${x.day}">${dayTxt(x.day)}${x.day.slice(0,4)!==today().slice(0,4)?" "+x.day.slice(0,4):""}${x.n!=null?" · "+x.n+" flagged":""}${x.picks?" · "+x.picks+" pick"+(x.picks===1?"":"s"):""}</option>`).join("");
   const months=[...new Set(ds.map(x=>x.day.slice(0,7)))], mcur=$("month").value||ld("month","");
   $("month").innerHTML=months.map(m=>`<option value="${m}">${MON[+m.slice(5)-1]} ${m.slice(0,4)}</option>`).join("");
   if(months.length) $("month").value=months.includes(mcur)?mcur:months[0];
@@ -253,7 +316,7 @@ $("day").addEventListener("change",()=>{ DAY=$("day").value; refresh(); });
 ["rFrom","rTo"].forEach(k=>$(k).addEventListener("change",()=>{ sv(k,$(k).value); refresh(); }));
 $("month").addEventListener("change",()=>{ sv("month",$("month").value); refresh(); });
 $("stock").value=ld("stock",""); $("stock").addEventListener("change",()=>{ $("stock").value=$("stock").value.trim().toUpperCase(); sv("stock",$("stock").value); OPEN=null; refresh(); });
-function goStock(s,d){ $("stock").value=s; sv("stock",s); OPEN=d?[s,d]:null; setMode("stock"); }
+function goStock(s,d){ $("stock").value=s; sv("stock",s); OPEN=d?[s,d]:null; if(TAB!=="hist") setTab("hist",true); setMode("stock"); }
 $("grid").addEventListener("click",e=>{ const a=e.target.closest(".slink"); if(a){ e.preventDefault(); goStock(a.dataset.s,a.dataset.d||null); return; }
   const hh=e.target.closest(".hh"); if(hh){ const row=hh.parentElement, sym=$("stock").value.trim().toUpperCase(), d=row.dataset.d;
     if(OPEN&&OPEN[1]===d){ OPEN=[sym,null]; row.classList.remove("open"); const b=row.querySelector(".hbody"); if(b) b.remove(); return; }
@@ -262,11 +325,67 @@ $("grid").addEventListener("click",e=>{ const a=e.target.closest(".slink"); if(a
 $("sum").addEventListener("click",e=>{ const a=e.target.closest(".slink"); if(a){ e.preventDefault(); goStock(a.dataset.s,null); } });
 $("strip").addEventListener("click",e=>{ const gg=e.target.closest("g[data-d]"); if(gg){ DAY=gg.dataset.d; $("day").value=DAY; setMode("day"); } });
 try{ if(window.top!==window.self) $("full").hidden=false; }catch(e){ $("full").hidden=false; }
-(async()=>{ await loadIdx(); setMode(["day","range","month","stock"].includes(MODE)?MODE:"day"); })();
-setInterval(async()=>{ if(document.visibilityState!=="visible") return; const wasLatest=IDX&&IDX.days&&IDX.days[0]&&DAY===IDX.days[0].day;
+(async()=>{ await loadIdx(); setTab(ld("tab","live")==="hist"?"hist":"live"); })();
+setInterval(async()=>{ if(document.visibilityState!=="visible"||TAB!=="hist") return; const wasLatest=IDX&&IDX.days&&IDX.days[0]&&DAY===IDX.days[0].day;
   await loadIdx(); if(MODE==="day"&&wasLatest&&IDX.days[0]){ DAY=IDX.days[0].day; $("day").value=DAY; }
   if(MODE==="day"?DAY===today():MODE!=="stock"&&rangeDays().includes(today())) refresh();
   if(MODE==="stock"&&++TICK%10===0){ STOCKS=null; refresh(); } else if(MODE==="stock"&&OPEN&&OPEN[1]===today()) refresh(); }, 60000);
+
+/* ===== 2026-12-11 LIVE ALERTS sub-tab: today's flags, newest first ===== */
+let TAB="live", LCHIP=ld("lchip","big"), LJ=null, LSHOW=120, LBUSY=false;
+const LCH={pick:r=>r.pick,big:r=>(+r.prem||0)>=250000,build:r=>r.build,all:()=>true};
+function setTab(t,noDraw){ TAB=t; sv("tab",t); $("live").hidden=t!=="live"; $("hist").hidden=t!=="hist";
+  $("tLive").setAttribute("aria-selected",String(t==="live")); $("tHist").setAttribute("aria-selected",String(t==="hist"));
+  if(t!=="live") markSeen(); if(noDraw) return; if(t==="live") drawLive(); else setMode(["day","range","month","stock"].includes(MODE)?MODE:"day"); }
+function openSym(sym){ if(STOCKTAB){ try{ parent.cockpitOpenStock(sym); return; }catch(_){} } goStock(sym,null); }
+const seenKey=()=>"seen_"+(LJ&&LJ.day||""), newestTf=rows=>rows.reduce((m,r)=>r.tf&&r.tf>m?r.tf:m,"");
+function markSeen(){ if(LJ&&LJ.day===today()) sv(seenKey(),newestTf(LJ.rows||[])); }
+const otmTxt=r=>r.otm==null?"":r.otm>=0?`${Math.round(r.otm)}% out`:`${Math.round(-r.otm)}% in`;
+const ctTxt=r=>`${expTxt(r.exp)} ${(+r.k)%1?(+r.k).toFixed(1):(+r.k)}${r.cp}`;
+function sideHtml(r){ const sg=(r.buy||0)+(r.sell||0), w=v=>(100*(v||0)/Math.max(1,r.lots)).toFixed(1)+"%";
+  const t=r.buy_pct==null?`<span>side not seen</span>`:r.buy_pct>=60?`<span class="u">${r.buy_pct}% bought</span>`:r.buy_pct<=40?`<span class="s">${100-r.buy_pct}% sold</span>`:`<span>mixed · ${r.buy_pct}% bought</span>`;
+  return `<div class="mbar"><i class="bu" style="width:${w(r.buy)}"></i><i class="ot" style="width:${w(Math.max(0,r.lots-sg))}"></i><i class="se" style="width:${w(r.sell)}"></i></div>${t}`; }
+function pickCard(r){ return `<div class="pc"><div class="t"><a class="lsym" data-s="${esc(r.s)}" title="Open ${esc(r.s)} on the Stock tab">${esc(r.s)}</a><span class="cc ${r.cp}">${esc(ctTxt(r))}</span><span class="bdg p">PICK</span>${r.build?`<span class="bdg b">BUILD</span>`:""}</div>
+  <div class="pr">${usd(r.prem)}<small>premium · flagged ${esc(r.tf||"–")} ET</small></div>
+  <div class="facts"><div><b>${num(r.lots)}</b><span>lots</span></div><div><b>${r.oi?(+r.x_oi).toFixed(1)+"×":"NEW"}</b><span>open interest ${num(r.oi||0)}</span></div><div><b>${r.pct==null?"–":Math.round(r.pct)+"%"}</b><span>of its normal day</span></div>
+  <div><b>${esc(otmTxt(r)||"–")}</b><span>of the money</span></div><div><b>${r.dte??"–"}</b><span>days left</span></div><div><b>${r.buy_pct==null?"–":r.buy_pct+"%"}</b><span>bought</span></div></div>
+  <div class="ft">Stock <b>$${(+r.spot||0).toFixed(2)}</b>${r.px?` · paid <b>$${(+r.px).toFixed(2)}</b>`:""}${r.iv!=null?` · IV <b>${r.iv}%</b>`:""}${r.trend?` · ${esc(r.trend)}`:""}${r.inv!=null?` · thesis wrong ${r.cp==="C"?"below":"above"} <b>$${r.inv}</b>`:""}</div></div>`; }
+function alertRow(r,isNew){ const big=(+r.prem||0)>=250000, tags=`${isNew?`<span class="bdg n">NEW</span>`:""}${r.pick?`<span class="bdg p">PICK</span>`:""}${r.build?`<span class="bdg b">BUILD</span>`:""}${r.root!==r.s?`<span class="bdg m">ADJ</span>`:""}`;
+  return `<div class="ar ${r.cp}${r.pick?" pk":""}${isNew?" new":""}"><div class="tm">${esc(r.tf||"–")}</div>
+  <div class="who"><a class="lsym" data-s="${esc(r.s)}" title="Open ${esc(r.s)} on the Stock tab">${esc(r.s)}</a><span class="ctc ${r.cp}">${esc(ctTxt(r))}</span><span class="tgi">${tags}</span><span class="sub2">${[otmTxt(r),r.dte!=null?r.dte+" days":"",r.spot?"stock $"+(+r.spot).toFixed(2):""].filter(Boolean).join(" · ")}</span></div>
+  <div class="money"><b class="${big?"":"k"}">${usd(r.prem)}</b><span>${num(r.lots)} lots · ${r.oi?(+r.x_oi).toFixed(1)+"× OI":"new line"}</span></div>
+  <div class="side">${sideHtml(r)}</div>
+  <div class="tg">${tags}</div></div>`; }
+async function drawLive(){ if(LBUSY) return; LBUSY=true;
+  try{ const d0=IDX&&IDX.days&&IDX.days[0]&&IDX.days[0].day, isToday=d0===today();
+    $("lDot").classList.toggle("off",!isToday);
+    if(!d0){ $("lTiles").innerHTML=""; $("lPicks").innerHTML=""; $("lStream").innerHTML=`<div class="none">No days on file yet. The feed writes from 09:31 ET on market days.</div>`; return; }
+    LJ=await getDay(d0,isToday); const rows=(LJ.rows||[]).filter(r=>r.src!=="eod");
+    const late=isToday&&LJ.gen&&(Date.now()-Date.parse(LJ.gen+"-05:00")>5*60e3)&&new Date().getHours()<17;
+    $("lAsof").innerHTML=isToday?`<b>${dayTxt(d0)}</b> · updated <b>${esc(LJ.asof||"–")} ET</b> · refreshes every minute${late?` <span class="warn">no update for 5+ min</span>`:""}`
+      :`Last session <b>${dayTxt(d0)}</b> (final). Live flags start 09:31 ET on the next market day.`;
+    const n={all:rows.length,pick:rows.filter(LCH.pick).length,big:rows.filter(LCH.big).length,build:rows.filter(LCH.build).length};
+    $("lTiles").innerHTML=[["all","","Flags "+(isToday?"today":"that day")],["pick","pk","PICKs"],["big","bg","Big $250K+"],["build","bd","BUILD (adding again)"]]
+      .map(([k,c,l])=>`<button type="button" class="tile ${c}${LCHIP===k?" on":""}" data-c="${k}"><b>${num(n[k])}</b><span>${l}</span></button>`).join("");
+    const pk=rows.filter(r=>r.pick).sort((a,b)=>(+b.prem||0)-(+a.prem||0));
+    $("lPicks").innerHTML=pk.length?`<div class="pcards">${pk.map(pickCard).join("")}</div>`:`<div class="nopk">No PICK ${isToday?"yet today":"that day"}. Most days have 0&ndash;7. The stream below still shows every flag.</div>`;
+    document.querySelectorAll("#lChips button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.c===LCHIP)));
+    const seen=isToday?ld(seenKey(),""):"", st=rows.filter(LCH[LCHIP]||LCH.all).sort((a,b)=>(b.tf||"").localeCompare(a.tf||"")||((+b.prem||0)-(+a.prem||0)));
+    if(isToday&&!seen) sv(seenKey(),newestTf(rows));
+    const isN=r=>!!(seen&&r.tf&&r.tf>seen), nNew=st.filter(isN).length;
+    $("lCnt").textContent=`${st.length} shown`;
+    let h="", put=false;
+    st.slice(0,LSHOW).forEach(r=>{ const nw=isN(r); if(nNew&&!nw&&!put){ h+=`<div class="newbar">&#9650; ${nNew} new since ${esc(seen)}<button type="button" id="lSeen">mark seen</button></div>`; put=true; } h+=alertRow(r,nw); });
+    if(nNew&&!put) h+=`<div class="newbar">&#9650; ${nNew} new since ${esc(seen)}<button type="button" id="lSeen">mark seen</button></div>`;
+    if(st.length>LSHOW) h+=`<button type="button" class="more" id="lMore">Show ${Math.min(120,st.length-LSHOW)} more (${st.length-LSHOW} left)</button>`;
+    $("lStream").innerHTML=st.length?h:`<div class="none">${rows.length?"Nothing in this view yet - try All.":"No contract flagged"+(isToday?" yet today.":" that day.")}</div>`;
+  }catch(e){ $("lStream").innerHTML=`<div class="none">Could not load: ${esc(e)}</div>`; } finally{ LBUSY=false; } }
+document.querySelectorAll(".subnav button").forEach(b=>b.addEventListener("click",()=>setTab(b.dataset.t)));
+$("live").addEventListener("click",e=>{ const a=e.target.closest(".lsym"); if(a){ e.preventDefault(); openSym(a.dataset.s); return; }
+  const c=e.target.closest("[data-c]"); if(c){ LCHIP=c.dataset.c; sv("lchip",LCHIP); LSHOW=120; drawLive(); return; }
+  if(e.target.id==="lSeen"){ markSeen(); drawLive(); return; } if(e.target.id==="lMore"){ LSHOW+=120; drawLive(); } });
+document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="hidden"&&TAB==="live") markSeen(); });
+setInterval(async()=>{ if(document.visibilityState!=="visible"||TAB!=="live") return; await loadIdx(); drawLive(); }, 60000);
 
 /* 2026-12-10 Stock tab: inside the cockpit, the arrow next to a ticker opens that stock on the Stock tab */
 document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest(".tostock");if(!b)return;e.preventDefault();e.stopPropagation();try{parent.cockpitOpenStock(b.dataset.stock);}catch(_){}},true);

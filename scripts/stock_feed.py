@@ -229,8 +229,8 @@ def ai_facts(sym: str, scr: dict, det: dict) -> list[tuple[str, str]]:
         f.append(("flip", "Flip watch on: " + ", ".join({"drop": "price down 5%+ in 3 days",
                   "skew": "skew let go of puts", "calls": "calls building vs puts"}[k] for k in on) + "."))
     if scr.get("un"):
-        f.append(("unusual", f"{scr['un']} unusual option contracts flagged on the last session; best MOD-like "
-                             f"score {scr.get('mod')}{' (a PICK)' if scr.get('pk') else ''}."))
+        f.append(("unusual", f"{scr['un']} unusual option contracts flagged on the last session"
+                             f"{'; one is a PICK (short list)' if scr.get('pk') else ''}."))
     if scr.get("dk") is not None:
         f.append(("dark", f"Dark pool short ratio {scr['dk']} (z {scr.get('dkz')})."))
     if scr.get("cs") is not None:
@@ -278,12 +278,13 @@ def parse_ai(text: str, allowed: Iterable[str]) -> list[list[str]]:
 
 
 def screen_filter_ai(screen: Sequence[dict], watch: Iterable[str], cap: int = AI_MAX) -> list[str]:
-    """Tonight's AI list: watchlist first, then alerts (PICK, MOD-like 6+, 2+ flip checks, 5%+ day), capped."""
+    """Tonight's AI list: watchlist first, then alerts (PICK, 2+ flip checks, 5%+ day), capped. 2026-12-11: MOD-like
+    dropped as a trigger (100-500 a live day = noise), PICK is the unusual-flow trigger."""
     by = {x["s"]: x for x in screen}
     out = [s for s in watch if s in by]
 
     def alert(x: dict) -> float:
-        return ((x.get("pk") and 4) or 0) + ((x.get("mod") or 0) >= 6) * 3 + ((x.get("fwn") or 0) >= 2) * 2 \
+        return ((x.get("pk") and 4) or 0) + ((x.get("fwn") or 0) >= 2) * 2 \
             + (abs(x.get("r1") or 0) >= 5) * 1 + abs(x.get("r1") or 0) / 100
 
     rest = sorted((x for x in screen if x["s"] not in out and alert(x) >= 1), key=alert, reverse=True)
@@ -442,7 +443,8 @@ def read_chunk(s, syms: list[str], day: date) -> dict:  # noqa: ANN001
                    sell_notional FROM tas_daily_flow WHERE trade_date >= :f AND trade_date <= :d
                    AND root = ANY(:syms)""", syms=syms, f=HIST_FROM, d=day)
     uc = _df(s, f"""SELECT trade_date, symbol, expiry, strike, cp, lots, x_oi, premium_usd, informed, source,
-                    move_1d, move_5d, otm_pct, dte, CASE WHEN {UC.pick_sql()} THEN 1 ELSE 0 END AS pick
+                    move_1d, move_5d, otm_pct, dte, buy_lots, sell_lots, build,
+                    CASE WHEN {UC.pick_sql()} THEN 1 ELSE 0 END AS pick
                     FROM tas_unusual_contract WHERE trade_date >= :f AND trade_date <= :d
                     AND symbol = ANY(:syms)""", syms=syms, f=HIST_FROM, d=day)
     ee = _df(s, "SELECT symbol, date FROM earnings_events WHERE symbol = ANY(:syms) AND date >= :f",
@@ -538,13 +540,18 @@ def one_symbol(sym: str, liq: bool, G: dict, H4: dict, day: date):  # noqa: ANN2
     u = G["uc"].get(sym)
     un, ud, upk, utoday = [], {}, [], None
     if u is not None and len(u):
-        for t in u.sort_values("premium_usd", ascending=False).head(40).itertuples():
+        u = u.copy()   # PICK = the biggest-premium passing line per session (as on the Unusual tab), not every pass
+        best = u[u.pick == 1].groupby("trade_date").premium_usd.transform("max")
+        u["pick"] = ((u.pick == 1) & (u.premium_usd == best.reindex(u.index))).astype(int)
+        for t in u.sort_values("premium_usd", ascending=False).head(80).itertuples():
+            b, sl = (0 if pd.isna(t.buy_lots) else int(t.buy_lots)), (0 if pd.isna(t.sell_lots) else int(t.sell_lots))
             un.append([t.trade_date.strftime("%Y-%m-%d"),
                        f"{pd.Timestamp(t.expiry).strftime('%b %d %y')} {fnum(t.strike, 1):g}{t.cp}", int(t.lots),
                        fnum(t.x_oi, 1), fnum((t.premium_usd or 0) / 1e3, 0),
                        int(t.informed) if t.informed is not None and not pd.isna(t.informed) else None,
                        t.source, fnum(t.move_1d, 1), fnum(t.move_5d, 1), fnum(t.otm_pct, 0),
-                       int(t.dte) if t.dte is not None and not pd.isna(t.dte) else None, int(t.pick or 0)])
+                       int(t.dte) if t.dte is not None and not pd.isna(t.dte) else None, int(t.pick or 0),
+                       round(100 * b / (b + sl)) if (b + sl) else None, bool(t.build) if not pd.isna(t.build) else False])
         g = u.groupby(u.trade_date.dt.strftime("%Y-%m-%d"))
         ud = {k: int(v.informed.fillna(0).max()) for k, v in g}      # session -> best MOD-like score
         upk = sorted(k for k, v in g if int(v.pick.max()))               # sessions with a PICK

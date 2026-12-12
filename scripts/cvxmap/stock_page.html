@@ -10,7 +10,8 @@
    PICTURE candle chart with walls, flip, forward cone and forward walls, beside OI/gamma by strike on the same price scale
    COLOUR cockpit night navy, white price, cyan calls, pink puts, amber flip and alerts, green/red for up/down
    TYPE IBM Plex Sans Condensed throughout (the cockpit's face), larger than the cockpit for reading
-   LAYOUT laptop: 4 columns x 2 rows under a stat strip, no page scroll; phone: stacked */
+   LAYOUT 2026-12-10 v3: laptop = two columns that scroll under a pinned ticker strip (left: price chart + option
+   charts; right: price map, OI by strike, AI read); phone = one column, price chart first */
 :root{color-scheme:dark;--night:#0A1426;--pane:#0E1B33;--pane2:#112141;--rule:#1B2C4C;--ink:#E8EEF7;--mute:#B4C3D8;--faint:#8FA4C2;--spot:#FFFFFF;--call:#2BB8D9;--put:#E0579E;--flip:#FFC24A;--good:#3FD0B0;--bad:#FF6B5A;--alert:#FFD23F;--ma50:#A88BFF;--ma200:#FF9F43;--font:"IBM Plex Sans Condensed","Arial Narrow",system-ui,sans-serif}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%;margin:0;background:var(--night);color:var(--ink);font:15px/1.4 var(--font);font-variant-numeric:tabular-nums;overflow-x:clip}
@@ -44,90 +45,103 @@ button,input{font:inherit;color:inherit}
 <div id="loading">Loading…</div>
 
 <style>
-#stock{display:none;height:calc(100% - 55px);padding:8px 10px;gap:8px;grid-template-columns:minmax(0,1.25fr) minmax(0,1.25fr) minmax(0,1fr) minmax(300px,350px);grid-template-rows:auto minmax(0,1.25fr) minmax(0,1fr)}
-.strip{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 20px;align-items:baseline}
-.strip .nm,.strip .px{font-size:28px;font-weight:700}
-.kv{display:flex;flex-direction:column;line-height:1.15}
-.kv span{font-size:13px;color:var(--mute)}
-.kv b{font-size:17px;font-weight:600;white-space:nowrap}
-.pane{background:var(--pane);border:1px solid var(--rule);border-radius:10px;padding:7px 10px;display:flex;flex-direction:column;min-height:0}
-.pane h2{margin:0;font-size:16px;font-weight:600;padding-right:40px}
-.sub{font-size:13px;color:var(--mute)}
-.hd{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-bottom:3px;padding-right:40px}
+#stock{display:none;padding:0 14px 18px;gap:12px;grid-template-columns:minmax(0,1.65fr) minmax(360px,1fr);align-items:start;max-width:1800px;margin:0 auto}
+.strip{grid-column:1/-1;position:sticky;top:0;z-index:20;background:var(--night);padding:10px 2px 9px;border-bottom:1px solid var(--rule);display:flex;flex-wrap:wrap;gap:8px 22px;align-items:center}
+.hero{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.hero .nm{font-size:30px;font-weight:700;letter-spacing:.01em}.hero .px{font-size:30px;font-weight:700;color:var(--spot)}
+.hero .chg{font-size:17px;font-weight:600}.hero .chg small{font-size:13px;color:var(--mute);font-weight:500;margin-left:3px}
+.tiles{display:flex;flex-wrap:wrap;gap:6px}
+.tile{background:var(--pane);border:1px solid var(--rule);border-radius:8px;padding:4px 11px;line-height:1.2}
+.tile .l{display:block;font-size:12px;color:var(--mute)}.tile b{font-size:16px;font-weight:600;white-space:nowrap}
+.col{display:flex;flex-direction:column;gap:12px;min-width:0}
+.pane{background:var(--pane);border:1px solid var(--rule);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;min-height:0;position:relative}
+.pane h2{margin:0 0 2px;font-size:17px;font-weight:600;padding-right:40px}
+.sub{font-size:13.5px;color:var(--mute)}
+.hd{display:flex;flex-wrap:wrap;align-items:center;gap:5px 8px;margin-bottom:5px;padding-right:40px}
 .tg{display:flex;flex-wrap:wrap;gap:3px}
-.tg button{border:1px solid var(--rule);background:transparent;border-radius:6px;padding:1px 8px;cursor:pointer;color:var(--faint);font-weight:600;font-size:13px;min-height:28px}
+.tg button{border:1px solid var(--rule);background:transparent;border-radius:6px;padding:2px 9px;cursor:pointer;color:var(--faint);font-weight:600;font-size:13.5px;min-height:30px}
 .tg button[aria-pressed=true]{color:var(--ink);background:var(--pane2);border-color:#2a4270}
-.fig{position:relative;flex:1;min-height:150px}
+.fig{position:relative;flex:none;height:var(--h,300px)}
 .fig svg{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y}
 svg text{font-family:var(--font);font-size:13px;fill:var(--faint);paint-order:stroke;stroke:var(--pane);stroke-width:4px}
-.key{display:flex;flex-wrap:wrap;gap:2px 10px;font-size:13px;color:var(--mute)}
+.key{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:13px;color:var(--mute);margin-bottom:4px}
 .key i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:4px;vertical-align:middle}
-.pPrice{grid-column:1/3;grid-row:2}.pStr{grid-column:3;grid-row:2}.pTech{grid-column:4;grid-row:2}
-.pBuild{grid-column:1;grid-row:3}.pSkew{grid-column:2;grid-row:3}.pFlow{grid-column:3;grid-row:3}.pAI{grid-column:4;grid-row:3}
+.pPrice{--h:540px}.pStr{--h:500px}.pBuild,.pSkew,.pFlow{--h:290px}
 .tip{position:absolute;pointer-events:none;background:#06101F;border:1px solid var(--rule);border-radius:8px;padding:6px 10px;font-size:14px;line-height:1.35;white-space:nowrap;z-index:5;box-shadow:0 6px 18px rgba(0,0,0,.5)}
-.scrolly{overflow:auto;flex:1}
+.scrolly{overflow:auto;max-height:420px}
 .ut table{width:100%;border-collapse:collapse;font-size:14px}
 .ut th{position:sticky;top:0;background:var(--pane);text-align:right;color:var(--mute);font-weight:500;padding:3px 4px;border-bottom:1px solid var(--rule)}
-.ut td{text-align:right;padding:3px 4px;border-bottom:1px solid #16264380;white-space:nowrap}
+.ut td{text-align:right;padding:4px;border-bottom:1px solid #16264380;white-space:nowrap}
 .ut th:nth-child(-n+2),.ut td:nth-child(-n+2){text-align:left}
 .mod{display:inline-block;min-width:22px;padding:0 5px;border-radius:5px;text-align:center;font-weight:700;background:#ffffff14}
 .mod.hi{background:var(--alert);color:var(--night)}
 .mod.pk{background:#3D7BFF;color:#fff}
-.tech{font-size:14px;line-height:1.28}
-.tech h3{margin:4px 0 0;font-size:14px;color:var(--alert);font-weight:600}
-.tech h3:first-child{margin-top:0}
-.tech .row{display:flex;justify-content:space-between;gap:8px;line-height:1.3}
-.tech .row span{color:var(--mute)}
-.tech .row b{font-weight:600;text-align:right}
-.tech .rd{color:var(--ink);font-size:13.5px;line-height:1.25}
-.gz{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;margin-top:6px}
-.gz .g{min-width:0}.gz .gl{font-size:13px;color:var(--mute);display:flex;justify-content:space-between}.gz .gl b{color:var(--ink);font-weight:600}
-.trk{position:relative;height:12px;border-radius:6px;background:linear-gradient(90deg,#FF6B5A55 0 30%,#ffffff18 30% 70%,#3FD0B055 70% 100%);margin-top:3px}
-.trk i{position:absolute;top:-3px;width:4px;height:18px;border-radius:2px;background:var(--spot);transform:translateX(-2px)}
-.spk{display:flex;align-items:center;gap:1px;height:22px;margin-top:2px}.spk i{flex:1;display:block}
-.chipz{display:flex;gap:4px;margin-top:3px}.chipz span{flex:1;text-align:center;font-size:12px;font-weight:700;border-radius:5px;padding:3px 0;color:var(--night)}
-.stg{display:flex;gap:3px;margin-top:3px}.stg span{flex:1;text-align:center;font-size:12px;font-weight:700;border-radius:5px;padding:3px 0;background:#ffffff12;color:var(--faint)}
-.rs{position:relative;height:10px;background:#ffffff12;border-radius:5px;margin-top:4px}.rs i{position:absolute;top:0;height:10px;border-radius:5px}.rs:after{content:"";position:absolute;left:50%;top:-2px;width:2px;height:14px;background:#ffffff60}
-.pane{position:relative}
-.xp{position:absolute;top:6px;right:8px;width:34px;height:30px;border:1px solid var(--rule);border-radius:7px;background:var(--pane2);color:var(--ink);cursor:pointer;font-size:16px;line-height:1;z-index:3}
-.pane.big{position:fixed;inset:64px 14px 14px 14px;z-index:60;box-shadow:0 20px 60px rgba(0,0,0,.7);height:auto!important}
+.ufs{display:flex;flex-wrap:wrap;gap:6px 10px;margin:4px 0 6px}.uf{display:flex;align-items:center;gap:5px;font-size:13px;color:var(--mute)}.uf select{background:var(--pane2);color:var(--ink);border:1px solid var(--rule);border-radius:6px;padding:3px 6px;font-size:13.5px}.uf.ck input{accent-color:#3D7BFF;width:16px;height:16px}
+/* price map (2026-12-10 v3: replaces the 4-column "where price sits" chart) */
+.lad{display:flex;flex-direction:column;gap:1px}
+.lad .r{display:grid;grid-template-columns:5px minmax(0,1fr) 72px 66px;align-items:center;gap:9px;padding:5px 6px;border-radius:6px;font-size:15px}
+.lad .r>i{width:5px;height:20px;border-radius:3px;display:block}
+.lad .lb{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lad .lb small{color:var(--faint);font-size:12.5px;margin-left:6px}
+.lad .v{text-align:right;font-weight:600}.lad .d{text-align:right;font-weight:600}
+.lad .r.nx{background:#ffffff0c;box-shadow:inset 0 0 0 1px #ffffff22}.lad .nxb{margin-left:7px;font-size:11.5px;font-weight:700;padding:1px 6px;border-radius:5px;background:#ffffff1f;color:var(--ink)}
+.lad .r.me{background:var(--spot);color:var(--night);font-weight:700;margin:3px 0}.lad .r.me .lb small{color:#33415a}
+.lad .gap{height:1px;background:var(--rule);margin:2px 6px}
+.lad .far{font-size:13px;color:var(--faint);padding:4px 6px}
+.lsec{font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.07em;margin:12px 0 5px;font-weight:600}
+.mom{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.card{background:var(--pane2);border:1px solid var(--rule);border-radius:9px;padding:8px 10px;min-width:0}
+.card .t{font-size:12.5px;color:var(--mute)}.card .v{font-size:19px;font-weight:700;line-height:1.2}.card .w{font-size:13px;color:var(--mute);line-height:1.3}
+.trk{position:relative;height:10px;border-radius:5px;background:linear-gradient(90deg,#FF6B5A66 0 30%,#ffffff1c 30% 70%,#3FD0B066 70% 100%);margin-top:6px}
+.trk i{position:absolute;top:-3px;width:4px;height:16px;border-radius:2px;background:var(--spot);transform:translateX(-2px)}
+.spk{display:flex;align-items:center;gap:1px;height:24px;margin-top:4px}.spk i{flex:1;display:block}
+.trend{display:flex;flex-direction:column;gap:3px;margin-top:5px}.trend span{font-size:13px;font-weight:700;border-radius:5px;padding:2px 7px;color:var(--night)}
+.stg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:6px 0}.stg span{text-align:center;font-size:13.5px;font-weight:700;border-radius:6px;padding:6px 0;background:#ffffff10;color:var(--faint);line-height:1.15}.stg span small{display:block;font-size:11.5px;font-weight:500;opacity:.85}
+.xp{position:absolute;top:8px;right:9px;width:34px;height:30px;border:1px solid var(--rule);border-radius:7px;background:var(--pane2);color:var(--ink);cursor:pointer;font-size:16px;line-height:1;z-index:3}
+.pane.big{position:fixed;inset:64px 14px 14px 14px;z-index:60;box-shadow:0 20px 60px rgba(0,0,0,.7);height:auto!important;overflow:auto}
+.pane.big .fig{flex:1;height:auto;min-height:300px}.pane.big .scrolly{max-height:none}
 #veil{position:fixed;inset:0;background:rgba(4,10,20,.72);z-index:55;display:none}
 body.zoom #veil{display:block}
 .pane.big h2{font-size:20px}.pane.big .tip{font-size:16px}
 .ai ul{margin:2px 0 0;padding-left:17px}
-.ai li{margin-bottom:6px;font-size:14.5px;line-height:1.35}
+.ai li{margin-bottom:6px;font-size:15px;line-height:1.4}
 .tag{font-size:12px;font-weight:700;padding:1px 6px;border-radius:5px;margin-left:4px;white-space:nowrap}
 .t-no{background:#FF6B5A33;color:#FF9C90}.t-wait{background:#FFC24A33;color:var(--flip)}.t-ok{background:#3FD0B033;color:var(--good)}.t-none{background:#ffffff14;color:var(--mute)}
 .cl table{border-collapse:collapse;width:100%;font-size:14px}
-.cl td{padding:4px 2px;border-bottom:1px solid #16264380}
+.cl td{padding:5px 2px;border-bottom:1px solid #16264380}
 .dots{display:flex;gap:3px;justify-content:flex-end}
 .dots i{width:11px;height:11px;border-radius:3px;background:#ffffff14;display:block}
 .dots i.on{background:var(--alert)}
-@media (max-width:1150px){#stock{height:auto;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto}.pPrice{grid-column:1/-1;grid-row:auto;height:440px}.pStr,.pTech,.pBuild,.pSkew,.pFlow,.pAI{grid-column:auto;grid-row:auto;height:360px}}
-@media (max-width:640px){#stock{grid-template-columns:minmax(0,1fr)}.pStr,.pTech,.pBuild,.pSkew,.pFlow,.pAI{grid-column:1}.pPrice{height:420px}.sim{margin-left:0}.strip .nm,.strip .px{font-size:24px}}
+@media (max-width:980px){#stock{grid-template-columns:minmax(0,1fr);padding:0 8px 18px;gap:10px}.col{display:contents}
+  .pPrice{order:1;--h:420px}.pMap{order:2}.pStr{order:3;--h:440px}.pBuild{order:4}.pSkew{order:5}.pFlow{order:6}.pAI{order:7}.pBuild,.pSkew,.pFlow{--h:250px}
+  .hero .nm,.hero .px{font-size:26px}.tile{padding:3px 9px}.tile b{font-size:15px}.sim{margin-left:0}}
+@media (max-width:480px){.mom{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.mom .card:last-child{grid-column:1/-1}.lad .r{grid-template-columns:5px minmax(0,1fr) 64px 58px;gap:7px;font-size:14.5px}}
 </style>
 <div id="veil"></div>
 <main id="stock">
   <div class="strip" id="strip"></div>
+  <div class="col">
   <section class="pane pPrice">
-    <div class="hd"><h2>Price, walls, flip and what options expect next</h2>
-      <div class="tg" id="tf"><button data-t="h4">4H</button><button data-t="d" aria-pressed="true">Day</button><button data-t="w">Week</button><button data-t="m">Month</button></div><div class="tg" id="rng"><button data-n="31">1M</button><button data-n="92" aria-pressed="true">3M</button><button data-n="183">6M</button><button data-n="366">1Y</button><button data-n="731">2Y</button><button data-n="1827">5Y</button><button data-n="99999">All</button></div>
-      <div class="tg" id="ovl"></div></div>
+    <div class="hd"><h2>Price, walls, flip and what options expect next</h2></div>
+    <div class="hd"><div class="tg" id="tf"><button data-t="h4">4H</button><button data-t="d" aria-pressed="true">Day</button><button data-t="w">Week</button><button data-t="m">Month</button></div><div class="tg" id="rng"><button data-n="31">1M</button><button data-n="92" aria-pressed="true">3M</button><button data-n="183">6M</button><button data-n="366">1Y</button><button data-n="731">2Y</button><button data-n="1827">5Y</button><button data-n="99999">All</button></div></div>
+    <div class="hd"><div class="tg" id="ovl"></div></div>
     <div class="key" id="pKey"></div>
     <div class="fig" id="fPrice"></div></section>
+  <section class="pane pBuild"><h2>New option positions each day</h2><div class="sub">Calls added above the line, puts below. Bottom strip = dealer gamma: green long, red short.</div><div class="fig" id="fBuild"></div></section>
+  <section class="pane pSkew"><h2>Skew and implied volatility</h2><div class="key"><span><i style="background:var(--spot)"></i>30-day IV %</span><span><i style="background:var(--flip)"></i>30-day skew pts (higher = puts richer)</span></div><div class="fig" id="fSkew"></div><div class="note" id="skNote"></div></section>
+  <section class="pane pFlow"><div class="hd"><div class="tg" id="fTab"><button data-t="flow" aria-pressed="true">Options flow</button><button data-t="un" aria-pressed="false">Unusual contracts</button></div></div>
+    <div id="flowBox" style="display:flex;flex-direction:column"><div class="key"><span><i style="background:var(--call)"></i>Calls $M</span><span><i style="background:var(--put)"></i>Puts $M</span><span><i style="background:var(--good)"></i>Dark pool ratio</span></div><div class="fig" id="fFlow"></div></div>
+    <div id="unBox" class="scrolly ut" style="display:none"></div></section>
+  </div>
+  <div class="col">
+  <section class="pane pMap"><h2>Price map: what is above and below</h2><div class="sub">Every level in price order, with how far it is from the price now.</div><div id="mapBox"></div></section>
   <section class="pane pStr">
     <div class="hd"><h2>Open interest and gamma by strike</h2></div>
     <div class="hd"><div class="tg" id="bkt"><button data-b="w" aria-pressed="false">Weekly</button><button data-b="m" aria-pressed="false">Monthly</button><button data-b="t" aria-pressed="true">Total</button></div><div class="tg" id="msr"><button data-m="oi" aria-pressed="true">OI</button><button data-m="g" aria-pressed="false">Gamma</button></div></div>
     <div class="sub" id="strSub"></div>
     <div class="fig" id="fStr"></div></section>
-  <section class="pane pTech"><div class="hd"><h2>Where price sits: levels, momentum, stage</h2></div><div class="fig" id="fTech" style="min-height:170px"></div><div class="gz" id="gauges"></div></section>
-  <section class="pane pBuild"><h2>New option positions each day</h2><div class="sub">Calls added above, puts below. Strip = dealer gamma: green long, red short.</div><div class="fig" id="fBuild"></div></section>
-  <section class="pane pSkew"><h2>Skew and implied volatility</h2><div class="key"><span><i style="background:var(--spot)"></i>30-day IV %</span><span><i style="background:var(--flip)"></i>30-day skew pts (higher = puts richer)</span></div><div class="fig" id="fSkew"></div><div class="note" id="skNote"></div></section>
-  <section class="pane pFlow"><div class="hd"><div class="tg" id="fTab"><button data-t="flow" aria-pressed="true">Options flow</button><button data-t="un" aria-pressed="false">Unusual contracts</button></div></div>
-    <div id="flowBox" style="display:flex;flex-direction:column;flex:1;min-height:0"><div class="key"><span><i style="background:var(--call)"></i>Calls $M</span><span><i style="background:var(--put)"></i>Puts $M</span><span><i style="background:var(--good)"></i>Dark pool ratio</span></div><div class="fig" id="fFlow"></div></div>
-    <div id="unBox" class="scrolly ut" style="display:none"></div></section>
   <section class="pane pAI"><div class="hd"><div class="tg" id="aTab"><button data-t="ai" aria-pressed="true">AI read</button><button data-t="cl" aria-pressed="false">Checklist</button></div></div>
     <div id="aiBox" class="scrolly ai"></div><div id="clBox" class="scrolly cl" style="display:none"></div></section>
+  </div>
 </main>
 
 <style>
@@ -170,8 +184,8 @@ function rsiS(a,n=14){const o=Array(a.length).fill(null);let au=0,ad=0;for(let i
 function nextSessions(d0,n){const out=[];let d=new Date(d0+"T12:00:00");while(out.length<n){d.setDate(d.getDate()+1);const w=d.getDay();if(w&&w<6)out.push(d.toISOString().slice(0,10));}return out;}
 
 /* ---------- screener ---------- */
-const COLS=[["s","Stock"],["px","Price"],["r1","1 day"],["r5","5 days"],["iv","IV %"],["sk","Skew"],["rsi","RSI"],["a200","200-day"],["st","Stage"],["fib","Fib pos"],["cvv","Close vs value"],["dk","Dark pool"],["cs","Calls %$"],["ed","Earnings"],["un","Unusual"],["mod","MOD-like"],["fwn","Flip watch"]];
-const CHIPS=[["liq","Liquid only (5k+ contracts/day)",x=>x.liq!==false],["fw1","Any flip check",x=>x.fwn>=1],["un","Unusual today",x=>x.un>0],["mod","MOD-like 6+",x=>x.mod>=6],["skh","Puts rich (skew 10+)",x=>x.sk>=10],["skl","Calls rich (skew < 0)",x=>x.sk!=null&&x.sk<0],["rsl","RSI under 30",x=>x.rsi!=null&&x.rsi<30],["rsh","RSI over 70",x=>x.rsi>70],["a200","Above 200-day",x=>x.a200===true],["st2","Stage 2 uptrend",x=>(x.st||"")[0]==="2"],["st4","Stage 4 downtrend",x=>(x.st||"")[0]==="4"],["cva","Closed above value",x=>x.cvv==="above"],["cs","Calls 60%+ of $",x=>x.cs>=60],["ed","Earnings within 14 days",x=>x.ed!=null&&x.ed<=14],["dn5","Down 5%+ in 5 days",x=>x.r5<=-5],["pk","PICK today",x=>x.pk],["ai","Has AI read",x=>x.ai],["fw2","2+ flip checks",x=>x.fwn>=2]];
+const COLS=[["s","Stock"],["px","Price"],["r1","1 day"],["r5","5 days"],["iv","IV %"],["sk","Skew"],["rsi","RSI"],["a200","200-day"],["st","Stage"],["fib","Fib pos"],["cvv","Close vs value"],["dk","Dark pool"],["cs","Calls %$"],["ed","Earnings"],["un","Unusual"],["pk","PICK"],["fwn","Flip watch"]];
+const CHIPS=[["liq","Liquid only (5k+ contracts/day)",x=>x.liq!==false],["fw1","Any flip check",x=>x.fwn>=1],["un","Unusual today",x=>x.un>0],["skh","Puts rich (skew 10+)",x=>x.sk>=10],["skl","Calls rich (skew < 0)",x=>x.sk!=null&&x.sk<0],["rsl","RSI under 30",x=>x.rsi!=null&&x.rsi<30],["rsh","RSI over 70",x=>x.rsi>70],["a200","Above 200-day",x=>x.a200===true],["st2","Stage 2 uptrend",x=>(x.st||"")[0]==="2"],["st4","Stage 4 downtrend",x=>(x.st||"")[0]==="4"],["cva","Closed above value",x=>x.cvv==="above"],["cs","Calls 60%+ of $",x=>x.cs>=60],["ed","Earnings within 14 days",x=>x.ed!=null&&x.ed<=14],["dn5","Down 5%+ in 5 days",x=>x.r5<=-5],["pk","PICK today",x=>x.pk],["ai","Has AI read",x=>x.ai],["fw2","2+ flip checks",x=>x.fwn>=2]];
 let ON=new Set(["liq"]),SORT=["un",-1],SHOW=60;   /* 2026-12-10 v2: every name with options data; opens on liquid only */
 function renderChips(){$("chips").innerHTML=CHIPS.map(([k,l])=>`<button class="btn" data-k="${k}" aria-pressed="${ON.has(k)}">${l}</button>`).join("");}
 function renderScreen(){
@@ -180,19 +194,16 @@ function renderScreen(){
   const [k,dir]=SORT;rows.sort((a,b)=>{let A=a[k],B=b[k];if(typeof A==="boolean"){A=+A;B=+B;}if(A==null)return 1;if(B==null)return -1;return (A>B?1:A<B?-1:0)*dir;});
   $("scount").innerHTML=`<b>${rows.length}</b> of ${IDX.screen.length} stocks`;
   $("sHead").innerHTML=COLS.map(([c,l])=>`<th data-c="${c}">${l}${SORT[0]===c?(SORT[1]>0?" ▲":" ▼"):""}</th>`).join("");
-  $("sBody").innerHTML=rows.slice(0,SHOW).map(x=>`<tr data-s="${esc(x.s)}"><td>${esc(x.s)}</td><td>${fmt(x.px,2)}</td><td>${pct(x.r1)}</td><td>${pct(x.r5)}</td><td>${fmt(x.iv)}</td><td>${fmt(x.sk,1)}</td><td class="${x.rsi<30?"dn":x.rsi>70?"up":""}">${fmt(x.rsi)}</td><td>${x.a200==null?"–":x.a200?'<span class="up">above</span>':'<span class="dn">below</span>'}</td><td>${esc(x.st||"–")}</td><td>${fmt(x.fib,2)}</td><td>${esc(x.cvv||"–")}</td><td>${fmt(x.dk,2)}</td><td>${fmt(x.cs)}</td><td>${x.ed==null?"–":x.ed+" d"}</td><td>${x.un||"–"}</td><td>${x.mod?`<span class="mod ${x.mod>=6?"hi":""}">${x.mod}</span>`:"–"}${x.pk?' <span class="mod pk">PICK</span>':""}</td><td><span class="fw">${["drop","skew","calls"].map(c=>`<i class="${x.fw[c]?"on":""}"></i>`).join("")}</span></td></tr>`).join("");
+  $("sBody").innerHTML=rows.slice(0,SHOW).map(x=>`<tr data-s="${esc(x.s)}"><td>${esc(x.s)}</td><td>${fmt(x.px,2)}</td><td>${pct(x.r1)}</td><td>${pct(x.r5)}</td><td>${fmt(x.iv)}</td><td>${fmt(x.sk,1)}</td><td class="${x.rsi<30?"dn":x.rsi>70?"up":""}">${fmt(x.rsi)}</td><td>${x.a200==null?"–":x.a200?'<span class="up">above</span>':'<span class="dn">below</span>'}</td><td>${esc(x.st||"–")}</td><td>${fmt(x.fib,2)}</td><td>${esc(x.cvv||"–")}</td><td>${fmt(x.dk,2)}</td><td>${fmt(x.cs)}</td><td>${x.ed==null?"–":x.ed+" d"}</td><td>${x.un||"–"}</td><td>${x.pk?'<span class="mod pk">PICK</span>':"–"}</td><td><span class="fw">${["drop","skew","calls"].map(c=>`<i class="${x.fw[c]?"on":""}"></i>`).join("")}</span></td></tr>`).join("");
   $("more").style.display=rows.length>SHOW?"":"none";
 }
 
 /* ---------- stock page helpers ---------- */
 const scr=()=>IDX.screen.find(r=>r.s===SYM)||{};
-function strip(){const x=scr(),fx=x.fp?(x.px/x.fp-1)*100:null;
-  $("strip").innerHTML=`<span class="nm">${esc(SYM)}</span><span class="px">${fmt(x.px,2)}</span>
-  <div class="kv"><span>1 day</span><b>${pct(x.r1)}</b></div><div class="kv"><span>5 days</span><b>${pct(x.r5)}</b></div>
-  <div class="kv"><span>Implied vol</span><b>${fmt(x.iv)}%</b></div><div class="kv"><span>Skew 30-day</span><b>${fmt(x.sk,1)} pts</b></div>
-  <div class="kv"><span>Dealer gamma</span><b class="${x.gx>=0?"up":"dn"}">${x.gx>=0?"long":"short"} · ${fx==null?"–":(fx>=0?"above":"below")+" flip "+fmt(x.fp,0)}</b></div>
-  <div class="kv"><span>RSI 14</span><b>${fmt(x.rsi)}</b></div><div class="kv"><span>Stage</span><b>${esc(x.st||"–")}</b></div>
-  <div class="kv"><span>Earnings</span><b>${x.ed==null?"–":"in "+x.ed+" days"}</b></div><div class="kv"><span>Unusual today</span><b>${x.un||0}</b></div>`;}
+function strip(){const x=scr(),fx=x.fp?(x.px/x.fp-1)*100:null,T=(DET&&DET.tech)||{};
+  const tile=(l,v)=>`<div class="tile"><span class="l">${l}</span><b>${v}</b></div>`;
+  $("strip").innerHTML=`<div class="hero"><span class="nm">${esc(SYM)}</span><span class="px">${fmt(x.px,2)}</span><span class="chg">${pct(x.r1)}<small>1 day</small></span><span class="chg">${pct(x.r5)}<small>5 days</small></span></div>
+  <div class="tiles">${tile("Implied vol",fmt(x.iv)+"%")}${tile("Skew 30-day",fmt(x.sk,1)+" pts")}${tile("Dealer gamma",`<span class="${x.gx>=0?"up":"dn"}">${x.gx>=0?"long":"short"}</span>`)}${tile("Gamma flip",x.fp?fmt(x.fp,0)+` <span class="${fx>=0?"up":"dn"}" style="font-size:13px">${fx>=0?"above":"below"}</span>`:"–")}${tile("RSI 14",fmt(x.rsi))}${tile("Stage",esc(x.st||"–"))}${tile("Earnings",x.ed==null?"–":"in "+x.ed+" days")}${tile("Unusual today",x.un||0)}</div>`;}
 function scaffold(el){let s=el.querySelector("svg");if(!s){s=document.createElementNS("http://www.w3.org/2000/svg","svg");el.appendChild(s);const t=document.createElement("div");t.className="tip";t.hidden=true;el.appendChild(t);
   const pick=e=>{const r=s.getBoundingClientRect();if(s._pick)s._pick(e.clientX-r.left,e.clientY-r.top);};
   s.addEventListener("pointermove",pick);s.addEventListener("pointerdown",pick);s.addEventListener("pointerleave",()=>{CUR=null;CURDATE=null;drawAll();});}return s;}
@@ -235,9 +246,10 @@ function drawPrice(){
   if(ON_OV.has("ma")){g+=L(win(sma(all,50)),"var(--ma50)",2)+L(win(sma(all,200)),"var(--ma200)",2);}
   if(ON_OV.has("walls")){const cw=W.map(r=>r?.[F.cw]??null),pw=W.map(r=>r?.[F.pw]??null),fl=W.map(r=>r?.[F.fl]??null);const stp=(a,c)=>{let p="";a.forEach((v,i)=>{if(v==null||v<Y.lo||v>Y.hi)return;p+=(p&&a[i-1]!=null?`H${X(i)}V`:`M${X(i)},`)+Y(v);});return p?`<path d="${p}" fill="none" stroke="${c}" stroke-width="2.5" opacity=".85"/>`:"";};g+=stp(cw,"var(--call)")+stp(pw,"var(--put)")+L(fl.map(v=>v!=null&&v>Y.lo&&v<Y.hi?v:null),"var(--flip)",2,"6 4");}
   bars.forEach((b,i)=>{const up=b[4]>=b[1],c=up?"var(--good)":"var(--bad)",yo=Y(b[1]),yc=Y(b[4]);g+=`<line x1="${X(i)}" x2="${X(i)}" y1="${Y(b[2])}" y2="${Y(b[3])}" stroke="${c}"/><rect x="${X(i)-bw/2}" y="${Math.min(yo,yc)}" width="${bw}" height="${Math.max(1,Math.abs(yc-yo))}" fill="${c}"/>`;});
-  /* markers: unusual (biggest MOD-like inside the bar), flip watch, earnings */
-  const um={};Object.entries(DET.ud||{}).forEach(([d,m])=>{const k=idxForDate(bars,d);if(k>=0)um[k]=Math.max(um[k]??-1,m);});
-  Object.entries(um).forEach(([k,m])=>{const b=bars[k];g+=`<circle cx="${X(+k)}" cy="${Y(b[2])-8}" r="${3+m}" fill="var(--alert)" fill-opacity="${m>=6?.95:.5}" stroke="var(--night)"/>`;});
+  /* markers (2026-12-11): small gold dot = an unusual flag that session, big blue dot = a PICK; flip watch; earnings */
+  const um={},pkd=new Set((DET.upk||[]).map(d=>idxForDate(bars,d)).filter(k=>k>=0));Object.keys(DET.ud||{}).forEach(d=>{const k=idxForDate(bars,d);if(k>=0)um[k]=1;});
+  Object.keys(um).forEach(k=>{if(pkd.has(+k))return;const b=bars[k];g+=`<circle cx="${X(+k)}" cy="${Y(b[2])-7}" r="3.5" fill="var(--alert)" fill-opacity=".75" stroke="var(--night)"/>`;});
+  pkd.forEach(k=>{const b=bars[k];g+=`<circle cx="${X(k)}" cy="${Y(b[2])-10}" r="7" fill="#3D7BFF" stroke="#fff" stroke-width="1.5"/>`;});
   const fwk=new Set();(DET.rows||[]).forEach(r=>{if(r[F.cdrop]+r[F.cskew]+r[F.ccalls]>=2){const k=idxForDate(bars,r[0]);if(k>=0)fwk.add(k);}});fwk.forEach(k=>{const xx=X(k),yy=Y(bars[k][3])+12;g+=`<path d="M${xx},${yy-7}L${xx+6},${yy+4}L${xx-6},${yy+4}Z" fill="#7CF29A"/>`;});
   (DET.earn||[]).forEach(d=>{const k=idxForDate(bars,d);if(k>=0&&d>=dk(bars[0][0]))g+=`<text x="${X(k)}" y="${f.pad.t+12}" text-anchor="middle" style="fill:var(--ink)">E</text>`;});
   if(proj){const x0=xe;g+=`<rect x="${x0+2}" y="${f.pad.t}" width="${f.W-f.pad.r-x0-2}" height="${f.H-f.pad.t-f.pad.b}" fill="#ffffff06"/><line x1="${x0+2}" x2="${x0+2}" y1="${f.pad.t}" y2="${f.H-f.pad.b}" stroke="#ffffff40"/><text x="${x0+6}" y="${f.pad.t+12}" style="fill:var(--ink)">next ${FUT} ${TF==="h4"?"4-hour bars":TF==="d"?"sessions":TF==="w"?"weeks":"months"}</text>`;
@@ -253,9 +265,9 @@ function drawPrice(){
   if(ci>=0)g+=`<line x1="${X(ci)}" x2="${X(ci)}" y1="${f.pad.t}" y2="${f.H-f.pad.b}" stroke="#ffffff66" stroke-dasharray="3 3"/>`;
   f.s.innerHTML=g;
   f.s._pick=(mx)=>{const k=Math.max(0,Math.min(N-1,Math.floor((mx-f.pad.l)/plotW*N)));CUR=k;CURDATE=k<bars.length?dk(bars[k][0]):"F";drawAll();};
-  if(ci>=0){if(ci<bars.length){const b=bars[ci],r=W[ci],m=um[ci];tip(el,`<b>${TF==="w"?"Week to "+b[0]:TF==="m"?"Month to "+b[0]:b[0]}</b><br>O ${fmt(b[1],2)} H ${fmt(b[2],2)} L ${fmt(b[3],2)} C <b>${fmt(b[4],2)}</b><br>Volume ${fmt(b[5]/1e6,1)}M${r?`<br><span style="color:var(--call)">Call wall ${fmt(r[F.cw])}</span> · <span style="color:var(--put)">Put wall ${fmt(r[F.pw])}</span><br><span style="color:var(--flip)">Gamma flip ${fmt(r[F.fl],1)}</span>`:""}${m!=null?`<br>Unusual flow · MOD-like ${m}`:""}`,X(ci));}
+  if(ci>=0){if(ci<bars.length){const b=bars[ci],r=W[ci],m=um[ci];tip(el,`<b>${TF==="w"?"Week to "+b[0]:TF==="m"?"Month to "+b[0]:b[0]}</b><br>O ${fmt(b[1],2)} H ${fmt(b[2],2)} L ${fmt(b[3],2)} C <b>${fmt(b[4],2)}</b><br>Volume ${fmt(b[5]/1e6,1)}M${r?`<br><span style="color:var(--call)">Call wall ${fmt(r[F.cw])}</span> · <span style="color:var(--put)">Put wall ${fmt(r[F.pw])}</span><br><span style="color:var(--flip)">Gamma flip ${fmt(r[F.fl],1)}</span>`:""}${m!=null?`<br>Unusual contracts flagged${(DET.upk||[]).some(d=>idxForDate(bars,d)===ci)?" · <b>PICK</b>":""}`:""}`,X(ci));}
     else{const k=ci-bars.length+1,d=fut[k-1],w=(DET.fwd||[]).find(z=>z[0]===dk(d));tip(el,`<b>${d}</b> · ${k} bar${k>1?"s":""} ahead<br><span style="color:var(--alert)">±1σ ${fmt(last-sig(k))} – ${fmt(last+sig(k))}</span><br>±2σ ${fmt(last-2*sig(k))} – ${fmt(last+2*sig(k))}${w?`<br>Expiry: <span style="color:var(--call)">call wall ${fmt(w[1])}</span> · <span style="color:var(--put)">put wall ${fmt(w[2])}</span>`:""}`,X(ci));}}else tip(el);
-  $("pKey").innerHTML=[`<span><b style="color:var(--ink)">${TFN[TF]} candles</b></span>`,ON_OV.has("walls")&&`<span><i style="background:var(--call)"></i>Call wall</span><span><i style="background:var(--put)"></i>Put wall</span><span><i style="background:var(--flip)"></i>Gamma flip</span>`,ON_OV.has("proj")&&`<span><i style="background:var(--alert)"></i>±1σ / ±2σ from ${ivSrc} ${fmt(ivp)}% · small bars = walls per expiry</span>`,ON_OV.has("ma")&&`<span><i style="background:var(--ma50)"></i>50-bar</span><span><i style="background:var(--ma200)"></i>200-bar</span>`,ON_OV.has("cloud")&&`<span>Clouds: 5/12 green-red, 34/50 blue-orange</span>`,ON_OV.has("vp")&&`<span>Grey bars at left = volume by price (gold = most traded)</span>`,`<span>● unusual flow</span><span style="color:#7CF29A">▲ flip watch</span><span>E earnings</span>`].filter(Boolean).join("");
+  $("pKey").innerHTML=[`<span><b style="color:var(--ink)">${TFN[TF]} candles</b></span>`,ON_OV.has("walls")&&`<span><i style="background:var(--call)"></i>Call wall</span><span><i style="background:var(--put)"></i>Put wall</span><span><i style="background:var(--flip)"></i>Gamma flip</span>`,ON_OV.has("proj")&&`<span><i style="background:var(--alert)"></i>±1σ / ±2σ from ${ivSrc} ${fmt(ivp)}% · small bars = walls per expiry</span>`,ON_OV.has("ma")&&`<span><i style="background:var(--ma50)"></i>50-bar</span><span><i style="background:var(--ma200)"></i>200-bar</span>`,ON_OV.has("cloud")&&`<span>Clouds: 5/12 green-red, 34/50 blue-orange</span>`,ON_OV.has("vp")&&`<span>Grey bars at left = volume by price (gold = most traded)</span>`,`<span><b style="color:var(--alert)">●</b> unusual flagged · <b style="color:#3D7BFF">⬤</b> PICK</span><span style="color:#7CF29A">▲ flip watch</span><span>E earnings</span>`].filter(Boolean).join("");
 }
 /* ---------- strike panel ---------- */
 function drawStr(){
@@ -276,31 +288,37 @@ function drawStr(){
 }
 /* ---------- technicals ---------- */
 function drawTech(){
-  const el=$("fTech"),f=frame(el,{l:40,r:6,t:20,b:6}),T=DET.tech||{},B=DET.bars||[];if(!B.length){f.s.innerHTML=`<text x="10" y="30">No daily bars stored.</text>`;$("gauges").innerHTML="";return;}
-  const C=B.map(b=>b[4]),p=C.at(-1),s20=sma(C,20).at(-1),s50=sma(C,50).at(-1),s200=sma(C,200).at(-1);
-  const cols=[["Averages",[]],["Fib",[]],["Volume 3M",[]],["Last day",[]]];
-  const add=(c,o)=>cols[c][1].push(o);
-  [[s20,"20-day","#DCE6F2","20"],[s50,"50-day","var(--ma50)","50"],[s200,"200-day","var(--ma200)","200"],[T.sa_next,"Stage changes","var(--bad)","stage"]].forEach(([v,l,c,sl])=>v!=null&&add(0,{v,l,c,w:3,sl}));
-  if(T.tc_swing_hi&&T.tc_swing_lo)[0,.236,.382,.5,.618,.786,1].forEach(k=>add(1,{v:T.tc_swing_lo+(T.tc_swing_hi-T.tc_swing_lo)*k,l:"fib "+k,c:"#C9A7FF",w:2,sl:String(k)}));
-  if(T.vp_val_3m!=null)add(2,{box:[T.vp_val_3m,T.vp_vah_3m],l:"3M value area",c:"#7FE3FF"});if(T.vp_poc_3m!=null)add(2,{v:T.vp_poc_3m,l:"3M most traded",c:"var(--alert)",w:4,sl:"POC"});if(T.vp_poc_1y!=null)add(2,{v:T.vp_poc_1y,l:"1Y most traded",c:"var(--alert)",w:2,d:"4 3"});
-  if(T.auc_low!=null)add(3,{whisk:[T.auc_low,T.auc_high],l:"Day range"});if(T.val!=null)add(3,{box:[T.val,T.vah],l:"Day value area",c:"#FFFFFF"});if(T.ib_low!=null)add(3,{brk:[T.ib_low,T.ib_high],l:"Opening range"});if(T.poc!=null)add(3,{v:T.poc,l:"Day most traded",c:"var(--alert)",w:4,sl:"POC"});if(T.vwap!=null)add(3,{v:T.vwap,l:"VWAP",c:"var(--call)",w:3,sl:"VWAP"});
-  const lo=p*.8,hi=p*1.2,Y=yS(lo,hi,f.H,f.pad,0),cw=(f.W-f.pad.l-f.pad.r)/4,cl=v=>Math.max(lo,Math.min(hi,v));let g="",marks=[];
-  ticks(lo,hi,5).forEach(v=>g+=`<line x1="${f.pad.l}" x2="${f.W-f.pad.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="#16264380"/><text x="${f.pad.l-5}" y="${Y(v)+4}" text-anchor="end">${fmt(v)}</text>`);
-  cols.forEach(([name,items],ci)=>{const x0=f.pad.l+ci*cw+4,x1=x0+cw-8,xm=(x0+x1)/2;g+=`<text x="${xm}" y="13" text-anchor="middle" style="fill:var(--mute)">${name}</text><rect x="${x0}" y="${f.pad.t}" width="${x1-x0}" height="${f.H-f.pad.t-f.pad.b}" fill="#ffffff05" rx="4"/>`;
-    items.forEach(o=>{if(o.box){const a=cl(o.box[0]),b=cl(o.box[1]);g+=`<rect x="${x0+4}" y="${Y(b)}" width="${x1-x0-8}" height="${Math.max(2,Y(a)-Y(b))}" fill="${o.c}" opacity=".18" stroke="${o.c}" stroke-opacity=".6"/>`;marks.push({ci,y:(Y(a)+Y(b))/2,t:`${o.l}: ${fmt(o.box[0],1)} – ${fmt(o.box[1],1)}`});}
-      else if(o.whisk){g+=`<line x1="${xm}" x2="${xm}" y1="${Y(cl(o.whisk[1]))}" y2="${Y(cl(o.whisk[0]))}" stroke="#ffffff70" stroke-width="2"/>`;marks.push({ci,y:Y(cl(o.whisk[1])),t:`${o.l}: ${fmt(o.whisk[0],1)} – ${fmt(o.whisk[1],1)}`});}
-      else if(o.brk){const a=Y(cl(o.brk[0])),b=Y(cl(o.brk[1]));g+=`<path d="M${x0+2},${b}h6M${x0+2},${b}V${a}h6" fill="none" stroke="var(--good)" stroke-width="2"/>`;marks.push({ci,y:(a+b)/2,t:`${o.l}: ${fmt(o.brk[0],1)} – ${fmt(o.brk[1],1)}`});}
-      else{const off=o.v<lo||o.v>hi,y=Y(cl(o.v));g+=off?`<path d="M${xm-6},${y+(o.v>hi?6:-6)}L${xm},${y}L${xm+6},${y+(o.v>hi?6:-6)}" fill="none" stroke="${o.c}" stroke-width="2"/>`:`<line x1="${x0+6}" x2="${x1-6}" y1="${y}" y2="${y}" stroke="${o.c}" stroke-width="${o.w}" ${o.d?`stroke-dasharray="${o.d}"`:""}/>${o.sl&&ci<3?`<text x="${x1-6}" y="${y-4}" text-anchor="end" style="fill:${o.c};font-size:12px">${o.sl}</text>`:""}`;marks.push({ci,y,t:`${o.l}: ${fmt(o.v,1)}${off?(o.v>hi?" (above the view)":" (below the view)"):""} · price is ${p>=o.v?"above":"below"} by ${fmt(Math.abs(p/o.v-1)*100,1)}%`});}});});
-  g+=`<line x1="${f.pad.l}" x2="${f.W-f.pad.r}" y1="${Y(p)}" y2="${Y(p)}" stroke="var(--spot)" stroke-width="2" stroke-dasharray="5 3"/><rect x="${f.pad.l-38}" y="${Y(p)-9}" width="36" height="18" rx="4" fill="var(--spot)"/><text x="${f.pad.l-20}" y="${Y(p)+4}" text-anchor="middle" style="fill:var(--night);stroke:none;font-weight:700">${fmt(p)}</text>`;
-  f.s.innerHTML=g;
-  f.s._pick=(mx,my)=>{const ci=Math.max(0,Math.min(3,Math.floor((mx-f.pad.l)/cw))),ms=marks.filter(m=>m.ci===ci);if(!ms.length){tip(el);return;}const m=ms.reduce((a,b)=>Math.abs(b.y-my)<Math.abs(a.y-my)?b:a);tip(el,`<b>${cols[ci][0]}</b><br>${m.t}`,mx);};
-  /* gauges */
+  /* 2026-12-10 v3 price map: one ladder of every level in price order + momentum + stage in words */
+  const box=$("mapBox"),T=DET.tech||{},B=DET.bars||[],x=scr();if(!B.length){box.innerHTML=`<div class="note">No daily bars stored.</div>`;return;}
+  const C=B.map(b=>b[4]),p=x.px||C.at(-1),last=(DET.rows||[]).at(-1)||[],L=[];
+  const add=(v,l,k,c)=>{if(v!=null&&isFinite(v)&&v>0)L.push({v:+v,l,k,c});};
+  add(last[F.cw],"Call wall","options","var(--call)");add(last[F.pw],"Put wall","options","var(--put)");add(last[F.fl],"Gamma flip","options","var(--flip)");
+  add(sma(C,20).at(-1),"20-day average","trend","#DCE6F2");add(sma(C,50).at(-1),"50-day average","trend","var(--ma50)");add(sma(C,200).at(-1),"200-day average","trend","var(--ma200)");
+  add(T.vp_poc_3m,"Most traded, 3 months","volume","var(--alert)");add(T.vp_vah_3m,"Top of 3-month value","volume","#7FE3FF");add(T.vp_val_3m,"Bottom of 3-month value","volume","#7FE3FF");add(T.vp_poc_1y,"Most traded, 1 year","volume","#C9A227");
+  add(T.vwap,"Last day VWAP","last day","#FFFFFFB0");add(T.auc_high,"Last day high","last day","#FFFFFF70");add(T.auc_low,"Last day low","last day","#FFFFFF70");
+  if(T.tc_swing_hi&&T.tc_swing_lo){const lo=T.tc_swing_lo,hi=T.tc_swing_hi;[.236,.382,.5,.618,.786].forEach(k=>add(lo+(hi-lo)*k,"Fib "+k,"fib","#C9A7FF"));add(hi,"Swing high","fib","#E6D9FF");add(lo,"Swing low","fib","#E6D9FF");}
+  if(x.iv){const m=p*x.iv/100*Math.sqrt(5/252);add(p+m,"1-week expected high","options IV","#8FA4C2");add(p-m,"1-week expected low","options IV","#8FA4C2");}
+  add(T.sa_next,"Stage changes here","stage","var(--bad)");
+  const d=v=>(v/p-1)*100,near=L.filter(o=>Math.abs(d(o.v))<=30).sort((a,b)=>b.v-a.v),far=L.filter(o=>Math.abs(d(o.v))>30).sort((a,b)=>b.v-a.v);
+  const up=near.filter(o=>o.v>p),dn=near.filter(o=>o.v<=p);
+  const row=(o,nx)=>`<div class="r${nx?" nx":""}"><i style="background:${o.c}"></i><span class="lb">${esc(o.l)}${nx?`<span class="nxb">${nx}</span>`:`<small>${o.k}</small>`}</span><span class="v">${fmt(o.v,p<50?2:p<500?1:0)}</span><span class="d ${o.v>=p?"up":"dn"}">${d(o.v)>0?"+":""}${fmt(d(o.v),1)}%</span></div>`;
+  let h=`<div class="lsec">Levels above and below</div><div class="lad">${up.map((o,i)=>row(o,i===up.length-1?"first above":"")).join("")}
+    <div class="r me"><i style="background:var(--night)"></i><span class="lb">Price now<small>${md(IDX.asof)} close</small></span><span class="v">${fmt(p,2)}</span><span class="d">0%</span></div>
+    ${dn.map((o,i)=>row(o,i===0?"first below":"")).join("")}${far.length?`<div class="far">Further than 30% away: ${far.map(o=>`${esc(o.l)} ${fmt(o.v,0)} (${d(o.v)>0?"+":""}${fmt(d(o.v),0)}%)`).join(" · ")}</div>`:""}</div>`;
+  if(T.close_vs_value)h+=`<div class="note" style="margin-top:6px">Last session: ${esc(T.day_type||"")} day, opened ${esc(T.open_vs_value||"–")} and closed ${esc(T.close_vs_value)} its value area${T.tc_relvol?` on ${fmt(T.tc_relvol,2)}× normal volume`:""}.</div>`;
+  /* momentum */
   const r=rsiS(C).at(-1),m1=ema(C,12),m2=ema(C,26),macd=m1.map((v,i)=>v-m2[i]),sg=ema(macd,9),hist=macd.map((v,i)=>v-sg[i]).slice(-40),hm=Math.max(...hist.map(Math.abs))||1;
-  const cc=v=>v===1?"var(--good)":v===-1?"var(--bad)":"#8FA4C2",stg=+((T.sa_stage||"0")[0]),mrs=T.sa_mrs??0;
-  $("gauges").innerHTML=`<div class="g" title="RSI 14: under 30 oversold, over 70 overbought"><div class="gl"><span>RSI</span><b>${fmt(r)}</b></div><div class="trk"><i style="left:${Math.max(0,Math.min(100,r))}%"></i></div></div>
-  <div class="g" title="MACD histogram, last 40 days: green = momentum up, red = down"><div class="gl"><span>MACD</span><b class="${hist.at(-1)>=0?"up":"dn"}">${hist.at(-1)>=hist.at(-2)?"rising":"falling"}</b></div><div class="spk">${hist.map(v=>`<i style="height:${Math.max(2,Math.abs(v)/hm*22)}px;background:${v>=0?"var(--good)":"var(--bad)"};align-self:${v>=0?"flex-end":"flex-start"}"></i>`).join("")}</div></div>
-  <div class="g" title="EMA clouds: green = bullish, red = bearish, grey = flat"><div class="gl"><span>Clouds</span><b>ATR ${fmt(T.tc_atr14/p*100,1)}%</b></div><div class="chipz"><span style="background:${cc(T.tc_c512_d)}">5/12</span><span style="background:${cc(T.tc_c3450_d)}">34/50</span><span style="background:${cc(T.tc_c3450_w)}">Week</span></div></div>
-  <div class="g" title="Weinstein stage: 1 base, 2 uptrend, 3 top, 4 downtrend. Bar = strength vs SPY"><div class="gl"><span>Stage ${esc(T.sa_stage||"–")}</span><b class="${mrs>=0?"up":"dn"}">vs SPY ${mrs>0?"+":""}${fmt(mrs,1)}%</b></div><div class="stg">${["Base","Up","Top","Down"].map((l,i)=>`<span style="${i+1===stg?`background:${["#8FA4C2","var(--good)","var(--flip)","var(--bad)"][i]};color:var(--night)`:""}">${l}</span>`).join("")}</div><div class="rs"><i style="${mrs>=0?`left:50%;width:${Math.min(50,Math.abs(mrs)*2.5)}%;background:var(--good)`:`right:50%;width:${Math.min(50,Math.abs(mrs)*2.5)}%;background:var(--bad)`}"></i></div></div>`;
+  const rw=r==null?"–":r<30?"Oversold":r<45?"Weak":r<55?"Neutral":r<70?"Strong":"Overbought",ris=hist.at(-1)>=hist.at(-2);
+  const cl=(v,l)=>`<span style="background:${v===1?"var(--good)":v===-1?"var(--bad)":"#8FA4C2"}">${l} ${v===1?"up":v===-1?"down":"flat"}</span>`;
+  h+=`<div class="lsec">Momentum</div><div class="mom">
+    <div class="card" title="RSI 14: under 30 oversold, over 70 overbought"><div class="t">RSI 14</div><div class="v">${fmt(r)} <span style="font-size:14px;font-weight:600">${rw}</span></div><div class="trk"><i style="left:${Math.max(0,Math.min(100,r||0))}%"></i></div></div>
+    <div class="card" title="MACD histogram, last 40 days"><div class="t">MACD</div><div class="v ${ris?"up":"dn"}">${ris?"Rising":"Falling"}</div><div class="w">${hist.at(-1)>=0?"still above":"below"} its signal line</div><div class="spk">${hist.map(v=>`<i style="height:${Math.max(2,Math.abs(v)/hm*24)}px;background:${v>=0?"var(--good)":"var(--bad)"};align-self:${v>=0?"flex-end":"flex-start"}"></i>`).join("")}</div></div>
+    <div class="card" title="EMA clouds (Ripster): 5/12 short, 34/50 mid, weekly 34/50"><div class="t">Trend</div><div class="trend">${cl(T.tc_c512_d,"Short")}${cl(T.tc_c3450_d,"Mid")}${cl(T.tc_c3450_w,"Weekly")}</div>${T.tc_atr14?`<div class="w" style="margin-top:4px">Moves ~${fmt(T.tc_atr14/p*100,1)}% a day</div>`:""}</div></div>`;
+  /* stage */
+  const stg=+((T.sa_stage||"0")[0]),mrs=T.sa_mrs,SN=[["Base","1"],["Uptrend","2"],["Top","3"],["Downtrend","4"]],SC=["#8FA4C2","var(--good)","var(--flip)","var(--bad)"];
+  h+=`<div class="lsec">Stage</div><div class="stg">${SN.map(([l,n],i)=>`<span style="${i+1===stg?`background:${SC[i]};color:var(--night)`:""}">${l}<small>stage ${n}</small></span>`).join("")}</div>
+    <div class="note" style="font-size:14px;color:var(--mute)">${T.sa_stage?`Stage <b style="color:var(--ink)">${esc(T.sa_stage)}</b>`:"Stage not set"}${mrs!=null?` · strength vs SPY <b class="${mrs>=0?"up":"dn"}">${mrs>0?"+":""}${fmt(mrs,1)}</b>`:""}${T.sa_next?` · changes at <b style="color:var(--ink)">${fmt(T.sa_next,0)}</b> (${d(T.sa_next)>0?"+":""}${fmt(d(T.sa_next),0)}%)`:""}</div>`;
+  box.innerHTML=h;
 }
 
 /* ---------- small charts ---------- */
@@ -335,16 +353,30 @@ function drawFlow(){
   f.s._pick=mx=>{const k=Math.floor((mx-f.pad.l)/(f.W-f.pad.l-f.pad.r)*n);setCurByDate(rows[Math.max(0,Math.min(n-1,k))][0]);};
 }
 function setCurByDate(d){CURDATE=d;CUR=null;drawAll();}
-function drawUn(){const u=DET.un||[];$("unBox").innerHTML=u.length?`<table><thead><tr><th>Day</th><th>Contract</th><th>Lots</th><th>×OI</th><th>$K</th><th>MOD</th><th>1d</th><th>5d</th></tr></thead><tbody>${u.slice(0,30).map(r=>`<tr><td>${md(r[0])}</td><td>${esc(r[1])}</td><td>${fmt(r[2])}</td><td>${fmt(r[3],1)}</td><td>${fmt(r[4])}</td><td><span class="mod ${r[5]>=6?"hi":""}">${r[5]??"–"}</span></td><td>${r[7]==null?"–":pct(r[7],1)}</td><td>${r[8]==null?"–":pct(r[8],1)}</td></tr>`).join("")}</tbody></table><div class="note">MOD-like 0–8: 6+ = the pattern seen before deal news. 1d / 5d = the stock's move after.</div>`:`<div class="note">No unusual contracts for this stock since 6/18.</div>`;}
+const UF0={cp:"",sd:"",pr:"0",dt:"0",ot:"",xo:"0",bd:"",pk:"",md:""};let UF=(()=>{try{return {...UF0,...JSON.parse(localStorage.getItem("stk_uf")||"{}")};}catch(e){return {...UF0};}})();
+function drawUn(){
+  /* 2026-12-11: the stock's unusual contracts with the same filters as the Unusual tab's Explore history; PICK replaces MOD-like */
+  const u=DET.un||[];if(!u.length){$("unBox").innerHTML=`<div class="note">No unusual contracts for this stock since 6/18.</div>`;return;}
+  const sel=(k,l,o)=>`<label class="uf">${l}<select data-k="${k}">${o.map(([v,t])=>`<option value="${v}"${UF[k]===v?" selected":""}>${t}</option>`).join("")}</select></label>`;
+  const chk=(k,l)=>`<label class="uf ck"><input type="checkbox" data-k="${k}"${UF[k]?" checked":""}>${l}</label>`;
+  const rows=u.filter(r=>{const cp=(r[1]||"").slice(-1);if(UF.cp&&cp!==UF.cp)return false;if(UF.sd==="b"&&!(r[12]>=60))return false;if(UF.sd==="s"&&!(r[12]!=null&&r[12]<=40))return false;
+    if((r[4]||0)<+UF.pr)return false;if((r[10]||0)<+UF.dt)return false;if(UF.ot&&!((r[9]??-99)>=+UF.ot))return false;if((r[3]||0)<+UF.xo)return false;
+    if(UF.bd&&!r[13])return false;if(UF.pk&&!r[11])return false;if(UF.md&&!((r[5]||0)>=6))return false;return true;});
+  $("unBox").innerHTML=`<div class="ufs">${sel("cp","Type",[["","All"],["C","Calls"],["P","Puts"]])}${sel("sd","Side",[["","All"],["b","Mostly bought"],["s","Mostly sold"]])}${sel("pr","Premium",[["0","Any"],["100","$100K+"],["250","$250K+"],["1000","$1M+"]])}${sel("dt","Days left",[["0","Any"],["8","8+"],["30","30+"],["90","90+"]])}${sel("ot","Out of the money",[["","Any"],["5","5%+"],["15","15%+"]])}${sel("xo","× open interest",[["0","Any"],["3","3×+"],["5","5×+"],["10","10×+"]])}${chk("pk","PICK only")}${chk("bd","BUILD only")}${chk("md","MOD-like 6+")}</div>
+  <div class="note">${rows.length} of ${u.length} shown (the 80 biggest by premium since 6/18)</div>
+  <table><thead><tr><th>Day</th><th>Contract</th><th>Lots</th><th>×OI</th><th>$K</th><th>Bought</th><th>Flag</th><th>1d</th><th>5d</th></tr></thead><tbody>${rows.slice(0,60).map(r=>`<tr><td>${md(r[0])}</td><td>${esc(r[1])}</td><td>${fmt(r[2])}</td><td>${fmt(r[3],1)}</td><td>${fmt(r[4])}</td><td class="${r[12]>=60?"up":r[12]!=null&&r[12]<=40?"dn":""}">${r[12]==null?"–":r[12]+"%"}</td><td>${r[11]?'<span class="mod pk">PICK</span>':""}${r[13]?' <span class="mod">BUILD</span>':""}</td><td>${r[7]==null?"–":pct(r[7],1)}</td><td>${r[8]==null?"–":pct(r[8],1)}</td></tr>`).join("")}</tbody></table>
+  <div class="note">PICK = the biggest line that day with 5×+ open interest, 15%+ out of the money, 30–150 days, $250K+, big for the stock, no earnings near, mostly bought (live days). 1d / 5d = the stock's move after.</div>`;
+  $("unBox").querySelectorAll("[data-k]").forEach(el=>el.onchange=()=>{UF[el.dataset.k]=el.type==="checkbox"?(el.checked?"1":""):el.value;try{localStorage.setItem("stk_uf",JSON.stringify(UF));}catch(e){}drawUn();});
+}
 const TAGS={no:"t-no",wait:"t-wait",ok:"t-ok",none:"t-none"};
-function drawAI(){const a=DET.ai,old=a&&a.day&&a.day<IDX.asof;$("aiBox").innerHTML=a&&a.lines&&a.lines.length?`<div class="note">Local AI (${esc(a.model||"Ollama")}) on our data only, written ${esc(a.at||"")}${old?` · <b style="color:var(--alert)">from the ${md(a.day)} session</b>`:""}. Tags come from our test ledger, not from the model.</div><ul>${a.lines.map(([t,k,l])=>`<li>${esc(t)} <span class="tag ${TAGS[k]||"t-none"}">${esc(l)}</span></li>`).join("")}</ul>`:`<div class="note" style="font-size:15px">No AI read for ${esc(SYM)} yet. Every night (23:00) the laptop's local model reads the watchlist and tonight's alert stocks (PICK, MOD-like 6+, 2+ flip checks, 5%+ moves)${(IDX.ai_names||[]).includes(SYM)?` - <b>${esc(SYM)} is on tonight's list</b>`:""}.</div>`;}
+function drawAI(){const a=DET.ai,old=a&&a.day&&a.day<IDX.asof;$("aiBox").innerHTML=a&&a.lines&&a.lines.length?`<div class="note">Local AI (${esc(a.model||"Ollama")}) on our data only, written ${esc(a.at||"")}${old?` · <b style="color:var(--alert)">from the ${md(a.day)} session</b>`:""}. Tags come from our test ledger, not from the model.</div><ul>${a.lines.map(([t,k,l])=>`<li>${esc(t)} <span class="tag ${TAGS[k]||"t-none"}">${esc(l)}</span></li>`).join("")}</ul>`:`<div class="note" style="font-size:15px">No AI read for ${esc(SYM)} yet. Every night (23:00) the laptop's local model reads the watchlist and tonight's alert stocks (PICK, 2+ flip checks, 5%+ moves)${(IDX.ai_names||[]).includes(SYM)?` - <b>${esc(SYM)} is on tonight's list</b>`:""}.</div>`;}
 function drawChecks(){const rows=(DET.rows||[]).slice(-10),d=DET;
-  const C=[["Price down 5%+ in 3 days",r=>r[F.cdrop],"none","part of flip watch"],["Skew flips toward calls",r=>r[F.cskew],"no","no edge"],["Calls building vs puts",r=>r[F.ccalls],"no","no edge"],["Unusual contract flag",r=>d.ud[r[0]]!=null,"wait","on test"],["MOD-like 6+",r=>(d.ud[r[0]]||0)>=6,"wait","on test"],["Dark pool ratio 0.5+",r=>r[F.dk]!=null&&r[F.dk]>=.5,"no","no edge"],["Price above gamma flip",r=>r[F.fl]!=null&&r[F.px]>r[F.fl],"none","not tested"],["Calls $ > puts $",r=>r[F.cn]!=null&&r[F.cn]>r[F.pn],"none","not tested"]];
+  const C=[["Price down 5%+ in 3 days",r=>r[F.cdrop],"none","part of flip watch"],["Skew flips toward calls",r=>r[F.cskew],"no","no edge"],["Calls building vs puts",r=>r[F.ccalls],"no","no edge"],["Unusual contract flag",r=>d.ud[r[0]]!=null,"wait","on test"],["PICK",r=>(d.upk||[]).includes(r[0]),"wait","picks on test"],["Dark pool ratio 0.5+",r=>r[F.dk]!=null&&r[F.dk]>=.5,"no","no edge"],["Price above gamma flip",r=>r[F.fl]!=null&&r[F.px]>r[F.fl],"none","not tested"],["Calls $ > puts $",r=>r[F.cn]!=null&&r[F.cn]>r[F.pn],"none","not tested"]];
   $("clBox").innerHTML=`<table>${C.map(([l,fn,k,t])=>`<tr><td>${l}<br><span class="tag ${TAGS[k]}" style="margin:0">${t}</span></td><td><div class="dots">${rows.map(r=>`<i class="${fn(r)?"on":""}"></i>`).join("")}</div></td></tr>`).join("")}</table><div class="note">Last 10 sessions, oldest → newest${rows.length?` (${md(rows[0][0])} → ${md(rows.at(-1)[0])})`:""}. Lit = fired that day.${(IDX.record||{}).two&&IDX.record.two.n?` All liquid names since 6/18, 2+ flip checks: ${IDX.record.two.n} fires, 5 days later ${IDX.record.two.avg5>0?"+":""}${IDX.record.two.avg5}% on average, up ${IDX.record.two.up5}% of the time.`:""}</div>`;}
 function drawAll(){if(VIEW!=="stock"||!DET)return;drawPrice();drawStr();drawTech();drawBuild();drawSkew();drawFlow();}
 const HAVE=new Set();
 async function getDet(s){if(!HAVE.has(s))return null;if(!FILES[s])FILES[s]=fetch(`stock/${s}.json`,{cache:"no-cache"}).then(r=>{if(!r.ok)throw new Error(r.status);return r.json();});return FILES[s];}
-async function openStock(s){s=(s||"").toUpperCase();if(!HAVE.has(s)){$("findBox").value="";$("findBox").placeholder=s+": no options data";return;}SYM=s;CUR=null;CURDATE=null;document.querySelectorAll(".tip").forEach(t=>t.hidden=true);setView("stock");$("strip").innerHTML=`<span class="nm">${esc(s)}</span><span class="note">loading…</span>`;try{DET=await getDet(s);}catch(e){$("strip").innerHTML=`<span class="nm">${esc(s)}</span><span class="note">could not load: ${esc(e.message)}</span>`;return;}strip();drawUn();drawAI();drawChecks();drawAll();try{location.hash="stock-"+s;}catch(e){}}
+async function openStock(s){s=(s||"").toUpperCase();if(!HAVE.has(s)){$("findBox").value="";$("findBox").placeholder=s+": no options data";return;}SYM=s;CUR=null;CURDATE=null;document.querySelectorAll(".tip").forEach(t=>t.hidden=true);setView("stock");$("strip").innerHTML=`<span class="nm">${esc(s)}</span><span class="note">loading…</span>`;try{DET=await getDet(s);}catch(e){$("strip").innerHTML=`<span class="nm">${esc(s)}</span><span class="note">could not load: ${esc(e.message)}</span>`;return;}DET&&strip();drawUn();drawAI();drawChecks();drawAll();try{location.hash="stock-"+s;}catch(e){}}
 function setView(v){VIEW=v;$("vScreen").setAttribute("aria-pressed",v==="screen");$("vStock").setAttribute("aria-pressed",v==="stock");$("stock").style.display=v==="stock"?"grid":"none";$("screen").style.display=v==="screen"?"flex":"none";if(v==="screen")renderScreen();else requestAnimationFrame(drawAll);}
 const tgl=(id,fn)=>$(id).addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;[...$(id).children].forEach(x=>x.setAttribute("aria-pressed",x===b));fn(b);});
 
@@ -370,7 +402,7 @@ $("sHead").addEventListener("click",e=>{const th=e.target.closest("th");if(!th)r
 $("sBody").addEventListener("click",e=>{const tr=e.target.closest("tr");if(tr)openStock(tr.dataset.s);});
 $("sq").addEventListener("input",()=>{SHOW=60;renderScreen();});
 $("more").onclick=()=>{SHOW+=60;renderScreen();};
-const ro=new ResizeObserver(()=>drawAll());["fPrice","fStr","fTech","fBuild","fSkew","fFlow"].forEach(id=>ro.observe($(id)));
+const ro=new ResizeObserver(()=>drawAll());["fPrice","fStr","fBuild","fSkew","fFlow"].forEach(id=>ro.observe($(id)));
 window.addEventListener("hashchange",()=>{const h=(location.hash||"").slice(1);if(h==="screener")setView("screen");else if(h.startsWith("stock-")&&h.slice(6)!==SYM)openStock(h.slice(6));});
 fetch("stock/index.json",{cache:"no-cache"}).then(r=>r.json()).then(d=>{IDX=d;d.screen.forEach(x=>HAVE.add(x.s));$("asof").textContent="Data to the "+md(d.asof)+" close";const R=(d.record||{}).two||{};$("recNote").textContent=R.n?`Flip watch 2+ checks since 6/18: ${R.n} fires, next 5 days average ${R.avg5>0?"+":""}${R.avg5}%, up ${R.up5}% of the time (watch-only, no edge).`:"";$("loading").remove();$("symList").innerHTML=d.screen.map(x=>`<option value="${esc(x.s)}">`).join("");renderChips();const h=(location.hash||"").slice(1);if(h==="screener")setView("screen");else if(h.startsWith("stock-"))openStock(h.slice(6));else setView("screen");}).catch(e=>{$("loading").textContent="Could not load the data: "+e.message;});
 }

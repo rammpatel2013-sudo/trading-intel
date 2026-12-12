@@ -227,3 +227,21 @@ def test_dumps_writes_strict_json_without_nan():
     assert row["cvv"] is None and row["dt"] is None and row["st"] is None and row["set"] is None
     assert row["fib"] == 0.03 and row["n"] == 3 and row["ok"] is True and row["day"] == "2026-12-09"
     assert back["bars"] == [[1.0, None], [None, 2]]
+
+
+# ---------------------------------------------------------------- 12/11: PICK replaces MOD-like on the Stock tab
+def test_ai_list_ignores_mod_like_score():
+    screen = [{"s": "MOD8", "mod": 8, "r1": 0.2}, {"s": "PK", "pk": True, "r1": 0.1}]
+    assert SF.screen_filter_ai(screen, [], cap=5) == ["PK"]
+
+
+def test_stock_page_uses_pick_not_mod_like():
+    page = (ROOT / "scripts" / "cvxmap" / "stock_page.html").read_text(encoding="utf-8")
+    assert '["mod","MOD-like 6+"' not in page and '["pk","PICK"]' in page
+    assert 'localStorage.getItem("stk_uf")' in page and "PICK only" in page and "MOD-like 6+" in page
+
+
+def test_unusual_page_live_and_explore_subtabs():
+    un = (ROOT / "scripts" / "cvxmap" / "unusual_page.html").read_text(encoding="utf-8")
+    assert 'data-t="live"' in un and 'data-t="hist"' in un and "function drawLive" in un
+    assert "parent.cockpitOpenStock" in un and 'class="bdg x"' not in un and "MOD-LIKE" not in un
