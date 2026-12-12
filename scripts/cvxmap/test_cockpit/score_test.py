@@ -447,16 +447,7 @@ def main():
         json.dump(board, fh, indent=1)
     print("scored %d day(s); %d S5 groups (%d pending) -> %s" % (
         len(days), len(s5), sum(1 for v in s5.values() if v["status"] == "pending"), sdir))
-    try:   # 2026-11-13: the Delta map levels (rules dl-v0) score in the same nightly run; a failure there never stops v1
-        import delta_score
-        delta_score.main(["--data", a.data, "--out", outdir])
-    except Exception as exc:  # noqa: BLE001
-        print("delta_score failed: %s" % str(exc)[:200])
-    try:   # 2026-11-13 (overnight): V9 Week IV = VIX9D vs production's rule, against the live week chain
-        import v9_score
-        v9_score.main(["--data", a.data, "--out", outdir])
-    except Exception as exc:  # noqa: BLE001
-        print("v9_score failed: %s" % str(exc)[:200])
+    # 2026-12-12: delta_score / v9_score removed with the Delta map and V9 tests (Mithil 14:13); goal_board.py judges the rest
     return 0
 
 

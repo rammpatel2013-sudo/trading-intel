@@ -304,6 +304,64 @@ class PullCoverage(Base):
     ingested_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
+class OdChainSnap(Base):
+    """The live optionsdata.ai near chain every 15 minutes (2026-12-12, Mithil: "we are collecting more data, specifically
+    OI chain" + "database is key"). One row per pull stamp x symbol x root x expiry x strike, call and put side by side,
+    exactly as od_near.py pulled it (+-10% of spot, expiries to 60 days). Every minute of the same pull is also kept
+    on disk (data/od_near/YYYYMMDD.ndjson.gz, never deleted). Inputs only: greeks are computed from these by
+    trading_intel/greeks/defs.py, never stored twice. Written ONLY by od_near.py. Descriptor only (rule 4)."""
+
+    __tablename__ = "od_chain_snap"
+
+    ts: Mapped[datetime] = mapped_column(DateTime, primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(16), primary_key=True)
+    root: Mapped[str] = mapped_column(String(16), primary_key=True)
+    expiry: Mapped[date] = mapped_column(Date, primary_key=True)
+    strike: Mapped[float] = mapped_column(Float, primary_key=True)
+    fam: Mapped[str | None] = mapped_column(String(4))
+    spot: Mapped[float | None] = mapped_column(Float)
+    call_oi: Mapped[float | None] = mapped_column(Float)
+    put_oi: Mapped[float | None] = mapped_column(Float)
+    call_vol: Mapped[float | None] = mapped_column(Float)
+    put_vol: Mapped[float | None] = mapped_column(Float)
+    call_iv: Mapped[float | None] = mapped_column(Float)
+    put_iv: Mapped[float | None] = mapped_column(Float)
+    call_mid: Mapped[float | None] = mapped_column(Float)
+    put_mid: Mapped[float | None] = mapped_column(Float)
+    call_gamma: Mapped[float | None] = mapped_column(Float)
+    put_gamma: Mapped[float | None] = mapped_column(Float)
+    ingested_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class SdLevel(Base):
+    """The house-definition map numbers every minute (2026-12-12, Mithil decision 4: "map numbers also saved to the DB").
+    One row per minute x symbol x book (0dte / week / month / all) from sd_live.py: gamma flip (official crossing inside
+    3 expected moves) + zone flag + edge flag, vanna zero, max gamma level, GEX at spot, expected move and the IV used.
+    Written ONLY by sd_live.py; read by flip_compare / the goal board. Descriptor only (rule 4)."""
+
+    __tablename__ = "sd_levels"
+
+    ts: Mapped[datetime] = mapped_column(DateTime, primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(16), primary_key=True)
+    book: Mapped[str] = mapped_column(String(8), primary_key=True)
+    spot: Mapped[float | None] = mapped_column(Float)
+    gamma_flip: Mapped[float | None] = mapped_column(Float)
+    flip_edge: Mapped[bool | None] = mapped_column(Boolean)
+    flip_zone: Mapped[bool | None] = mapped_column(Boolean)   # another crossing within 1% of the official one
+    vanna_zero: Mapped[float | None] = mapped_column(Float)
+    vanna_edge: Mapped[bool | None] = mapped_column(Boolean)
+    max_gamma: Mapped[float | None] = mapped_column(Float)
+    gex_at_spot_bn: Mapped[float | None] = mapped_column(Float)
+    gross_bn: Mapped[float | None] = mapped_column(Float)
+    em: Mapped[float | None] = mapped_column(Float)
+    iv_h: Mapped[float | None] = mapped_column(Float)
+    sessions: Mapped[float | None] = mapped_column(Float)
+    n_contracts: Mapped[int | None] = mapped_column(Integer)
+    same_as: Mapped[str | None] = mapped_column(String(8))
+    note: Mapped[str | None] = mapped_column(String(120))
+    ingested_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
 class OiChainEod(Base):
     """End-of-day wide (~180d) per-strike chain for the OI/flow change study.
 

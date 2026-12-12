@@ -8,6 +8,8 @@ SPY / QQQ, every expiry up to 60 days, strikes within +-10% of spot, once a minu
     data/od_near.json   per symbol: spot, as-of, rows in the near_book shape the cockpit already reads
                         (e, k, cOI, pOI, cIV, pIV, cV, pV, cG, pG, exp_t) - the TEST cockpit's All book (:8898)
     pull_coverage       one row per symbol every 5 minutes (source od_near): expiries + strike span (background check)
+    od_chain_snap       the whole pass every 15 minutes (2026-12-12; OD_SNAP_EVERY_MIN)
+    od_near/YYYYMMDD.ndjson.gz   every minute's pass, appended, never deleted (2026-12-12)
 Far expiries (> 60 days) come from the nightly full-chain load (oi_chain_eod od_full:*). The production map is
 NOT changed: it keeps today's near_book until the shadow test (flip_compare) passes and Mithil switches it.
 
@@ -20,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import gzip
 import json
 import os
 import sys
@@ -130,6 +133,74 @@ def write_coverage(book: dict, stamp: dt.datetime) -> None:
         print("od_near.coverage_failed", str(exc)[:200], flush=True)
 
 
+# 2026-12-12 (Mithil 14:17 "database also key ... we are collecting more data specifically OI chain"): nothing pulled is
+# thrown away any more. Every minute's pass is appended to data/od_near/YYYYMMDD.ndjson.gz (never deleted) and every
+# SNAP_EVERY_MIN minutes the same rows go into the od_chain_snap table (inputs only: OI, volume, IV, mid, vendor gamma).
+SNAP_EVERY_MIN = int(os.environ.get("OD_SNAP_EVERY_MIN", "15"))
+ARCH_DIR = DATA / "od_near"
+
+
+def archive_pass(book: dict, stamp: dt.datetime, base: Path | None = None) -> Path:
+    """append this minute's pass as one JSON line to the day's gzip file (gzip members concatenate safely)"""
+    d = base or ARCH_DIR
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / f"{stamp:%Y%m%d}.ndjson.gz"
+    line = json.dumps({"ts": stamp.isoformat(timespec="seconds"),
+                       **{s: {"spot": (book.get(s) or {}).get("spot"), "rows": (book.get(s) or {}).get("rows") or []}
+                          for s in SYMS}}, separators=(",", ":"))
+    with gzip.open(p, "ab") as fh:
+        fh.write((line + "\n").encode("utf-8"))
+    return p
+
+
+def snap_rows(book: dict, stamp: dt.datetime) -> list[dict]:
+    """od_near book -> od_chain_snap rows (one per symbol x root x expiry x strike)"""
+    ts = stamp.replace(second=0, microsecond=0, tzinfo=None)
+    out, seen = [], set()
+    for sym in SYMS:
+        b = book.get(sym) or {}
+        for r in b.get("rows") or []:
+            key = (sym, r.get("root") or sym, r["e"], float(r["k"]))
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append({"ts": ts, "symbol": sym, "root": key[1], "expiry": dt.date.fromisoformat(r["e"]), "strike": key[3],
+                        "fam": r.get("fam"), "spot": b.get("spot"),
+                        "call_oi": r.get("cOI"), "put_oi": r.get("pOI"), "call_vol": r.get("cV"), "put_vol": r.get("pV"),
+                        "call_iv": r.get("cIV"), "put_iv": r.get("pIV"), "call_mid": r.get("cM"), "put_mid": r.get("pM"),
+                        "call_gamma": r.get("cG"), "put_gamma": r.get("pG"), "ingested_at": stamp.replace(tzinfo=None)})
+    return out
+
+
+def write_snap(session, rows: list[dict]) -> int:
+    from trading_intel.memory.models import OdChainSnap
+
+    if not rows:
+        return 0
+    if session.bind is not None and session.bind.dialect.name == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+        for i in range(0, len(rows), 2000):
+            session.execute(pg_insert(OdChainSnap.__table__).values(rows[i:i + 2000]).on_conflict_do_nothing())
+    else:
+        for i in range(0, len(rows), 2000):
+            session.execute(OdChainSnap.__table__.insert().prefix_with("OR IGNORE"), rows[i:i + 2000])
+    session.commit()
+    return len(rows)
+
+
+def save_snapshot(book: dict, stamp: dt.datetime) -> None:
+    try:
+        from trading_intel.config import Settings
+        from trading_intel.memory.db import make_session_factory
+
+        with make_session_factory(Settings())() as s:
+            n = write_snap(s, snap_rows(book, stamp))
+        print("od_near.snap", stamp.strftime("%H:%M"), n, flush=True)
+    except Exception as exc:
+        print("od_near.snap_failed", str(exc)[:200], flush=True)
+
+
 def main(argv=None) -> int:
     from trading_intel.clients.optionsdata import OptionsDataClient
     from trading_intel.timeutils import is_trading_session
@@ -139,6 +210,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     client = OptionsDataClient()
     last_cov = None
+    last_snap = None
     while True:
         t0 = time.time()
         stamp = now_et()
@@ -152,6 +224,14 @@ def main(argv=None) -> int:
         if last_cov is None or (stamp - last_cov).total_seconds() >= COVER_EVERY_MIN * 60:
             write_coverage(book, stamp)
             last_cov = stamp
+        try:
+            archive_pass(book, stamp)
+        except Exception as exc:
+            print("od_near.archive_failed", str(exc)[:200], flush=True)
+        slot = (stamp.hour * 60 + stamp.minute) // SNAP_EVERY_MIN
+        if slot != last_snap:          # first pass, then once per 15-minute slot (a slow pass never skips a slot)
+            save_snapshot(book, stamp)
+            last_snap = slot
         print("od_near.pass", stamp.strftime("%H:%M"), {s: len((book.get(s) or {}).get("rows") or []) for s in SYMS},
               "calls", client.calls, "%.1fs" % (time.time() - t0), flush=True)
         if a.once:

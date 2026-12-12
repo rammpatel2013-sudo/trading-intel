@@ -7,6 +7,28 @@ A copy of the production Convex cockpit where every change in the MAP master tra
 - **Test page:** http://192.168.1.211:8898/cvx_cockpit_test.html
 - **Production page (unchanged):** http://192.168.1.211:8899/cvx_cockpit.html
 
+## 2026-12-12: one switch, background scoring, goal board (Mithil 14:03-14:17)
+- **One switch.** The yellow bar has ONE button, **TEST ON / OFF**. OFF = production maths exactly (parity 36/36 on 12/11 15:00
+  data). ON = every candidate still being tested, together: Smile path (SG shadow + E2 smooth beta), D4 real 5-minute charm,
+  the vanna / charm Zero line, and the New defs card.
+- **Kept candidates (goal = reaction / transition zone, pin, close):** Smile path, real charm, vanna / charm zero line, New defs
+  (flip_compare). The short-strike marker keeps its nightly rail score (rail_score.py) without a button.
+- **Removed:** D1 full Smile slope (scored identical to Smile), C2 IV path (worse), V9 week IV from VIX9D, B30 books 30d (replaced
+  by the New defs books), B4a bad-book check (replaced by the data-coverage checks), F2 / FX levels from raw + display labels,
+  Delta map, Strike lines, the VIX strike map test (the shipped VIX map tab replaces it), the Ladder (and its cvxmap-ladder
+  feed), the Short strikes button. Also delta_score.py / v9_score.py and their tests.
+- **Untouched until Mithil reviews each one:** Book read, Color strip, Day trade tab, Flow panel, GB1 Building, Orbs+, Profile,
+  Fast spot (display only, not scored).
+- **Background read-outs:** `replay_readouts.py` (container `cvxmap-testbot`, official Playwright image) replays the archived
+  15-minute live.json + the ti.json / smilebeta.json saved at or before each slot through THIS page in headless Chromium after
+  each close (16:25 ET) and back-fills every archived day. Output `data/test/replay/readouts_YYYYMMDD.jsonl`. About 10 minutes
+  a day; 0 vendor calls. The page still posts live read-outs when someone has it open (unchanged), but the goal board uses the
+  replay files only, so every day counts the same.
+- **Goal board:** `goal_board.py` (rules goal-v1) runs in cvxmap-test at 17:20 ET after score_test: per candidate vs production
+  (Smile ON): reaction held % (S2 rules, 20+ resolved touches), close miss from 14:00 and 15:00, pin miss at 15:00; New defs from
+  flip_compare's own files and verdict. WIN = 10+ sessions incl. a non-Friday and a big day, nothing worse (points within 1, held %
+  within 5), one score 5+ better. Page `test/board.html` (link on the bar), `data/test/scores/goal_board.json`, one Telegram line.
+
 ## How production stays safe
 - Production files (`cvx_cockpit.html`, `cvx_live.py`, `am_feed.py`, `market_cal.py`, `serve_cvx.py`, `cvx_collect.py`, `scripts/nas/run_cvxmap.sh`) are locked in `LOCK.json`. `check_lock.py` verifies them, and so does the ship bat before and after its commit. The test server also records the check every day in `data/test/archive/YYYYMMDD/code_*.json`.
 - The test side is one container, `cvxmap-test`, on port 8898. It only reads the data files the production writers make, and writes only under `scripts/cvxmap/data/test/`.

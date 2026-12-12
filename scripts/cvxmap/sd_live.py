@@ -202,6 +202,43 @@ def one_pass(asof: dt.datetime, cache: dict, curve: D.RateCurve) -> dict:
     return out
 
 
+def level_rows(res: dict) -> list[dict]:
+    """sd_live pass -> sd_levels rows (2026-12-12, decision 4: map numbers also saved to the DB)"""
+    ts = dt.datetime.fromisoformat(res["generated"]).replace(second=0, microsecond=0, tzinfo=None)
+    out = []
+    for sym, b in (res.get("books") or {}).items():
+        for bk in BOOKS:
+            r = b.get(bk)
+            if r is None:
+                continue
+            g, v, z = r.get("gamma_flip") or {}, r.get("vanna_zero") or {}, r.get("flip_zone")
+            mg = r.get("max_gamma")
+            out.append({"ts": ts, "symbol": sym, "book": bk, "spot": b.get("spot"),
+                        "gamma_flip": g.get("price"), "flip_edge": g.get("edge"),
+                        "flip_zone": None if z is None else bool(z),
+                        "vanna_zero": v.get("price"), "vanna_edge": v.get("edge"),
+                        "max_gamma": mg.get("max_abs") if isinstance(mg, dict) else mg,
+                        "gex_at_spot_bn": r.get("gex_at_spot_bn"), "gross_bn": r.get("gross_bn"), "em": r.get("em"),
+                        "iv_h": r.get("iv_h"), "sessions": r.get("sessions"), "n_contracts": r.get("n_contracts"),
+                        "same_as": r.get("same_as"), "ingested_at": dt.datetime.fromisoformat(res["generated"]).replace(tzinfo=None), "note": (r.get("gamma_note") or r.get("note") or None) and str(r.get("gamma_note") or r.get("note"))[:120]})
+    return out
+
+
+def write_levels(session, rows: list[dict]) -> int:
+    from trading_intel.memory.models import SdLevel
+
+    if not rows:
+        return 0
+    if session.bind is not None and session.bind.dialect.name == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+        session.execute(pg_insert(SdLevel.__table__).values(rows).on_conflict_do_nothing())
+    else:
+        session.execute(SdLevel.__table__.insert().prefix_with("OR IGNORE"), rows)
+    session.commit()
+    return len(rows)
+
+
 def main(argv=None) -> int:
     from trading_intel.timeutils import eastern_now, is_trading_session
 
@@ -231,6 +268,14 @@ def main(argv=None) -> int:
             tmp = OUT.with_suffix(".tmp")
             tmp.write_text(json.dumps(res, separators=(",", ":"), default=str), encoding="utf-8")
             os.replace(tmp, OUT)
+            try:
+                from trading_intel.config import Settings
+                from trading_intel.memory.db import make_session_factory
+
+                with make_session_factory(Settings())() as s:
+                    write_levels(s, level_rows(res))
+            except Exception as exc:
+                print("sd_live.db_failed", str(exc)[:200], flush=True)
             print("sd_live.pass", now.strftime("%H:%M"), "%.1fs" % (time.time() - t0), flush=True)
         except Exception as exc:
             print("sd_live.failed", str(exc)[:200], flush=True)

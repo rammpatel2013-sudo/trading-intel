@@ -6,7 +6,8 @@ TEST cockpit server (created 2026-11-08) - port 8898. Production (serve_cvx.py, 
   * POST /note      -> appends one JSON line to data/test/notes_YYYYMMDD.jsonl     ("My read", toggle changes)
   * POST /readout   -> appends one JSON line to data/test/readouts_YYYYMMDD.jsonl  (15-min read-outs per toggle)
   * nightly scorer (scoring v1, score_test.py) at 17:20 ET -> data/test/scores/ (scores_YYYYMMDD.json, s5_forecasts.json,
-    scoreboard.json); live.json is also archived once per 15-minute slot
+    scoreboard.json), then goal_board.py (2026-12-12) -> scores/goal_board.json + test/board.html + one Telegram line;
+    live.json is also archived once per 15-minute slot (replay_readouts.py turns those into read-outs, no browser needed)
   * archive thread (MAP tracker G2/H5): every intraday version of ti.json, smilebeta.json and ledger.json is copied,
     gzipped and time-stamped to data/test/archive/YYYYMMDD/, plus code.json (sha256 of the production and test code,
     and whether production still matches LOCK.json). The plain-model map is rebuilt from the raw minute files; these
@@ -179,6 +180,11 @@ def archiver():
                     print("scored %d day(s)" % len(days), flush=True)
                 except Exception as e:
                     print("score error:", e, flush=True)
+                try:   # 2026-12-12 goal board: every candidate on Mithil's goals (reaction zone, pin, close), from the replay read-outs
+                    import goal_board
+                    goal_board.main([])
+                except Exception as e:
+                    print("goal board error:", e, flush=True)
         except Exception as e:
             print("archive error:", e, flush=True)
         time.sleep(60)

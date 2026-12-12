@@ -5,22 +5,15 @@
    running on port 8899. Toggles are per browser (localStorage on this port only).
    v0 = a first rule whose numbers still come from the stage-1 investigation; its scores restart when the rule changes. */
 const TG_DEF=[ // id, short label, tracker ids, version, help
-  ["b4","Bad-book check","B4a","v0","Flag only (changes nothing): compares the 08:35 book IV with the live chain near spot. ⚠ when the median gap > 8 vol pts or > 25% of strikes are off by > 10 pts, or IVs are outside 3%–150% (10/28 was 50+ pts off). Normal intraday IV drift is several points, so the bar is set well above it."],
   ["e2","Smooth β","E2","v1","Smile β blended across zone centres (Gaussian, half a zone wide) instead of hard steps at the zone edges. Needs Smile ON."],
-  ["d1","Full Smile slope","D1","v1","Adds Vega·db/dS to Smile gamma (the slope's own change with price). Needs Smile ON; with hard zones only the 1/S part counts."],
-  ["c2","IV path","C2","v0","IV at a map price moves along β from the anchor spot: σ(S) = σ₀ + ∫ β/x dx. Greeks are computed at that IV. Smile ON adds the slope terms on top. Needs the β file."],
   ["d4","Real 5-min charm","D4","v1","Charm = the actual change in delta over the next 5 minutes (instead of rate × 5 min, which overstates the last 10–30 minutes)."],
-  ["f2","Levels from raw","F2","v0","Peaks/troughs counted beyond 8% of the RAW field's 95th percentile, not of the colour field (so colour scaling and median removal don't decide which levels count)."],
-  ["fx","Display labels","F1 F3–F5","v1","Legend says raw vs median-relative and day vs column scale; flat zone around troughs/peaks; how the lines are found; Smile OFF/ON zero-line check (model-sensitive ≥ 10 pts)."],
-  ["sg","Shadow","SG","v0","Alma's shadow greeks (2026-11-13): IV moves with price by our measured β (the Smile button's β file) along the path from that minute's price. Gamma = gamma + vanna × (IV change per point); Delta pane = the plain option delta at that moving IV, computed directly; charm / vanna use the path IV. Overrides Smile while on (Smile measures the min-variance hedge, a different object - never both). Needs the β file."],
-  ["b30","Books 30d","MAP30","v0","2026-11-25 (Mithil 11/24): Week = every expiry 1-7 days out, All = 0DTE + every expiry to 31 days, all books OI + today's live volume (Basis button), price axis ±300 pts. From book30_live.json (same minute pull, no extra vendor call). 0DTE unchanged (±100). Earlier columns use today's volume so far for the 1-31 day books. Turning it on sets left = 0DTE, right = All."]];
+  ["sg","Shadow","SG","v0","Alma's shadow greeks (2026-11-13): IV moves with price by our measured β (the Smile button's β file) along the path from that minute's price. Gamma = gamma + vanna × (IV change per point); Delta pane = the plain option delta at that moving IV, computed directly; charm / vanna use the path IV. Overrides Smile while on (Smile measures the min-variance hedge, a different object - never both). Needs the β file."]];   // 2026-12-12 (Mithil 14:13): only the goal candidates stay; B4 D1 C2 F2 FX B30 V9 removed
 // 2026-11-09: the Density DN1-DN6 and VIX VX1/VX2 toggles moved to the production page as options (OFF by default).
 const TG_SEL={};   // 2026-11-21: B2 retired (production runs one 16:00 clock)
 let TG={}; for(const [id] of TG_DEF) TG[id]=id in TG_SEL?"":false;
 let TG_ANYG=false, TG_GEND=16*60;
 const TG_STATS={rej:0,fill:0,wkLive:0,wkFb:0};
-let _tgB30Was=null;
-function tgApply(){ TG_ANYG=!!(TG.c2||TG.d1||TG.d4||TG.sg); if(_tgB30Was===false&&TG.b30) tgB30On(); _tgB30Was=!!TG.b30; }   // 2026-11-25 b30: panes 0DTE | All when switched on (not on page load)
+function tgApply(){ TG_ANYG=!!(TG.d4||TG.sg); }
 function tgLoad(){ try{ const j=JSON.parse(localStorage.getItem("tg_v1")||"{}"); for(const k in TG) if(k in j) TG[k]=j[k]; }catch(e){} tgApply(); }
 function tgSave(){ try{ localStorage.setItem("tg_v1",JSON.stringify(TG)); }catch(e){} }
 function tgOn(){ return TG_DEF.filter(([id])=>!!TG[id]).map(([id,lb,tid])=>tid+(TG_SEL[id]?" "+TG[id].slice(0,2)+":"+TG[id].slice(2):"")); }
@@ -33,7 +26,6 @@ function tgEarlySim(){ try{ return !!new URLSearchParams(location.search).get("e
 function tgClockSync(){ TG_GEND=MAP_T1; }   // 2026-11-21: production owns the clock (A5 half day, 16:00 feed clock)
 function tgRowsOn(){ return false; }   // B2 / B3 / A5 retired 2026-11-21 (production)
 function tgKey(){ const a=[]; for(const [id] of TG_DEF) if(TG[id]) a.push(id+(TG[id]===true?"":TG[id]));
-  if(TG.b30) a.push(tgB30Key());   // 2026-11-25 new 30-day file = new map
   if(TG.a5) a.push("ec"+tgEarly()); if(TG.c2){ const d=st.live&&st.live[st.sym]; a.push("s0"+(d&&d.spot||0).toFixed(1)); }
   return a.join(","); }
 function tgN(x){ return ncdf(x); }
@@ -141,7 +133,8 @@ function greekColTG(kind, rows, S, ty, cm){ // greekCol with the C2 / D1 / D4 / 
      equal distance → the lower price; no zero line on the grid → null (a miss, never dropped).
    The scorer (score_test.py) only joins these frozen records to later prices. */
 const TG_SCORE_V="score-v1"; const TG_PAGE_V="__TG_PAGE_V__";
-const TG_CFGS=[["off",{}],["smp",{sg:true,e2:true}],["e2",{e2:true}],["d1",{d1:true}],["c2",{c2:true}],["sg",{sg:true}],["d4",{d4:true}]];   // 2026-11-21: off = production (Week IV, 0DTE IV clean, 16:00 clock now on main)
+const TG_CFGS=[["off",{}],["smp",{sg:true,e2:true}],["d4",{d4:true}],["test",{sg:true,e2:true,d4:true}]];   // 2026-12-12: off = production; smp = Smile path; d4 = real 5-min charm; test = the TEST switch (all on)
+const TG_TEST_SET={sg:true,e2:true,d4:true};   // what the one TEST switch turns on (plus the zero line and the New defs card)
 function tgGrid(S,pct,dp){ const out=[]; for(let p=Math.round(S*(1-pct)/dp)*dp;p<=S*(1+pct)+1e-9;p+=dp) out.push(+p.toFixed(4)); return out; }
 function tgP95(col){ const a=col.map(Math.abs).sort((x,y)=>x-y); return Math.max(1e-12,a[Math.floor(a.length*0.95)]||1e-12); }
 function tgCross(prices,col,i,lev){ const a=col[i-1], b=col[i]; return prices[i-1]+(prices[i]-prices[i-1])*(lev-a)/((b-a)||1); }
@@ -180,7 +173,11 @@ function tgReadoutOne(d,day,now){ // current toggles + st.smileOn; basis/ledger 
   const inWin=x=>Math.abs(x-S)<=0.01*S;
   const gS=colNow[i0]+(colNow[Math.min(P.length-1,i0+1)]-colNow[i0])*((S-P[i0])/dp);
   const tC=MAP_T1-10, tyC=Math.max(TG_GEND-tC,1)/525600, colC=P.map(p=>greekCol("gamma",live,p,tyC)+(near.length?greekColWeek("gamma",near,p,tC,day):0)), zC=tgZeros(P,colC,tgP95(colC));
-  const out={g_spot:+gS.toFixed(4),R:+R.toFixed(4),zeros:zN.filter(z=>inWin(z.z)),peaks:ex.pk.filter(x=>inWin(x.p)),troughs:ex.tr.filter(x=>inWin(x.p)),
+  /* 2026-12-12 ZR (Mithil: vanna flip / zero = transition zone): the vanna and charm zero lines this minute, same book (All),
+     same basis, same 10%-of-p95 band rule as the gamma zero; scored as reaction zones by goal_board.py. */
+  const zl=kind=>{ const col=P.map(p=>greekCol(kind,live,p,tyNow)+(near.length?greekColWeek(kind,near,p,now,day):0)); return tgZeros(P,col,tgP95(col)).filter(z=>inWin(z.z)); };
+  let vz=null, cz=null; try{ vz=zl("vanna"); cz=zl("charm"); }catch(e){}
+  const out={g_spot:+gS.toFixed(4),R:+R.toFixed(4),zeros:zN.filter(z=>inWin(z.z)),peaks:ex.pk.filter(x=>inWin(x.p)),troughs:ex.tr.filter(x=>inWin(x.p)),vzeros:vz,czeros:cz,
     close:{target_min:tC,pred:tgNearestZero(zC,S),zeros:zC.map(z=>z.z),pin:mfPinFrom(P,colC,S)}};
   const T=tgTargets(near,day), P3=tgGrid(S,0.03,dp);
   for(const k of ["d1","fri"]){ const tg=T[k]; if(!tg){ out[k]=null; continue; } const col=tgProfileAt(near,P3,tg.target_ms), zs=tgZeros(P3,col,tgP95(col));
@@ -199,18 +196,7 @@ function tgReadoutMeta(){ const d=st.live&&st.live.SPX; if(!d||!d.rows||!(d.spot
   return {v:TG_SCORE_V,date:day,t:now,hm:tlabel(now),live_ts:st.live.ts,spot:d.spot,step:d.step||5,session_close:close,straddle0:d.straddle||null,
     im30:d.straddle>0&&close-now>=30?+(d.straddle*Math.sqrt(30/mtc)).toFixed(3):null,term_straddle:terms,
     ids:{page:TG_PAGE_V,smilebeta:SB&&SB.generated||null,book_as_of:nb&&(nb.as_of_date||nb.as_of)||null,book_pull:nb&&nb.pull_time||null,book_conflicts:nb&&nb.recon&&nb.recon.n_conflicts||0},
-    basis:"oiv",book:"all",wkiv:tgWkIvErr()}; }
-/* V9 (2026-11-13 overnight, #21): how close each Week-IV rule gets to the live week chain. For every 1-7 DTE book contract
-   within 2% of spot that has a live IV (same contract, rescaled to its real time left, as B5), error = (morning IV + the
-   rule's shift) - live IV, in vol pts. half = production rule (½ × Δ 0DTE ATM IV), v9 = Δ VIX9D (v9dq). Median |error|. */
-function tgWkIvErr(){ try{ const nb=st.ti&&st.ti.near_book&&st.ti.near_book.SPX, d=st.live&&st.live.SPX; if(!nb||!nb.rows||!d||!(d.spot>0)) return null;
-  const keepS=st.sym, keepV=TG.v9; st.sym="SPX"; let dh=0, d9=null, sh="", s9="";
-  try{ TG.v9=false; const a=weekIVShift(); dh=Math.max(-0.1,Math.min(0.1,a.dv)); sh=a.src; TG.v9=true; const b=weekIVShift(); if(/^TEST VIX9D/.test(b.src)){ d9=Math.max(-0.1,Math.min(0.1,b.dv)); s9=b.src; } }
-  finally{ TG.v9=keepV; st.sym=keepS; }
-  const S=d.spot, eh=[], e9=[]; for(const r of nb.rows){ if(Math.abs(r.k-S)>0.02*S) continue; const sg0=otmIV(r.k,S,r.cIV||0,r.pIV||0); if(!(sg0>0)) continue;
-    const lv=tgWeekLiveSg(r,S); if(!(lv>0)) continue; eh.push(Math.abs(sg0+dh-lv)*100); if(d9!=null) e9.push(Math.abs(sg0+d9-lv)*100); }
-  const med=a=>{ if(!a.length) return null; const b=a.slice().sort((x,y)=>x-y); return +b[Math.floor(b.length/2)].toFixed(3); };
-  return {n:eh.length,half:med(eh),v9:med(e9),dv_half:+(100*dh).toFixed(3),dv_v9:d9==null?null:+(100*d9).toFixed(3),src_half:sh,src_v9:s9}; }catch(e){ return {err:String(e).slice(0,120)}; } }
+    basis:"oiv",book:"all"}; }
 function tgReadoutAll(){ const m=tgReadoutMeta(); if(!m) return null; m.cfgs={}; for(const [name,cfg] of TG_CFGS) for(const sm of [false,true]) m.cfgs[name+(sm?"|S":"|P")]=tgReadoutCfg(cfg,sm); return m; }
 function tgRawP95(grid){ const all=[]; for(const col of grid) for(const v of col) all.push(Math.abs(v)); all.sort((a,b)=>a-b); return Math.max(1e-9, all[Math.floor(all.length*0.95)]||1e-9); }
 tgLoad();

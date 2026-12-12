@@ -104,6 +104,8 @@ WATCH: tuple[tuple[str, str, str, int, str], ...] = (
     ("wall_levels", "ts", "", 0, "wall_levels (after oi_chain_daily)"),
     ("oi_chain_eod", "ts", "symbol = 'SPX' AND source LIKE 'od_full%'", 0, "od_chain_load (after od_nightly 16:20)"),
     ("pull_coverage", "ts", "source = 'od_full'", 0, "od_chain_load (coverage rows)"),
+    ("od_chain_snap", "ts", "symbol = 'SPX'", 0, "od_near live chain every 15 min (2026-12-12)"),
+    ("sd_levels", "ts", "symbol = 'SPX'", 0, "sd_live house-definition levels every minute (2026-12-12)"),
 )
 # 2026-12-12 Single Definition Plan stage 5: what a full-chain load must hold for the index books (All = every
 # listed expiry). Short = fewer expiries than the vendor lists (2+ missing) or strikes not reaching +-20% of spot.
@@ -112,7 +114,7 @@ COVER_MISSING_MAX = 1
 COVER_SPAN = 0.20
 # row count for the session vs the median of the sessions before it (inside the 10-day window): under
 # THIN_PCT = "thin". Catches a job that wrote a few rows and said ok (11/25: oi_chain_daily 19 rows vs 579).
-NO_COUNT = {"tas_prints", "bars_1m", "tas_crowd_minute", "oi_chain_eod", "finra_short_volume", "equity_bars",
+NO_COUNT = {"od_chain_snap", "tas_prints", "bars_1m", "tas_crowd_minute", "oi_chain_eod", "finra_short_volume", "equity_bars",
             "futures_l1_1s", "greeks_chain", "od_minute", "research_notes", "macro_series", "short_interest_snapshots"}
 THIN_PCT = 50.0
 
