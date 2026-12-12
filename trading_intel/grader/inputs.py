@@ -22,6 +22,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from trading_intel.errors import DataSourceError
+from trading_intel.greeks.roots import plain_only
 from trading_intel.timeutils import eastern_now
 
 RISK_FREE = 0.037
@@ -72,10 +73,12 @@ def latest_chain(session: Session, symbol: str) -> tuple[datetime | None, pd.Dat
         if ts is None:
             continue
         rows = session.execute(text(
-            "SELECT expiry, strike, cp, iv, px_close, bid, ask, oi, spot FROM greeks_chain "
+            "SELECT expiry, strike, cp, iv, px_close, bid, ask, oi, spot, root FROM greeks_chain "
             "WHERE symbol = :s AND source = :src AND ts = :ts"), {"s": symbol, "src": src, "ts": ts}).all()
         if rows:
-            df = pd.DataFrame(rows, columns=["expiry", "strike", "cp", "iv", "px_close", "bid", "ask", "oi", "spot"])
+            # 2026-12-10: plain root only (MOD, not MOD1 - an adjusted contract is a different deliverable)
+            df = plain_only(pd.DataFrame(rows, columns=["expiry", "strike", "cp", "iv", "px_close", "bid", "ask", "oi",
+                                                        "spot", "root"]), symbol).drop(columns="root")
             df["src"] = src
             return ts, df
     return None, pd.DataFrame()

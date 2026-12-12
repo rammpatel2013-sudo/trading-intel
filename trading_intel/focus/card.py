@@ -23,6 +23,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from trading_intel.chain_bank import BANK_SOURCE
+from trading_intel.greeks.roots import plain_only
 
 RTH = (time(9, 30), time(16, 0))
 VA_SHARE = 0.70
@@ -172,11 +173,13 @@ def build(session: Session, sym: str, asof: datetime) -> dict:
         GreeksChain.ts <= asof)).scalar()
     card["chain_ts"] = cts.isoformat(timespec="minutes") if cts else None
     rows = session.execute(
-        select(GreeksChain.expiry, GreeksChain.strike, GreeksChain.cp, GreeksChain.oi, GreeksChain.gxoi)
+        select(GreeksChain.expiry, GreeksChain.strike, GreeksChain.cp, GreeksChain.oi, GreeksChain.gxoi,
+               GreeksChain.root)
         .where(GreeksChain.symbol == sym, GreeksChain.source == BANK_SOURCE, GreeksChain.ts == cts)
     ).all() if cts else []
     if rows:
-        ch = pd.DataFrame(rows, columns=["expiry", "strike", "cp", "oi", "gxoi"])
+        # 2026-12-10: plain root only (MOD, not MOD1 - an adjusted contract is a different deliverable)
+        ch = plain_only(pd.DataFrame(rows, columns=["expiry", "strike", "cp", "oi", "gxoi", "root"]), sym)
         ch["expiry"] = pd.to_datetime(ch["expiry"]).dt.date
         ch[["oi", "gxoi"]] = ch[["oi", "gxoi"]].apply(pd.to_numeric, errors="coerce").fillna(0.0)
         day = asof.date()

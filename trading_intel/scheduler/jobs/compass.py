@@ -36,6 +36,7 @@ from sqlalchemy.orm import Session
 
 from trading_intel import compass as C
 from trading_intel.chain_bank import BANK_SOURCE
+from trading_intel.greeks.roots import plain_only_multi
 from trading_intel.config import Settings, get_settings
 from trading_intel.timeutils import eastern_now, is_trading_session
 
@@ -276,15 +277,20 @@ def _bank_walls(session: Session, day: date, syms: list[str] | None = None) -> d
                                                                    GreeksChain.ts >= t0, GreeksChain.ts < t1)).scalar()
     if last is None:
         return {}
-    q = (select(GreeksChain.symbol, GreeksChain.cp, GreeksChain.strike, GreeksChain.expiry,
+    q = (select(GreeksChain.symbol, GreeksChain.root, GreeksChain.cp, GreeksChain.strike, GreeksChain.expiry,
                 func.sum(GreeksChain.gxoi), func.sum(GreeksChain.oi), func.max(GreeksChain.spot))
          .where(GreeksChain.source == BANK_SOURCE, GreeksChain.ts == last, GreeksChain.expiry <= day + timedelta(days=45))
-         .group_by(GreeksChain.symbol, GreeksChain.cp, GreeksChain.strike, GreeksChain.expiry))
+         .group_by(GreeksChain.symbol, GreeksChain.root, GreeksChain.cp, GreeksChain.strike, GreeksChain.expiry))
     if syms:
         q = q.where(GreeksChain.symbol.in_(syms))
+    # 2026-12-10: plain root only (MOD1 next to MOD is a different deliverable); SPX keeps SPXW + SPXO summed.
+    # 2026-12-11: merged with the one wall definition (walls ship) - the filter picks rows, wall_def does the rest.
+    rows = session.execute(q).all()
+    keep = plain_only_multi(pd.DataFrame([(r[0], r[1]) for r in rows], columns=["symbol", "root"])).index
     per: dict[str, list] = {}
     spots: dict[str, float] = {}
-    for s_, cp, k, exp, g, oi, sp in session.execute(q).all():
+    for i in keep:
+        s_, _root, cp, k, exp, g, oi, sp = rows[i]
         per.setdefault(s_, []).append(wall_def.Raw(exp, k, cp, g, oi))
         if sp:
             spots[s_] = float(sp)

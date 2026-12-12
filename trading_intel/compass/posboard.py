@@ -24,6 +24,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from trading_intel.chain_bank import BANK_SOURCE as BANK  # noqa: E402 - "cvforge_bank", one spelling
+from trading_intel.greeks.roots import plain_only, plain_only_multi  # noqa: E402
 SHARES = 100.0            # gxoi x 100 = shares per $1 move (one contract = 100 shares)
 MAX_DTE = 45
 BAND = 0.15               # strikes within +-15% of spot
@@ -55,11 +56,12 @@ def _last_chains(session: Session, start: datetime, end: datetime, syms: list[st
     pairs = [(s, t) for s, t in session.execute(q.group_by(S.symbol)).all() if t is not None]
     parts = []
     for i in range(0, len(pairs), 400):
-        cq = (select(G.symbol, G.expiry, G.strike, G.cp, G.oi, G.iv, G.gxoi, G.spot)
+        cq = (select(G.symbol, G.expiry, G.strike, G.cp, G.oi, G.iv, G.gxoi, G.spot, G.root)
               .where(G.source == BANK, tuple_(G.symbol, G.ts).in_(pairs[i:i + 400]),
                      G.expiry <= end.date() + timedelta(days=MAX_DTE)))
         parts += session.execute(cq).all()
-    return pd.DataFrame(parts, columns=COLS)
+    # 2026-12-10: plain root only (MOD1 next to MOD is a different deliverable)
+    return plain_only_multi(pd.DataFrame(parts, columns=[*COLS, "root"])).drop(columns="root")
 
 
 def load_today(session: Session, day: date) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -211,8 +213,9 @@ def history(session: Session, sym: str, day: date, spot: float) -> dict | None:
     ts = sorted(last.values())[-HM_DAYS:]
     if len(ts) < 2:
         return None
-    df = pd.DataFrame(session.execute(select(G.ts, G.expiry, G.strike, G.cp, G.iv, G.gxoi).where(
-        G.symbol == sym, G.source == BANK, G.ts.in_(ts))).all(), columns=["ts", "expiry", "strike", "cp", "iv", "gxoi"])
+    df = pd.DataFrame(session.execute(select(G.ts, G.expiry, G.strike, G.cp, G.iv, G.gxoi, G.root).where(
+        G.symbol == sym, G.source == BANK, G.ts.in_(ts))).all(), columns=["ts", "expiry", "strike", "cp", "iv", "gxoi", "root"])
+    df = plain_only(df, sym).drop(columns="root")   # 2026-12-10: plain root only
     if df.empty:
         return None
     lv = np.linspace(spot * (1 - BAND), spot * (1 + BAND), HM_LEVELS)

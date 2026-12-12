@@ -25,6 +25,8 @@ from datetime import date, datetime
 import numpy as np
 import pandas as pd
 
+from trading_intel.greeks.roots import plain_only
+
 BANK_SOURCE = "cvforge_bank"
 # 2026-11-20 focus names: Mithil's up-to-4 picks a day, live from ConvexValue (0-7 DTE), every 5 minutes
 FOCUS_SOURCE = "convex_focus"
@@ -55,6 +57,9 @@ SNAP_EXTRA = ("iv30", "iv90", "ts_30_90", "skew25_30", "put25_30", "call25_30", 
 # 0088 (2026-12-02, skew board): only contracts that are really there feed the IV / skew read - open interest of
 # at least this many contracts, or traded today. One stale print on a thin weekly used to swing the 25-delta read.
 LIVE_MIN_OI = 10
+# 2026-12-10 ([stated] Mithil 21:19 "agree"): bank iv30 / iv60 / iv90 / ts_30_90 use the call / put PAIR-average ATM
+# from this session on (atm_paired); rows before it used the plain strike average. Thin names step at this date.
+ATM_PAIR_SINCE = date(2026, 12, 11)
 
 
 def universe(sp1500: Iterable[str], qqq: Iterable[str], etfs: Iterable[str]) -> list[str]:
@@ -176,6 +181,25 @@ def _interp(x: np.ndarray, y: np.ndarray, at: float) -> float | None:
     return float(np.interp(at, x, y))
 
 
+def atm_paired(g: pd.DataFrame, spot: float) -> float | None:
+    """ATM IV of one expiry from put + call PAIRS: the average of the put and the call IV at each strike within 10%
+    of the price, interpolated at the price. The vendor's per-contract IV comes from last prices that can be hours
+    stale; at one strike that error pushes the put and the call opposite ways, so the pair average cancels most of it
+    (12/09 FXI 31.5: put 37.5%, call 14.0%). Falls back to out-of-the-money puts below / calls above the price."""
+    near = g[(g["strike"] >= spot * 0.9) & (g["strike"] <= spot * 1.1) & (g["iv"] > 0) & (g["iv"] < 5)]
+    if near.empty:
+        return None
+    pv = near.pivot_table(index="strike", columns="cp", values=["iv", "oi"], aggfunc="mean")
+    if ("iv", "C") in pv and ("iv", "P") in pv:
+        oi = pv[("oi", "C")].fillna(0) + pv[("oi", "P")].fillna(0)
+        pair = ((pv[("iv", "C")] + pv[("iv", "P")]) / 2)[oi >= LIVE_MIN_OI].dropna()
+        if len(pair) and pair.index.min() <= spot <= pair.index.max():
+            return float(np.interp(spot, pair.index.to_numpy(float), pair.to_numpy(float)))
+    otm = near[((near["cp"] == "P") & (near["strike"] <= spot)) | ((near["cp"] == "C") & (near["strike"] >= spot))]
+    k = otm.groupby("strike")["iv"].mean()
+    return _interp(k.index.to_numpy(float), k.to_numpy(float), spot) if len(k) > 1 else None
+
+
 def per_expiry(g: pd.DataFrame, spot: float) -> dict:
     """ATM IV (by strike at spot, calls+puts averaged) and 25-delta put / call IV for one expiry."""
     calls = g[g["cp"] == "C"]
@@ -232,13 +256,16 @@ def vol_summary(g: pd.DataFrame, spot: float, day: date) -> dict:
     real = (g["oi"].fillna(0) >= LIVE_MIN_OI) | (g["volume"].fillna(0) > 0)
     v = g[(g["iv"] > 0) & (g["iv"] < 5) & real]
     dtes, atm, p25, c25 = [], [], [], []
+    whole = dict(tuple(g.groupby(g["expiry"].dt.date)))
     for exp, ge in v.groupby(v["expiry"].dt.date):
         t = (exp - day).days
         if t < 1:
             continue
         pe = per_expiry(ge, spot)
         dtes.append(float(t))
-        atm.append(pe["atm"])
+        # ATM_PAIR_SINCE: call / put PAIR average at each strike (as the cross-asset board), on the expiry's whole
+        # chain - the old strike average let a stale one-sided IV through on thin names (FXI 16 vs ~22).
+        atm.append(atm_paired(whole[exp], spot) if exp in whole else pe["atm"])
         p25.append(pe["p25"])
         c25.append(pe["c25"])
     r["iv30"] = const_maturity(dtes, atm, 30)
@@ -261,6 +288,7 @@ def snapshot_record(g: pd.DataFrame, symbol: str, day: date, ts: datetime, stamp
     from trading_intel.greeks.exposures import compute_exposures, positioning_extras
     from trading_intel.greeks.flip_point import gex_flip
 
+    g = plain_only(g, symbol)   # 2026-12-10: MOD only, not MOD1 (adjusted root = other deliverable); indexes kept whole
     spots = g["spot"].dropna()
     if spots.empty or not (spots.median() > 0):
         return None

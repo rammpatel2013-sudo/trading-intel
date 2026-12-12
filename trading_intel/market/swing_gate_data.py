@@ -1,7 +1,7 @@
 """swing_gate_data.py - created 2026-12-10. DB reads for the Swing Go/No-Go card (trading_intel/market/swing_gate.py).
 
 Reads banked rows only (no vendor calls): macro_series (FRED, written by the macro_series job), vix_data.hy_oas (ICE
-high-yield spread, cross-check), equity_bars SPX / SPY / HYG / IEF. Each part in its own try - a missing part shows as
+high-yield spread, cross-check), equity_bars SPX / SPY / HYG / IEF, squeezemetrics_daily DIX (display-only line). Each part in its own try - a missing part shows as
 "no data" on its row and the rest still builds. Descriptor only (rule 4).
 """
 from __future__ import annotations
@@ -63,6 +63,17 @@ def collect(session: Any, today: date | None = None) -> dict[str, Any]:  # noqa:
             out.setdefault(s.lower(), []).append((d.isoformat(), float(c)))
     except Exception as exc:  # noqa: BLE001
         log.warning("swing_gate_data.bars_failed", error=str(exc)[:160])
+        _rollback(session)
+    try:   # 2026-12-10: DIX warning line (display only) - SqueezeMetrics' public file, banked nightly
+        from trading_intel.memory.models import SqueezeMetricsDaily as SQ
+
+        dr = session.execute(
+            select(SQ.date, SQ.dix).where(SQ.date >= today - timedelta(days=BARS_DAYS), SQ.date <= today,
+                                          SQ.dix.is_not(None)).order_by(SQ.date)
+        ).all()
+        out["dix"] = [(d.isoformat(), float(v)) for d, v in dr]
+    except Exception as exc:  # noqa: BLE001
+        log.warning("swing_gate_data.dix_failed", error=str(exc)[:160])
         _rollback(session)
     return out
 

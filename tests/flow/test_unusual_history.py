@@ -153,3 +153,40 @@ def test_mcp_range_and_stock_history(engine, monkeypatch):
         hist = unusual(s, symbol="mod", stock_history=True)
     assert hist["sessions"] == 1 and hist["rows"][0]["date"] == "2026-12-04"
     assert hist["rows"][0]["modlike"] == 1 and hist["rows"][0]["top"].startswith("2027-03-19 190C 765 lots")
+
+
+def test_adjusted_root_names_read_from_the_bank(engine):
+    """2026-12-10 MOD / MOD1: the chain kept the MOD1 contract (OI 3) on the plain key; the bank has both roots."""
+    with engine.begin() as c:
+        c.execute(text("INSERT INTO oi_chain_eod VALUES ('MOD', '2026-12-04 00:00:00', 'convex_eod', '2027-02-19', "
+                       "190.0, 'C', 0, 3, 0, 1, 1, 0.6, 1, 1)"))
+        for root, oi in (("MOD", 502), ("MOD1", 3)):
+            c.execute(text("INSERT INTO greeks_chain VALUES ('MOD', '2026-12-04 16:05:00', 'cvforge_bank', :r, "
+                           "'2027-02-19', 190.0, 'C', :oi, 0, 1, 1, 1, 0.6, 1, 1)"), {"r": root, "oi": oi})
+    sf = sessionmaker(engine)
+    with sf() as s:
+        assert H.adjusted_names(s, D4, ["MOD", "XYZ"]) == {"MOD"}
+        lines = H.load_day(s, D4, ["MOD"], [])
+        assert lines[("MOD", date(2027, 2, 19), 190.0, "C")]["oi"] == 502
+        assert lines[("MOD1", date(2027, 2, 19), 190.0, "C")]["oi"] == 3
+        assert lines[("MOD", date(2027, 3, 19), 190.0, "C")]["oi"] == 120     # the rest of MOD from the bank too
+        # before the bank existed (no bank list) the chain is read as before
+        assert H.load_day(s, D4, ["MOD"], None)[("MOD", date(2027, 2, 19), 190.0, "C")]["oi"] == 3
+
+
+def test_redo_adjusted_rebuilds_only_the_hit_names(engine, monkeypatch):
+    monkeypatch.setattr(H, "eastern_now", lambda: datetime(2026, 12, 8, 9, 0))
+    sf = sessionmaker(engine)
+    H.run_range(sf, D4, D4, log=lambda *_: None)
+    with engine.begin() as c:
+        c.execute(text("INSERT INTO greeks_chain VALUES ('MOD', '2026-12-04 16:05:00', 'cvforge_bank', 'MOD1', "
+                       "'2027-02-19', 190.0, 'C', 3, 0, 1, 1, 1, 0.6, 1, 1)"))
+        c.execute(text("UPDATE tas_unusual_contract SET oi_next = 6 WHERE symbol = 'MOD'"))
+        c.execute(text("UPDATE greeks_chain SET volume = 765 WHERE symbol = 'MOD' AND root = 'MOD' AND strike = 190"))
+        c.execute(text("INSERT INTO greeks_chain VALUES ('MOD', '2026-12-04 16:05:00', 'cvforge_bank', 'MOD', :e, "
+                       "135.0, 'P', 300, 40, 1, 1.2, 1.1, 0.7, 400, 100)"), {"e": EXP})
+    got, names = H.redo_adjusted(sf, D4, D4, log=lambda *_: None)
+    assert names == {"MOD"} and D4 in got
+    with sf() as s:
+        rows = s.execute(select(TasUnusualContract).where(TasUnusualContract.symbol == "MOD")).scalars().all()
+        assert rows and all(r.oi_next != 6 for r in rows)

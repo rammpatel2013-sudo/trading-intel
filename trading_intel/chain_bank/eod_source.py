@@ -17,6 +17,8 @@ import pandas as pd
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from trading_intel.greeks.roots import plain_only
+
 SOURCE = "cvforge_bank"
 _COLS = ["symbol", "expiration", "strike", "opt_kind", "oi", "volume", "delta", "gamma", "vanna", "charm", "iv",
          "gxoi", "dxoi", "vxoi", "spot"]
@@ -53,10 +55,11 @@ class BankChainSource:
             df = pd.DataFrame(columns=_COLS)
         else:
             rows = self._s.execute(text(
-                "SELECT symbol, expiry, strike, cp, oi, volume, delta, gamma, vanna, charm, iv, gxoi, dxoi, vxoi, spot "
-                "FROM greeks_chain WHERE source = :s AND symbol = :y AND ts >= :t AND ts < :t2 AND expiry > :d"),
+                "SELECT symbol, expiry, strike, cp, oi, volume, delta, gamma, vanna, charm, iv, gxoi, dxoi, vxoi, spot, "
+                "root FROM greeks_chain WHERE source = :s AND symbol = :y AND ts >= :t AND ts < :t2 AND expiry > :d"),
                 {"s": SOURCE, "y": sym, "t": self.ts, "t2": self.ts + timedelta(minutes=1), "d": self.day}).all()
-            df = pd.DataFrame(rows, columns=_COLS)
+            # 2026-12-10: plain root only - MOD1 next to MOD made drop_duplicates keep either contract at random
+            df = plain_only(pd.DataFrame(rows, columns=[*_COLS, "root"]), sym).drop(columns="root")
             for c in _COLS[4:]:
                 df[c] = pd.to_numeric(df[c], errors="coerce")
             df["charm"] = df["charm"] * 365.0                # bank per day -> Convex per year

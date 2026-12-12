@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 from trading_intel.clients import OptionsDataSource
 from trading_intel.config import Settings, get_settings
 from trading_intel.errors import TradingIntelError
+from trading_intel.greeks.roots import contract_roots, tag_source
 from trading_intel.memory.models import GreeksChain
 from trading_intel.timeutils import eastern_now
 from trading_intel.watchlist import effective_symbols
@@ -83,6 +84,14 @@ def _chain_to_records(
             return pd.to_numeric(df[name], errors="coerce")
         return pd.Series(float("nan"), index=df.index)
 
+    # 2026-12-10: adjusted roots (MOD1 next to MOD) -> source "adj_<source>" + their root, so they stop
+    # overwriting the plain contract on the unique key (greeks/roots.py). Plain rows keep root "" as before.
+    contracts = df["symbol"] if "symbol" in df.columns else None
+    src = tag_source(pd.Series(source, index=df.index), contracts, symbol)
+    adj = src != source
+    root = pd.Series("", index=df.index)
+    if contracts is not None and adj.any():
+        root = root.where(~adj, contract_roots(contracts).fillna(""))
     out = pd.DataFrame(
         {
             "symbol": symbol,
@@ -90,7 +99,8 @@ def _chain_to_records(
             "expiry": pd.to_datetime(df["expiration"]).dt.date,
             "strike": col("strike").astype(float),
             "cp": cp,
-            "source": source,
+            "source": src,
+            "root": root,
             **{name: col(name) for name in _GREEK_COLS},
         }
     )

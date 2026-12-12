@@ -22,7 +22,7 @@ from datetime import date
 import numpy as np
 import pandas as pd
 
-from trading_intel.chain_bank import LIVE_MIN_OI, _interp, _lin, const_maturity
+from trading_intel.chain_bank import LIVE_MIN_OI, _interp, _lin, atm_paired, const_maturity  # noqa: F401 - atm_paired re-exported
 
 TRADING_DAYS = 252
 RV_N = 21                 # ~30 calendar days of sessions = the "1-month" realized vol
@@ -186,25 +186,6 @@ def bp_vol(iv: float | None, sym: str) -> float | None:
 
 
 # ── chain curves (term + skew by delta) ────────────────────────────────
-def atm_paired(g: pd.DataFrame, spot: float) -> float | None:
-    """ATM IV of one expiry from put + call PAIRS: the average of the put and the call IV at each strike within 10%
-    of the price, interpolated at the price. The vendor's per-contract IV comes from last prices that can be hours
-    stale; at one strike that error pushes the put and the call opposite ways, so the pair average cancels most of it
-    (12/09 FXI 31.5: put 37.5%, call 14.0%). Falls back to out-of-the-money puts below / calls above the price."""
-    near = g[(g["strike"] >= spot * 0.9) & (g["strike"] <= spot * 1.1) & (g["iv"] > 0) & (g["iv"] < 5)]
-    if near.empty:
-        return None
-    pv = near.pivot_table(index="strike", columns="cp", values=["iv", "oi"], aggfunc="mean")
-    if ("iv", "C") in pv and ("iv", "P") in pv:
-        oi = pv[("oi", "C")].fillna(0) + pv[("oi", "P")].fillna(0)
-        pair = ((pv[("iv", "C")] + pv[("iv", "P")]) / 2)[oi >= LIVE_MIN_OI].dropna()
-        if len(pair) and pair.index.min() <= spot <= pair.index.max():
-            return float(np.interp(spot, pair.index.to_numpy(float), pair.to_numpy(float)))
-    otm = near[((near["cp"] == "P") & (near["strike"] <= spot)) | ((near["cp"] == "C") & (near["strike"] >= spot))]
-    k = otm.groupby("strike")["iv"].mean()
-    return _interp(k.index.to_numpy(float), k.to_numpy(float), spot) if len(k) > 1 else None
-
-
 def curve(chain: pd.DataFrame, spot: float | None, day: date) -> dict:
     """ATM IV at 1M..1Y (pair-average ATM per expiry, total-variance interpolation as the chain bank) and the 1M
     skew by delta (10D / 25D put, ATM, 25D / 10D call). Expiries holding under 1% of the name's open interest are

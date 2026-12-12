@@ -124,3 +124,30 @@ def test_page_block_and_assemble_wiring():
     for s in ("Swing Go/No-Go", "✱ matches", "Recession checks 1 of 5", "SMALL · trend down, economy fine (now)", "FIRES"):
         assert s in h, s
     assert sp.gate_html(None) == ""
+
+
+def test_dix_warning_line_is_display_only():
+    """2026-12-10: SqueezeMetrics' DIX warning - fires at DIX <= 40% with the S&P within 2% of its high, never
+    changes the verdict or the score."""
+    base = sg.build(_calm_inp(), TODAY)
+    assert base["dix_row"]["on"] is None and base["dix_row"]["val"] == "no data"
+    warn = sg.build(_calm_inp(dix=_daily(400, lambda i: 0.45 if i < 280 else 0.38)), TODAY)
+    d = warn["dix_row"]
+    assert d["on"] is True and d["tested"] is False and "not in the score" in d["plain"]
+    assert (warn["verdict"], warn["score"]) == (base["verdict"], base["score"])
+    # same DIX, S&P 10% under its high -> no warning
+    far = sg.build(_calm_inp(trend_up=False, dix=_daily(400, lambda i: 0.38)), TODAY)
+    assert far["dix_row"]["on"] is False and "not near its high" in far["dix_row"]["plain"]
+    quiet = sg.build(_calm_inp(dix=_daily(400, lambda i: 0.46)), TODAY)["dix_row"]
+    assert quiet["on"] is False and quiet["pct"] == 100.0
+
+
+def test_dix_line_on_the_page():
+    p = ts.assemble({"asof": "2026-12-09", "spot": 7258.0,
+                     "swing_gate": _calm_inp(dix=_daily(400, lambda i: 0.38))}, TODAY)
+    spec = importlib.util.spec_from_file_location("safety_page", Path(__file__).resolve().parents[2] / "scripts" / "safety_page.py")
+    sp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sp)
+    h = sp.render(p)
+    for s in ("Dark-pool buying (DIX)", "WARNING", "not tested · not in the score", "38.0%"):
+        assert s in h, s

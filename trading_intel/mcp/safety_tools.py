@@ -20,7 +20,9 @@ def register(mcp: Any, settings: Any, session_factory: Any) -> None:  # noqa: AN
         the Swing Go/No-Go (2026-12-10, rules frozen by a pre-registered 1988-2026 back-test): GO / SMALL / NO from
         five recession checks (yield curve un-inverted, Sahm rule, jobless claims, Baa credit spread, Chicago Fed NFCI)
         and the S&P 200-day trend, each with its cross-check (ok True = a second number agrees: the "✱" mark), the
-        history odds of a -10% drop within 60 sessions for each state, and what would flip the verdict.
+        history odds of a -10% drop within 60 sessions for each state, and what would flip the verdict; plus
+        ``swing_gate.dix_row`` = SqueezeMetrics' DIX warning (DIX <= 40% with the S&P within 2% of its 52-week high),
+        display only: not tested by us and not in the score.
         Same data as the page :8899/safety.html. Conditions, not trade signals."""
         from trading_intel.market import trade_safety as ts
 

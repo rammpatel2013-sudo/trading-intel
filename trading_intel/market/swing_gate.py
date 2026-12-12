@@ -14,6 +14,7 @@ project doc claude/swing-gonogo-backtest-20261210.md). S&P 500 1988-2026, 9,736 
     C4     Baa credit spread >= its 52-week low + 0.50                  BAA10Y
     C5     financial conditions tighter than average (NFCI > 0)        NFCI
     T1     S&P above its 200-day average                                SPX (equity_bars)
+    D1     (display only, 2026-12-10, NOT tested, NOT scored) DIX <= 40% with the S&P within 2% of its 52-week high
 
     regime: 0-1 EXPANSION · 2 LATE CYCLE · 3-5 RECESSION RISK
     GO = T1 up + EXPANSION · NO = T1 down + LATE/RECESSION · SMALL = the rest
@@ -211,6 +212,42 @@ def check_conditions(nfci: Series, stl: Series, today: date) -> dict:
     return row
 
 
+# ------------------------------------------------------------------ DIX warning (display only)
+# [stated] Mithil 12/10 15:23: show it; 15:20 "no test". SqueezeMetrics' own rule (X posts 2025-12 .. 2026-12): low DIX
+# (dark-pool buying share) while the S&P sits near its highs = long sales into strength. NOT tested by us, NOT in the
+# score, never changes GO / SMALL / NO.
+DIX_WARN = 0.40        # DIX at or under 40%
+DIX_NEAR_HIGH = 2.0    # S&P within 2% of its 52-week (252-session) closing high
+DIX_PCT_DAYS = 252
+
+
+def check_dix(dix: Series, spx: Series, today: date) -> dict:
+    row = {"key": "D1", "name": "Dark-pool buying (DIX)", "freq": "daily", "on": None, "val": "no data",
+           "asof": None, "stale": False, "tested": False, "pct": None, "off_high": None,
+           "rule": "DIX at or under 40% while the S&P is within 2% of its 52-week high (SqueezeMetrics' warning)"}
+    last = _last(dix)
+    if not last:
+        return row
+    d, v = last
+    hist = [x for _, x in dix[-DIX_PCT_DAYS:]]
+    pct = 100.0 * sum(1 for x in hist if x <= v) / len(hist) if hist else None
+    closes = [c for _, c in spx[-DIX_PCT_DAYS:]]
+    off = (closes[-1] / max(closes) - 1) * 100 if closes else None
+    near = off is not None and off >= -DIX_NEAR_HIGH
+    on = bool(v <= DIX_WARN and near) if off is not None else None
+    row.update(on=on, asof=d, stale=_stale(d, today, "daily"), pct=pct, off_high=off,
+               val=f"{v * 100:.1f}%" + (f" ({pct:.0f}th %ile of a year)" if pct is not None else "")
+               + (f" · S&P {abs(off):.1f}% under its 52-week high" if off is not None and off < -0.05
+                  else " · S&P at its 52-week high" if off is not None else ""))
+    if on:
+        row["plain"] = "Warning: dark pools are selling into the high. Not tested by us; not in the score."
+    elif v <= DIX_WARN:
+        row["plain"] = "DIX low, but the S&P is not near its high - no warning."
+    else:
+        row["plain"] = "No warning: dark-pool buying normal."
+    return row
+
+
 def _sma(closes: Series, n: int) -> float | None:
     v = [c for _, c in closes]
     return mean(v[-n:]) if len(v) >= n else None
@@ -265,6 +302,7 @@ def build(inp: dict, today: date | None = None) -> dict[str, Any]:
         check_conditions(g("NFCI"), g("STLFSI4"), today),
     ]
     trend = check_trend(inp.get("spx") or [], inp.get("spy") or [], today)
+    dix_row = check_dix(inp.get("dix") or [], inp.get("spx") or [], today)   # display only, not in the score
     known = [r for r in rows if r["on"] is not None]
     score = sum(1 for r in rows if r["on"])
     v, hk = verdict(score, trend["on"])
@@ -298,7 +336,7 @@ def build(inp: dict, today: date | None = None) -> dict[str, Any]:
              "now": k == hk} for k in ("GO", "SMALL_UP", "SMALL_DN", "NO", "base")]
     return {"verdict": v, "c": c, "head": head, "sub": sub, "odds_line": odds, "flips": flips,
             "regime": regime, "score": score, "known": len(known), "trend": trend["on"], "case": hk,
-            "rows": rows, "trend_row": trend, "bars": bars, "stale": stale,
+            "rows": rows, "trend_row": trend, "dix_row": dix_row, "bars": bars, "stale": stale,
             "xc": {"ok": sum(x["ok"] is True for x in allx), "bad": sum(x["ok"] is False for x in allx),
                    "rows_without": [r["name"] for r in [*rows, trend] if not r["xc"]]},
             "test_note": TEST_NOTE}

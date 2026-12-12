@@ -340,11 +340,26 @@ def main() -> int:
     ap.add_argument("--repage", nargs=2, metavar=("FROM", "TO"),
                     help="rewrite the stored day files FROM..TO + index + stocks.json (no recount, e.g. after a page change)")
     ap.add_argument("--history", nargs=2, metavar=("FROM", "TO"), help="back-fill sessions FROM..TO from the EOD chain")
+    ap.add_argument("--redo-adjusted", nargs=2, metavar=("FROM", "TO"),
+                    help="2026-12-10: rebuild FROM..TO for names hit by the MOD / MOD1 root collision (bank days only)")
     a = ap.parse_args()
     from trading_intel.config import get_settings
     from trading_intel.memory.db import make_session_factory
 
     sf = make_session_factory(get_settings())
+    if a.redo_adjusted:
+        from trading_intel.flow import unusual_history as H
+
+        got, names = H.redo_adjusted(sf, date.fromisoformat(a.redo_adjusted[0]), date.fromisoformat(a.redo_adjusted[1]),
+                                     write_top=write_top, log=lambda m: print(m, flush=True))
+        for d in sorted(got):
+            write_day(sf, d)
+        write_stocks(sf)
+        write_index(sf)
+        copy_page()
+        print(f"unusual_feed.redo_adjusted_done names={len(names)} sessions={len(got)} rows={sum(got.values())}",
+              flush=True)
+        return 0
     if a.history:
         got = history(sf, date.fromisoformat(a.history[0]), date.fromisoformat(a.history[1]))
         print(f"unusual_feed.history_done sessions={len(got)} rows={sum(got.values())}", flush=True)

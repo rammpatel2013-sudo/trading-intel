@@ -44,6 +44,7 @@ from sqlalchemy.orm import Session
 
 from trading_intel.flow import unusual_context as C
 from trading_intel.flow import unusual_contracts as U
+from trading_intel.greeks import roots as R
 from trading_intel.memory.models import TasUnusualContract
 from trading_intel.timeutils import eastern_now
 
@@ -120,9 +121,15 @@ def load_day(s: Session, day: date, syms: list[str], bank_syms: list[str] | None
                 continue
             out[key] = {"symbol": sym, "volume": int(vol or 0), "oi": oi, "oi_change": ch, "bid": bid, "ask": ask,
                         "px": _mid(bid, ask), "iv": iv, "gxoi": g, "vxoi": v}
-    if bank_syms:
+    if bank_syms is not None:
+        # 2026-12-10: in oi_chain_eod an adjusted root (MOD1) overwrote the plain contract at the same expiry /
+        # strike until the writer fix (greeks/roots.py). The bank keeps the root, so for those names its lines
+        # replace the chain's.
+        adj = adjusted_names(s, day, syms)
+        if adj:
+            out = {k: v for k, v in out.items() if v["symbol"] not in adj}
         have = {k[0] for k in out}
-        need = [x for x in bank_syms if x not in have]
+        need = sorted({*bank_syms, *adj} - have)
         q = text("SELECT symbol, root, expiry, strike, cp, volume, oi, bid, ask, px_vwap, iv, gxoi, vxoi "
                  "FROM greeks_chain WHERE source = :src AND symbol IN :syms AND ts >= :d0 AND ts < :d1"
                  ).bindparams(bindparam("syms", expanding=True))
@@ -136,6 +143,50 @@ def load_day(s: Session, day: date, syms: list[str], bank_syms: list[str] | None
                 out[key] = {"symbol": sym, "volume": int(vol or 0), "oi": oi, "oi_change": None, "bid": bid,
                             "ask": ask, "px": float(vwap) if vwap else _mid(bid, ask), "iv": iv, "gxoi": g, "vxoi": v}
     return out
+
+
+def adjusted_names(s: Session, day: date, syms: list[str]) -> set[str]:
+    """Names among ``syms`` whose chain-bank chains of ``day`` also list an adjusted root (MOD1 next to MOD)."""
+    d0 = datetime.combine(day, datetime.min.time())
+    q = text("SELECT DISTINCT symbol, root FROM greeks_chain WHERE source = :src AND symbol IN :syms "
+             "AND ts >= :d0 AND ts < :d1 AND root <> ''").bindparams(bindparam("syms", expanding=True))
+    out: set[str] = set()
+    for part in _chunks(syms):
+        for sym, root in s.execute(q, {"src": BANK_SRC, "syms": part, "d0": d0, "d1": d0 + timedelta(days=1)}):
+            sym = str(sym).upper()
+            if sym not in R.INDEX_SYMBOLS and str(root).upper() != R.base_root(sym):
+                out.add(sym)
+    return out
+
+
+def redo_adjusted(sf: Callable, lo: date, hi: date, *, write_top: Callable | None = None,
+                  log: Callable = print) -> tuple[dict[date, int], set[str]]:
+    """Re-run [lo, hi] (from the first bank day) for the names hit by the MOD / MOD1 root collision: their
+    eod_chain rows are deleted, next-day OI reads of every row of theirs are cleared, then run_range rebuilds them
+    from the bank's root-keyed lines. Other names' rows are untouched (insert keeps what is on file)."""
+    with sf() as s:
+        bank0 = first_bank_day(s)
+        if bank0 is None:
+            return {}, set()
+        lo = max(lo, bank0)
+        days = sessions(s, lo, hi)
+        before = [d for d in sessions(s, lo - timedelta(days=10), lo) if d < lo]
+        syms = chain_symbols(s, lo, hi + timedelta(days=1))
+        names: set[str] = set()
+        for d in days:
+            names |= adjusted_names(s, d, syms)
+        if names and days:
+            b = {"src": SOURCE_EOD, "lo": lo, "hi": hi, "n": sorted(names)}
+            s.execute(text("DELETE FROM tas_unusual_contract WHERE source = :src AND symbol IN :n "
+                           "AND trade_date >= :lo AND trade_date <= :hi").bindparams(bindparam("n", expanding=True)), b)
+            s.execute(text("UPDATE tas_unusual_contract SET oi_next = NULL, oi_read = NULL WHERE symbol IN :n "
+                           "AND trade_date >= :p AND trade_date <= :hi").bindparams(bindparam("n", expanding=True)),
+                      {**b, "p": before[-1] if before else lo})
+            s.commit()
+    log(f"unusual_history.redo_adjusted from={lo} to={hi} names={len(names)} {','.join(sorted(names)[:40])}")
+    if not names:
+        return {}, names
+    return run_range(sf, lo, hi, write_top=write_top, log=log), names
 
 
 def big_print_sides(s: Session, day: date, roots: list[str]) -> dict[Key, tuple[int, int]]:

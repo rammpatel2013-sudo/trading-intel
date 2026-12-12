@@ -49,6 +49,7 @@ from trading_intel.config import Settings, get_settings
 from trading_intel.errors import TradingIntelError
 from trading_intel.memory.models import OiChainEod
 from trading_intel.timeutils import eastern_now, is_trading_session
+from trading_intel.greeks.roots import tag_source
 from trading_intel.watchlist import effective_symbols
 
 log = structlog.get_logger(__name__)
@@ -152,6 +153,9 @@ def _chain_to_records(
     if symbol.upper() == "SPX" and "symbol" in df.columns:
         root = df["symbol"].astype(str).str.extract(r"^\.([A-Z]+)\d")[0]
         src = src.where(~root.isin(AM_SETTLED_ROOTS), source + "_set")
+    # 2026-12-10: adjusted roots of a stock (MOD1 next to MOD) get their own source "adj_<source>", so the plain
+    # contract at the same expiry / strike is no longer dropped by ON CONFLICT (greeks/roots.py). Indexes untouched.
+    src = tag_source(src, df["symbol"] if "symbol" in df.columns else None, symbol)
 
     out = pd.DataFrame(
         {
@@ -310,7 +314,7 @@ def run(
         session.execute(
             delete(OiChainEod).where(
                 OiChainEod.symbol == symbol, OiChainEod.ts == ts,
-                OiChainEod.source.in_(("convex_am", "convex_am_set")),
+                OiChainEod.source.in_(("convex_am", "convex_am_set", "adj_convex_am")),
             )
         )
         _insert_records(session, records)

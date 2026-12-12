@@ -241,6 +241,19 @@ def gate_html(g: dict | None) -> str:
             f'<div class="hval">{e(r["val"])} <span class="fl">· {e(_md(r["asof"] or ""))}</span></div>'
             + (f'<div class="hpl">{e(r["plain"])}</div>' if r.get("plain") else "")
             + f'<div class="hpl">Rule: {e(r["rule"])}</div>{xl}</div>')
+    dx = g.get("dix_row")
+    if dx:   # 2026-12-10: display only - SqueezeMetrics' DIX warning, not tested, not in the score
+        if dx["on"] is None or dx["stale"]:
+            dc, dw = "n", ("OLD DATA" if dx["stale"] else "NO DATA")
+        else:
+            dc, dw = ("a", "WARNING") if dx["on"] else ("g", "QUIET")
+        rows.append(
+            f'<div class="hr{" stale" if dx["stale"] else ""}"><i style="background:{COL[dc]}"></i>'
+            f'<div class="hn">{e(dx["name"])}<span class="tag old">not tested · not in the score</span></div>'
+            f'<div class="hw" style="color:{COL[dc]}">{dw}</div>'
+            f'<div class="hval">{e(dx["val"])} <span class="fl">· {e(_md(dx["asof"] or ""))}</span></div>'
+            + (f'<div class="hpl">{e(dx["plain"])}</div>' if dx.get("plain") else "")
+            + f'<div class="hpl">Rule: {e(dx["rule"])}</div></div>')
     bars = "".join(
         f'<div class="br"><div class="bl">{"<b>" if b["now"] else ""}{e(b["label"])}{" (now)" if b["now"] else ""}'
         f'{"</b>" if b["now"] else ""}<br><span class="fl">median 60-session {b["r60"]:+.1f}%</span></div>'

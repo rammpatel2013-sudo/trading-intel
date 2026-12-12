@@ -17,6 +17,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from trading_intel.chain_bank import BANK_SOURCE
+from trading_intel.greeks.roots import plain_only
 
 XV_COLS = ("xv_iv30", "xv_rv30", "xv_iv_pct", "xv_iv_z", "xv_spread_pct", "xv_cone", "xv_term", "xv_signal")
 
@@ -121,9 +122,11 @@ def load_chain(session: Session, sym: str, ts: datetime | None) -> tuple[pd.Data
 
     if ts is None:
         return pd.DataFrame(), None
-    rows = session.execute(select(C.expiry, C.strike, C.cp, C.iv, C.delta, C.oi, C.volume, C.spot)
+    rows = session.execute(select(C.expiry, C.strike, C.cp, C.iv, C.delta, C.oi, C.volume, C.spot, C.root)
                            .where(C.source == BANK_SOURCE, C.symbol == sym, C.ts == ts)).all()
-    df = pd.DataFrame(rows, columns=["expiry", "strike", "cp", "iv", "delta", "oi", "volume", "spot"])
+    # 2026-12-10: plain root only (GLD also lists B1GLD, BOIL lists BOIL1 / BOIL2 - other deliverables)
+    df = plain_only(pd.DataFrame(rows, columns=["expiry", "strike", "cp", "iv", "delta", "oi", "volume", "spot", "root"]),
+                    sym).drop(columns="root")
     spot = float(df["spot"].dropna().median()) if len(df) and df["spot"].notna().any() else None
     return df, spot
 
