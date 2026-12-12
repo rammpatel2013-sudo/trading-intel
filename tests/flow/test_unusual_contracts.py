@@ -99,6 +99,17 @@ def test_underlying_maps_adjusted_roots():
     assert U.underlying("BRKB1", {"BRKB": 1.0}) == "BRKB"
 
 
+def test_print_seen_in_many_polls_is_counted_once(engine):
+    """2026-12-11: a print that stays in the pulled window for many polls (quiet hours) is counted once."""
+    sf = sessionmaker(engine)
+    p = [_p("10:00:00", 150, price=6.66)]
+    with sf() as s:
+        for _ in range(8):
+            U.capture(s, _tape(p), trade_date=D4)
+    (st,) = U._STATE.values()
+    assert sum(a.lots for a in st.aggs.values()) == 150
+
+
 def test_small_clips_add_up_and_flag_the_contract(engine):
     """The real MOD case: 538 lots in sub-$25k clips inside one minute - the old tape never stored one of them."""
     sf = sessionmaker(engine)

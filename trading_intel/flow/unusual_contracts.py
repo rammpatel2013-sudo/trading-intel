@@ -243,9 +243,10 @@ def _rows(df: pd.DataFrame):
 def accumulate(st: DayState, df: pd.DataFrame) -> set:
     """Add one poll's single-stock prints to the day's running counts. Returns the contracts touched."""
     prior = set().union(*st.seen) if st.seen else set()
-    used, touched = set(), set()
+    used, touched, frame = set(), set(), set()
     for c, ts, price, size, side, spot, raw, leg, bid, ask, iv in _rows(df):
         key = (ts, raw or c, price, size)
+        frame.add(key)   # 2026-12-11: remember every print seen, not only the counted ones (quiet-hour re-counts)
         if key in prior or key in used:
             continue
         cut = st.cutoff.get(c)
@@ -280,7 +281,7 @@ def accumulate(st: DayState, df: pd.DataFrame) -> set:
         if a.cur_l > a.peak_l:
             a.peak_l, a.peak_n, a.peak_m = a.cur_l, a.cur_n, m
         touched.add(c)
-    st.seen.append(used)
+    st.seen.append(frame)
     return touched
 
 

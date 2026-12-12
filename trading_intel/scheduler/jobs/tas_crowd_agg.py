@@ -32,6 +32,9 @@ _KEY_COLS = ("trade_date", "minute", "root", "expiry", "strike", "cp", "bucket")
 _SUM_COLS = ("n_prints", "buy_contracts", "sell_contracts", "other_contracts",
              "buy_premium", "sell_premium", "signed_delta")
 _SEEN: deque = deque(maxlen=3)          # print keys of the last 3 polls (daemon = one process)
+# 2026-12-11 FIX: a poll used to remember only the prints it COUNTED, so a print still inside the pulled window
+# 4+ polls later (quiet hours: 40,000 prints can span many minutes; overnight GTH hours) was counted again.
+# 12/10-12/11 the table held ~2.0x the chain's SPX volume. Each poll now remembers every print it saw.
 _CUTOFF: dict = {}                      # trade_date -> newest stored print time at first poll
 
 
@@ -51,12 +54,13 @@ def _cutoff(session: Session, trade_date: date) -> datetime | None:
 
 def summarize(df: pd.DataFrame, *, trade_date: date, whale_min: int = 20,
               seen: set | None = None, cutoff: datetime | None = None) -> tuple[list[dict], set]:
-    """Sum the SPX/SPXW prints of one tape frame. Returns (rows, keys of the prints used)."""
+    """Sum the SPX/SPXW prints of one tape frame. Returns (rows, keys of every print in the frame)."""
     from trading_intel.scheduler.jobs.tas_capture_job import _decode, _f, _i, _norm_cp, _norm_side
 
     seen = seen or set()
     acc: dict[tuple, dict] = {}
     used: set = set()
+    frame: set = set()   # every print key of this poll (counted or skipped) - what the next polls must skip
     for row in df.itertuples(index=False):
         r = row._asdict()
         raw = r.get("symbol")
@@ -81,6 +85,7 @@ def summarize(df: pd.DataFrame, *, trade_date: date, whale_min: int = 20,
             continue
         ts = ts.to_pydatetime().replace(tzinfo=None)
         key = (ts, raw or f"{root}{exp_d}{cp}{strike}", price, size)
+        frame.add(key)
         if key in seen or key in used or (cutoff is not None and ts <= cutoff):
             continue
         used.add(key)
@@ -107,7 +112,7 @@ def summarize(df: pd.DataFrame, *, trade_date: date, whale_min: int = 20,
         if spot is not None:
             a["spot"] = spot
         a["last_ts"] = max(a["last_ts"], ts)
-    return list(acc.values()), used
+    return list(acc.values()), frame
 
 
 def capture(session: Session, df: pd.DataFrame, *, trade_date: date, whale_min: int = 20) -> int:

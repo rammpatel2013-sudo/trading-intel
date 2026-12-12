@@ -8,7 +8,7 @@ with trade_date = T.
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -73,20 +73,33 @@ def spot_on(session: Session, d: date) -> float | None:
     return None
 
 
+_CLOSE_SQL = (
+    "SELECT close FROM quotes_daily WHERE symbol = 'SPX' AND date = :d AND close IS NOT NULL",
+    "SELECT close FROM bars_1m WHERE symbol = 'SPX' AND ts >= :d AND ts < :d1 AND close IS NOT NULL "
+    "AND ts <= :dc ORDER BY ts DESC LIMIT 1",
+    "SELECT spot FROM oi_chain_daily WHERE symbol = 'SPX' AND ts >= :d AND ts < :d1 AND spot IS NOT NULL "
+    "ORDER BY ts DESC LIMIT 1",
+    "SELECT close FROM equity_bars WHERE symbol IN ('SPX', '^SPX', '^GSPC') AND date = :d AND close IS NOT NULL",
+)
+
+
 def close_on(session: Session, d: date) -> float | None:
-    """SPX official close of session ``d`` (quotes_daily). 2026-12-07 (X-harvest 1.1): the book row of session d is
-    the position at d's CLOSE, so its gamma is worked out at d's close - not at the spot of whenever the job runs
-    (the old ``spot_on(next book date)`` read a LATER session: 11/27 row carried Monday's 7,344.73, 12/02 and 12/03
-    both 7,406.41). Falls back to the last spot logged on d."""
-    try:
-        v = session.execute(
-            text("SELECT close FROM quotes_daily WHERE symbol = 'SPX' AND date = :d AND close IS NOT NULL"),
-            {"d": d},
-        ).scalar()
-    except Exception:
-        session.rollback()
-        v = None
-    return float(v) if v else spot_on(session, d)
+    """SPX close of session ``d``. 2026-12-07 (X-harvest 1.1): the book row of session d is the position at d's CLOSE,
+    so its gamma is worked out at d's close. 2026-12-11 FIX: every source must be dated d itself - the old fallback
+    (``spot_on``: equity_bars ``date <= d``) took 12/09's 7,258 for the 12/10 row when the 08:39 run came before
+    12/10's daily rows landed (12/10 closed 7,046.57). Order: quotes_daily, the last SPX 1-minute bar of d, the
+    oi_chain_daily spot of d, equity_bars of d. None when d has no close anywhere yet (the next morning's run, which
+    redoes the newest 3 sessions, prices it)."""
+    args = {"d": d, "d1": d + timedelta(days=1), "dc": datetime.combine(d, time(16, 0, 59))}
+    for q in _CLOSE_SQL:
+        try:
+            v = session.execute(text(q), args).scalar()
+        except Exception:
+            session.rollback()
+            continue
+        if v:
+            return float(v)
+    return None
 
 
 def atm_iv(book: dict[tuple, dict], spot: float | None) -> dict[tuple, float]:

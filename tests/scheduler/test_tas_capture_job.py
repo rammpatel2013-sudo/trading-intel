@@ -126,13 +126,13 @@ def test_zeroed_tape_is_skipped(session: Session) -> None:
 
 
 def test_excludes_index_roots(session: Session) -> None:
-    # SPX is in the default TAS_EXCLUDE_ROOTS; under the $5k SPX tape floor it is dropped,
-    # the single name is kept.
+    # SPX is in the default TAS_EXCLUDE_ROOTS; under the SPX tape floor ($1k from 2026-12-11, was $5k) it is
+    # dropped, the single name is kept.
     df = pd.DataFrame(
         {
             "time": ["2026-06-03T13:30:01", "2026-06-03T13:30:02"],
             "symbol": [".SPX260620C6000", ".NVDA260619C230"],
-            "price": [0.40, 2.50],
+            "price": [0.08, 2.50],
             "size": [100, 600],
             "aggressor_side": ["buy", "buy"],
         }
@@ -273,3 +273,19 @@ def test_5k_floor_covers_spx_spy_qqq_not_single_stocks(session: Session) -> None
     )
     tas_capture_job.run(session, _StubSource(df), settings=_settings(), force=True)
     assert sorted(r.root for r in _rows(session)) == ["QQQ", "SPXW", "SPY"]
+
+
+def test_spx_prints_from_1000_dollars_are_kept(session: Session) -> None:
+    """2026-12-11 (Mithil: "never drop a trade ... reduce to $1000"): a $2,000 SPXW clip is stored, a $500 one is not."""
+    df = pd.DataFrame(
+        {
+            "time": ["2026-06-03T13:30:01", "2026-06-03T13:30:02"],
+            "symbol": [".SPXW260603P5900", ".SPXW260603P5800"],
+            "price": [2.00, 0.50],
+            "size": [10, 10],
+            "aggressor_side": ["buy", "sell"],
+        }
+    )
+    tas_capture_job.run(session, _StubSource(df), settings=_settings(), force=True)
+    rows = _rows(session)
+    assert [(r.strike, r.size) for r in rows] == [(5900.0, 10)]

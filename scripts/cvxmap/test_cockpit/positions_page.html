@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SPX positions by strike (test)</title>
+<style>
+:root{--bg:#0d1117;--card:#161b22;--line:#30363d;--tx:#e6edf3;--mut:#8b949e;--pos:#3fb950;--neg:#f85149;--gry:#6e7681;--acc:#d29922}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.35 -apple-system,Segoe UI,Roboto,sans-serif}
+.wrap{max-width:900px;margin:0 auto;padding:10px}
+h1{font-size:17px;margin:4px 0 2px}.mut{color:var(--mut)}.sm{font-size:12px}
+.row{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;align-items:center}
+.chip{border:1px solid var(--line);background:var(--card);color:var(--tx);border-radius:14px;padding:4px 10px;font-size:13px;cursor:pointer;user-select:none}
+.chip.on{border-color:var(--acc);background:#3a2f12}
+.lab{font-size:12px;color:var(--mut);margin-right:2px}
+select{background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:4px}
+#chart{width:100%;background:var(--card);border:1px solid var(--line);border-radius:8px;touch-action:pan-y}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;margin:8px 0}
+.kv{display:grid;grid-template-columns:max-content max-content max-content;gap:2px 12px;font-size:13px}.kv b{font-weight:600}
+.leg span{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 10px;vertical-align:-1px}
+details summary{cursor:pointer;font-weight:600}
+.tot{font-size:12px;color:var(--mut)}
+</style></head><body><div class="wrap">
+<h1>SPX positions by strike <span class="mut sm">· test · dealers (market makers)</span></h1>
+<div class="sm mut" id="hdr">loading…</div>
+<div class="row"><span class="lab">Book</span><select id="day"></select>
+ <span class="lab">View</span><span class="chip" data-v="signed">Signed</span><span class="chip" data-v="blend">Blend</span><span class="chip" data-v="naive">Naive</span></div>
+<div class="row"><span class="lab">Units</span><span class="chip" data-u="pos">Contracts</span><span class="chip" data-u="gam">Gamma $/1%</span>
+ <span class="lab">Group</span><span class="chip" data-g="5">5</span><span class="chip" data-g="10">10</span><span class="chip" data-g="25">25</span>
+ <span class="lab">Range</span><span class="chip" data-r="2">±2%</span><span class="chip" data-r="4">±4%</span><span class="chip" data-r="8">±8%</span></div>
+<div class="row" id="presets"><span class="lab">Expiries</span><span class="chip" data-p="next">Next</span><span class="chip" data-p="week">Week (VS 8)</span><span class="chip" data-p="month">Month</span><span class="chip" data-p="m">Monthly AM</span></div>
+<details id="expd"><summary class="sm" id="expsum">Expiries</summary><div class="row" id="exps"></div></details>
+<div class="leg sm mut"><span style="background:var(--pos)"></span>dealers long<span style="background:var(--neg)"></span>dealers short<span style="background:var(--gry)"></span>unsigned part (Blend / Naive)<span style="background:var(--acc);height:2px"></span>close</div>
+<svg id="chart"></svg>
+<div class="tot" id="tot"></div>
+<div class="card" id="det"><span class="mut sm">Tap a strike for its numbers.</span></div>
+<details class="card"><summary>How to read · VS checks</summary><div class="sm" id="help">
+<p><b>What it is.</b> Market-maker (dealer) position per strike after the book's session, summed over the expiries you pick. Dealers = minus customers. Same layout as VolSignals' VS3D "Positions by Strike".</p>
+<p><b>Signed</b> = only contracts whose side we measured (single-leg tape at the bid / ask + decided spread packages). Seed OI (open before we saw it) and undecided spread legs stay out.</p>
+<p><b>Blend</b> (grey) = Signed + <span id="w"></span> × the unsigned OI on the usual side (dealers long calls, short puts), after matched call / put OI at the same strike is taken out (box / conversion financing). Test view: one VS screenshot so far, weight fixed until 3-5 more checks.</p>
+<p><b>Naive</b> = all OI on the usual side, matched C/P taken out. Shape only, size too big.</p>
+<p><b>Never drop a trade.</b> Tap a strike: <i>traded</i> = the day's real volume (chain, from 11/23), <i>stored</i> = prints we kept, <i>used</i> = lots the book signed with, <i>spread legs</i> and <i>financing</i> = stored but not signable. Small prints and spread legs are counted, not signed: the 12/11 replay showed their buy / sell tags made the book worse.</p>
+<p><b>Descriptor, not a signal</b> (rule 4). Data: pos_book_daily (morning job), tas_prints, oi_chain_eod.</p>
+<div id="vs"></div></div></details>
+</div>
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+let F=null,st={v:'blend',u:'pos',g:5,r:4,p:'week',sel:new Set()};
+try{const o=JSON.parse(localStorage.getItem('posStrikes')||'{}');for(const k of['v','u','g','r','p'])if(o[k]!=null)st[k]=o[k]}catch(e){}
+function save(){try{localStorage.setItem('posStrikes',JSON.stringify({v:st.v,u:st.u,g:st.g,r:st.r,p:st.p}))}catch(e){}}
+const fmt=(x,d=1)=>Math.abs(x)>=1e9?(x/1e9).toFixed(2)+'bn':Math.abs(x)>=1e6?(x/1e6).toFixed(1)+'M':Math.abs(x)>=1e3?(x/1e3).toFixed(d)+'k':Math.round(x)+'';
+async function getJ(u){const r=await fetch(u+'?t='+Date.now());if(!r.ok)throw new Error(u+' '+r.status);return r.json()}
+async function init(){
+ let idx={days:[]};try{idx=await getJ('pos_strikes_index.json')}catch(e){}
+ const sel=$('#day');sel.innerHTML=idx.days.slice().reverse().map(d=>`<option value="${d}">${d}</option>`).join('')||'<option value="">newest</option>';
+ sel.onchange=()=>load(sel.value);await load(sel.value);
+}
+async function load(d){
+ try{F=await getJ(d?'pos_strikes_'+d.replace(/-/g,'')+'.json':'pos_strikes.json')}catch(e){$('#hdr').textContent='No feed yet: '+e.message;return}
+ $('#w').textContent=F.w_blend;applyPreset();buildExps();draw();vsTable();
+ const t=F.day_totals;$('#hdr').innerHTML=`Book after session <b>${F.session}</b> · close <b>${F.spot?F.spot.toFixed(2):'?'}</b> · made ${F.made||''}`;
+ $('#tot').textContent=`Session ${F.session}, expiries ≤ 35 days, strikes ±8%: traded ${fmt(t.vol)} · stored ${fmt(t.seen)} · used to sign ${fmt(t.used)} · spread legs ${fmt(t.leg)} · financing ${fmt(t.fin)} lots`+(t.vol?'':' (no chain volume this day)');
+}
+function applyPreset(){
+ st.sel=new Set();const E=F.expiries;
+ E.forEach((e,i)=>{if(st.p==='next'?e.dte===E[0].dte:st.p==='week'?e.dte<=8:st.p==='month'?true:st.p==='m'?e.root==='SPX':false)st.sel.add(i)});
+}
+function buildExps(){
+ $('#exps').innerHTML=F.expiries.map((e,i)=>`<span class="chip${st.sel.has(i)?' on':''}" data-e="${i}">${e.e.slice(5).replace('-','/')}${e.root==='SPX'?' AM':''}</span>`).join('');
+ const on=F.expiries.filter((e,i)=>st.sel.has(i)),lb=e=>e.e.slice(5).replace('-','/');
+ $('#expsum').textContent=`Expiries: ${on.length} picked`+(on.length?` (${lb(on[0])}–${lb(on[on.length-1])})`:'')+' · tap to change';
+ $$('#exps .chip').forEach(c=>c.onclick=()=>{const i=+c.dataset.e;st.sel.has(i)?st.sel.delete(i):st.sel.add(i);st.p='';marks();buildExps();draw()});
+}
+function marks(){
+ $$('[data-v]').forEach(c=>c.classList.toggle('on',c.dataset.v===st.v));$$('[data-u]').forEach(c=>c.classList.toggle('on',c.dataset.u===st.u));
+ $$('[data-g]').forEach(c=>c.classList.toggle('on',+c.dataset.g===st.g));$$('[data-r]').forEach(c=>c.classList.toggle('on',+c.dataset.r===st.r));
+ $$('[data-p]').forEach(c=>c.classList.toggle('on',c.dataset.p===st.p));
+}
+function agg(){
+ // per (expiry, strike): matched C/P OI out, then per side signed / unsigned
+ const S=F.spot,w=F.w_blend,pair=new Map();
+ for(const r of F.rows){if(!st.sel.has(r[0]))continue;const k=r[0]+'|'+r[1];if(!pair.has(k))pair.set(k,{e:r[0],k:r[1],c:null,p:null});pair.get(k)[r[2]?'c':'p']=r}
+ const by=new Map(),lo=S*(1-st.r/100),hi=S*(1+st.r/100);
+ for(const q of pair.values()){
+  if(q.k<lo||q.k>hi)continue;const b=Math.round(q.k/st.g)*st.g;
+  if(!by.has(b))by.set(b,{k:b,sig:0,add:0,nai:0,o:{c:[0,0,0,0,0,0,0,0,0],p:[0,0,0,0,0,0,0,0,0]}});const B=by.get(b);
+  const mt=Math.min(q.c?q.c[3]:0,q.p?q.p[3]:0);
+  for(const [side,r,sg] of [['c',q.c,1],['p',q.p,-1]]){if(!r)continue;
+   const g=st.u==='gam'?r[12]*100*S*S*0.01:1,uns=Math.max(0,r[3]-mt-Math.abs(r[4]));
+   B.sig+=-r[4]*g;B.add+=w*sg*uns*g;B.nai+=sg*Math.max(0,r[3]-mt)*g;
+   const o=B.o[side];o[0]+=r[3];o[1]+=r[4];o[2]+=uns;o[3]+=r[10];o[4]+=r[7];o[5]+=r[6];o[6]+=r[8];o[7]+=r[9];o[8]+=r[11];}
+ }
+ return [...by.values()].sort((a,b)=>b.k-a.k);
+}
+function val(B){return st.v==='signed'?[B.sig,0]:st.v==='blend'?[B.sig,B.add]:[0,B.nai]}
+function draw(){
+ marks();const A=agg(),svg=$('#chart'),W=svg.clientWidth||360,rh=st.g===5?9:st.g===10?12:16,top=14,H=top+A.length*rh+18,L=52,mid=L+(W-L)/2,half=(W-L)/2-6;
+ svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.style.height=H+'px';
+ let mx=1;for(const B of A){const[a,b]=val(B);mx=Math.max(mx,Math.abs(a+b),Math.abs(a),Math.abs(b))}
+ const x=v=>mid+v/mx*half;let h=`<line x1="${mid}" y1="${top-4}" x2="${mid}" y2="${H-14}" stroke="#30363d"/>`;
+ A.forEach((B,i)=>{const y=top+i*rh,[a,b]=val(B),bh=Math.max(2,rh-2);
+  if(B.k%(st.g*(st.g===5?4:2))===0)h+=`<text x="${L-4}" y="${y+bh-1}" fill="#8b949e" font-size="10" text-anchor="end">${B.k}</text>`;
+  if(a)h+=`<rect x="${Math.min(x(0),x(a))}" y="${y}" width="${Math.abs(x(a)-x(0))}" height="${bh}" fill="${a>0?'#3fb950':'#f85149'}"/>`;
+  if(b)h+=`<rect x="${Math.min(x(a),x(a+b))}" y="${y}" width="${Math.abs(x(a+b)-x(a))}" height="${bh}" fill="#6e7681" opacity=".8"/>`;
+  h+=`<rect x="0" y="${y}" width="${W}" height="${rh}" fill="transparent" data-i="${i}"/>`;});
+ const S=F.spot,ys=A.findIndex(B=>B.k<=S);if(S&&ys>=0){const y=top+ys*rh-1;h+=`<line x1="${L}" y1="${y}" x2="${W}" y2="${y}" stroke="#d29922" stroke-width="1.5"/><text x="${W-4}" y="${y-2}" fill="#d29922" font-size="10" text-anchor="end">${S.toFixed(0)}</text>`}
+ h+=`<text x="${mid}" y="${H-3}" fill="#8b949e" font-size="10" text-anchor="middle">max ${fmt(mx)}${st.u==='gam'?' $/1%':' contracts'}</text>`;
+ svg.innerHTML=h;svg.onclick=ev=>{const i=ev.target.dataset&&ev.target.dataset.i;if(i!=null)detail(A[+i])};save();
+}
+function detail(B){
+ const u=st.u==='gam'?' $/1%':'',c=B.o.c,p=B.o.p,cov=(o)=>o[3]?Math.round(100*o[4]/o[3])+'%':'–';
+ const line=(n,a,b)=>`<div>${n}</div><b>${a}</b><b>${b}</b>`;
+ $('#det').innerHTML=`<b>${B.k}</b> <span class="mut sm">(${st.g}-pt group, ${st.sel.size} expiries)</span><div class="sm" style="margin:4px 0">Dealers signed <b>${fmt(B.sig)}${u}</b> · Blend <b>${fmt(B.sig+B.add)}${u}</b> · Naive ${fmt(B.nai)}${u}</div>
+ <div class="kv">${line('','Calls','Puts')}${line('OI',fmt(c[0]),fmt(p[0]))}${line('Customers net',fmt(c[1]),fmt(p[1]))}${line('Unsigned OI (box out)',fmt(c[2]),fmt(p[2]))}${line('OI change (day)',fmt(c[8]),fmt(p[8]))}
+ ${line('Traded (chain)',fmt(c[3]),fmt(p[3]))}${line('Stored prints',fmt(c[4]),fmt(p[4]))}${line('Stored / traded',cov(c),cov(p))}${line('Used to sign',fmt(c[5]),fmt(p[5]))}${line('Spread legs',fmt(c[6]),fmt(p[6]))}${line('Financing',fmt(c[7]),fmt(p[7]))}</div>`;
+}
+function vsTable(){$('#vs').innerHTML='<p><b>VS3D checks</b></p>'+(F.vs_checks||[]).map(v=>`<div class="card sm">VS shot ${v.vs_shot} vs book ${v.book} · ${v.expiries}<br>Signed: corr ${v.signed_corr}, sign ${v.sign_signed}, size ${v.size_signed}×<br>Blend: corr ${v.blend_corr}, sign ${v.sign_blend}, size ${v.size_blend}×</div>`).join('')}
+$$('[data-v]').forEach(c=>c.onclick=()=>{st.v=c.dataset.v;draw()});$$('[data-u]').forEach(c=>c.onclick=()=>{st.u=c.dataset.u;draw()});
+$$('[data-g]').forEach(c=>c.onclick=()=>{st.g=+c.dataset.g;draw()});$$('[data-r]').forEach(c=>c.onclick=()=>{st.r=+c.dataset.r;draw()});
+$$('[data-p]').forEach(c=>c.onclick=()=>{st.p=c.dataset.p;applyPreset();buildExps();draw()});
+window.addEventListener('resize',()=>F&&draw());init();
+</script></body></html>

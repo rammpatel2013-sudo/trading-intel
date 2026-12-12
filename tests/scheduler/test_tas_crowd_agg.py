@@ -75,3 +75,13 @@ def test_decodes_raw_symbol_when_columns_missing(session):
     tas_crowd_agg.capture(session, df, trade_date=D)
     (row,) = _rows(session)
     assert (row.root, row.strike, row.cp, row.other_contracts) == ("SPXW", 7450.0, "P", 1)
+
+
+def test_print_seen_in_many_polls_is_counted_once(session):
+    """2026-12-11: quiet hours - one print stays in the pulled window for 6+ polls; it was counted again every 4th
+    poll (12/10-12/11 the table held ~2x the chain's SPX volume)."""
+    a = ["2026-11-13T10:00:05", ".SPXW261113C7600", "SPXW", "2026-11-13", 7600, "C", 2.0, 4, "buy", 0.3, 7550]
+    for _ in range(8):
+        tas_crowd_agg.capture(session, _tape([a]), trade_date=D)
+    (row,) = _rows(session)
+    assert row.n_prints == 1 and row.buy_contracts == 4

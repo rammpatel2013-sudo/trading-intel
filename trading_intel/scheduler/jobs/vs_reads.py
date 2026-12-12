@@ -10,9 +10,11 @@
    VolSignals), biggest line share, gamma at named levels, Fed-day card -> reports/vs_reads/book_read_YYYYMMDD.json,
    flip_score.json; calm-v0 scored for finished sessions -> calm_score.json. The test cockpit's "Book read" card reads
    the same numbers from scripts/cvxmap/data/test/book_reads.json (written here; scripts/ is bind-mounted on the NAS).
+5. (2026-12-11) positions by strike: positions/strike_view.py -> scripts/cvxmap/data/test/pos_strikes*.json + the page
+   test/positions.html (VS3D-style bars: signed, unsigned grey, Blend; traded / stored / signed lots per contract).
 
 Background scoring only: no cockpit card until the scores earn it (build-queue rule). Descriptor only (rule 4).
-Manual: ``python -m trading_intel.scheduler.jobs.vs_reads [--day YYYY-MM-DD] [--backfill N]``
+Manual: ``python -m trading_intel.scheduler.jobs.vs_reads [--day YYYY-MM-DD] [--backfill N] [--positions N]``
 DSM: append ``; bash .../run_job.sh vs_reads`` to the task that runs pos_book (no new task).
 """
 
@@ -121,8 +123,23 @@ def run(session: Session, settings: Settings | None = None, *, day: date | None 
     except Exception as exc:  # noqa: BLE001
         session.rollback()
         res["book_read"] = {"error": str(exc)[:200]}
+    try:
+        res["positions"] = positions_step(session, day, None if out_dir is None else out / "cvx_data")
+    except Exception as exc:  # noqa: BLE001
+        session.rollback()
+        res["positions"] = {"error": str(exc)[:200]}
     bound.info("vs_reads.done", **{k: str(v)[:200] for k, v in res.items()})
     return res
+
+
+PAGE_SRC = Path(__file__).resolve().parents[3] / "scripts" / "cvxmap" / "test_cockpit" / "positions_page.html"
+
+
+def positions_step(session: Session, day: date, data_dir: Path | None = None) -> dict:
+    """Positions-by-strike feed + page for the newest book session (display only)."""
+    from trading_intel.positions import strike_view as SV
+
+    return SV.write(session, day, data_dir or CVX_DATA, PAGE_SRC)
 
 
 def book_read_step(session: Session, out: Path, day: date, data_dir: Path | None = None) -> dict:
@@ -178,10 +195,19 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="VS-style reads on the signed position book (hedge split, levels, VIX expiry)")
     ap.add_argument("--day")
     ap.add_argument("--backfill", type=int, default=0)
+    ap.add_argument("--positions", type=int, default=0, help="only write the positions-by-strike feed, last N sessions")
     a = ap.parse_args()
     s = get_settings()
     with make_session_factory(s)() as session:
-        if a.backfill:
+        if a.positions:
+            from sqlalchemy import text
+
+            days = [r[0] for r in session.execute(text(
+                "SELECT DISTINCT date FROM pos_book_daily ORDER BY 1 DESC LIMIT :n"), {"n": a.positions})]
+            for d in sorted(days):
+                d = d if isinstance(d, date) else date.fromisoformat(str(d)[:10])
+                print(positions_step(session, d))
+        elif a.backfill:
             for r in backfill(session, a.backfill):
                 print(r)
         else:
