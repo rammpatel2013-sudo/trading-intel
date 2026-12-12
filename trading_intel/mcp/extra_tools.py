@@ -67,6 +67,7 @@ from trading_intel.memory.models import (
 )
 from trading_intel.prices.realized_vol import rv_rolloff_projection
 from trading_intel.market.clean_iv import book_fix
+from trading_intel.greeks import wall_def
 
 log = structlog.get_logger(__name__)
 
@@ -166,75 +167,19 @@ def get_walls(
     # 8,000 as BOTH walls — the Dec collar pile (500K calls / 400K puts) beat
     # every strike near price on raw γ·OI. The pile is still worth naming, so
     # it is reported separately as the ``magnet`` (largest γ·OI either side).
-    for label, code in (("call", "C"), ("put", "P")):
-        side = [
-            {"strike": _num(r.strike), "gxoi": _num(r.gxoi), "oi": _num(r.oi)}
-            for r in rows
-            if str(r.cp).upper().startswith(code) and r.gxoi is not None
-        ]
-        side.sort(key=lambda d: (d["gxoi"] or 0.0), reverse=True)
-        out[f"{label}_top_strikes"] = side[:5]
-        if spot is not None:
-            keep = (lambda d: d["strike"] >= spot) if code == "C" else (lambda d: d["strike"] <= spot)
-            side = [d for d in side if d["strike"] is not None and keep(d)]
-        out[f"{label}_wall"] = side[0]["strike"] if side else None
-        out[f"{label}_wall_gxoi"] = side[0]["gxoi"] if side else None
-    by_strike: dict[float, float] = {}
-    for r in rows:
-        if r.gxoi is not None and r.strike is not None:
-            by_strike[float(r.strike)] = by_strike.get(float(r.strike), 0.0) + float(r.gxoi)
-    if by_strike:
-        mk = max(by_strike, key=by_strike.get)
-        out["magnet"] = {"strike": mk, "gxoi": by_strike[mk]}
+    # 2026-12-11: ONE definition (greeks/wall_def.py) - matched OI out, call >= spot, put <= spot, magnet apart.
+    out.update(wall_def.pick_walls(rows, spot))
     out["found"] = True
     return out
 
 
-class _Raw:
-    """A grouped (expiry, strike, cp) row with gxoi rescaled to own IVs."""
-
-    __slots__ = ("expiry", "strike", "cp", "gxoi", "oi")
-
-    def __init__(self, expiry: Any, strike: Any, cp: Any, gxoi: float | None, oi: Any) -> None:
-        self.expiry, self.strike, self.cp, self.gxoi, self.oi = expiry, strike, cp, gxoi, oi
-
-
-class _WallRow:
-    """One (strike, side) total after the matched-pair removal (same attribute names as the
-    old grouped query rows, so the wall code below is unchanged)."""
-
-    __slots__ = ("strike", "cp", "gxoi", "oi")
-
-    def __init__(self, strike: float, cp: str, gxoi: float, oi: float) -> None:
-        self.strike, self.cp, self.gxoi, self.oi = strike, cp, gxoi, oi
+_Raw = wall_def.Raw
+_WallRow = wall_def.WallRow
 
 
 def _walls_rows(raw: list, *, drop_matched: bool) -> tuple[list[_WallRow], float]:
-    """Sum (expiry, strike, cp) rows to (strike, cp). With ``drop_matched`` each side keeps only
-    the OI above min(call OI, put OI) at that strike + expiry; gxoi is scaled the same way
-    (gamma·OI is linear in OI). Returns the rows and the total matched OI removed (both sides)."""
-    by_k: dict[tuple, dict[str, tuple[float, float]]] = {}
-    for r in raw:
-        if r.strike is None or r.cp is None:
-            continue
-        side = "C" if str(r.cp).upper().startswith("C") else "P"
-        k = (r.expiry, float(r.strike))
-        g0, o0 = by_k.setdefault(k, {}).get(side, (0.0, 0.0))
-        by_k[k][side] = (g0 + float(r.gxoi or 0.0), o0 + float(r.oi or 0.0))
-    tot: dict[tuple[float, str], list[float]] = {}
-    removed = 0.0
-    for (_exp, strike), sides in by_k.items():
-        m = 0.0
-        if drop_matched and "C" in sides and "P" in sides:
-            m = max(0.0, min(sides["C"][1], sides["P"][1]))
-        for side, (g, oi) in sides.items():
-            keep = 1.0 if oi <= 0 else max(0.0, oi - m) / oi
-            acc = tot.setdefault((strike, side), [0.0, 0.0])
-            acc[0] += g * keep
-            acc[1] += oi * keep
-        removed += 2.0 * m
-    rows = [_WallRow(k, side, v[0], v[1]) for (k, side), v in tot.items()]
-    return rows, removed
+    """Kept for callers/tests: the matched-OI netting now lives in greeks/wall_def.py."""
+    return wall_def.net_of_matched(raw, drop_matched=drop_matched)
 
 
 def _prev_oi_ts(session: Session, symbol: str, ts: datetime) -> datetime | None:

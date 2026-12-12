@@ -106,10 +106,14 @@ def _oi_by_strike(smiles: dict, lo: date, hi: date) -> dict[float, dict[str, flo
     for (e, _am), sm in smiles.items():
         if not lo <= e <= hi:
             continue
+        # 2026-12-11: open interest held on BOTH the call and the put at the same strike and expiry is box /
+        # conversion financing, not a view - leave it out (same rule as get_walls), else 7,000 showed 471k puts
         for k, v in sm.oi_call.items():
-            out.setdefault(k, {"C": 0.0, "P": 0.0})["C"] += v
+            m = min(v, sm.oi_put.get(k, 0.0))
+            out.setdefault(k, {"C": 0.0, "P": 0.0})["C"] += v - m
         for k, v in sm.oi_put.items():
-            out.setdefault(k, {"C": 0.0, "P": 0.0})["P"] += v
+            m = min(v, sm.oi_call.get(k, 0.0))
+            out.setdefault(k, {"C": 0.0, "P": 0.0})["P"] += v - m
     return out
 
 
@@ -248,7 +252,10 @@ def build_odte_card(session: Session, symbol: str = "SPX", as_of: date | None = 
     p3 = ev._buckets(g_s, surv, [float(lo_e), float(hi_e)])
 
     # overnight: previous morning vs this one (same 08:35 time of day -> a fair comparison)
-    prev_books = cb.recent_books(session, sym, ts, HISTORY_BOOKS + 1)
+    # 2026-12-11: compare like with like. The newest earlier book is yesterday's 16:00 close book (convex_eod,
+    # since 11/21), whose source tag never matched today's 08:35 rows -> "OI not updated". Keep same-kind books.
+    prev_books = [b for b in cb.recent_books(session, sym, ts, 3 * (HISTORY_BOOKS + 1))
+                  if (b.time() == cb.EOD_BOOK_TIME) == (ts.time() == cb.EOD_BOOK_TIME)][:HISTORY_BOOKS + 1]
     overnight: dict[str, Any] = {"gap_pts": round(fwd - prior, 1)}
     if prev_books:
         prev_rows = cb.book_rows(session, sym, prev_books[0], max_days=60)

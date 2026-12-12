@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from trading_intel.chain_bank import SIDE_SOURCES  # 2026-11-20: bank + focus rows stay out of this reader (rule 9)
+from trading_intel.greeks import wall_def
 from trading_intel.greeks.walls import compute_walls
 from trading_intel.memory.models import GreeksChain
 
@@ -27,6 +28,8 @@ def _rows_to_chain(rows: list[GreeksChain]) -> pd.DataFrame:
                 "strike": r.strike,
                 "opt_kind": "call" if str(r.cp).upper().startswith("C") else "put",
                 "gxoi": r.gxoi,
+                "oi": r.oi,
+                "expiry": r.expiry,
             }
             for r in rows
         ]
@@ -70,7 +73,8 @@ def load_wall_history(
                 )
             ).scalars()
         )
-        walls = compute_walls(_rows_to_chain(rows))
+        spot = next((r.spot for r in rows if r.spot), None)  # 2026-12-11: one wall definition (greeks/wall_def.py)
+        walls = compute_walls(_rows_to_chain(rows), spot=spot, dte_max=wall_def.DEFAULT_DTE_MAX, as_of=ts.date())
         history.append({"date": ts.date(), "ts": ts, **walls})
     return history
 

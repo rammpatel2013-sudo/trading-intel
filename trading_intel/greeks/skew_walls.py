@@ -60,8 +60,12 @@ def risk_reversal_25(df: pd.DataFrame, target_dte: int) -> tuple[float | None, f
     return float(p["_iv"] - c["_iv"]), tgt
 
 
-def gamma_walls(df: pd.DataFrame, wall_dte_max: int) -> tuple[float | None, float | None]:
-    """Call/put gamma walls = the strike with the most gamma-OI per side (≤ dte cap)."""
+def gamma_walls(df: pd.DataFrame, wall_dte_max: int, spot: float | None = None) -> tuple[float | None, float | None]:
+    """Call/put gamma walls (<= dte cap) - THE shared definition (greeks/wall_def.py): matched call/put OI at the
+    same strike + expiry out (needs ``expiration`` and ``oi`` on the frame; else unchanged), call wall at or above
+    ``spot`` and put wall at or below it when ``spot`` is given."""
+    from trading_intel.greeks import wall_def
+
     near = df[
         df["_dte"].notna()
         & (df["_dte"] >= 0)
@@ -71,11 +75,17 @@ def gamma_walls(df: pd.DataFrame, wall_dte_max: int) -> tuple[float | None, floa
     ]
     if near.empty:
         return None, None
-    cw = near[near["_side"] == "C"].groupby("_strike")["_gxoi"].sum()
-    pw = near[near["_side"] == "P"].groupby("_strike")["_gxoi"].sum()
-    call_wall = float(cw.idxmax()) if not cw.empty and cw.max() > 0 else None
-    put_wall = float(pw.idxmax()) if not pw.empty and pw.max() > 0 else None
-    return call_wall, put_wall
+    has = "oi" in near.columns and "expiration" in near.columns
+    raw = [wall_def.Raw(r["expiration"] if has else None, r["_strike"], r["_side"], r["_gxoi"],
+                        (r["oi"] if has else 0.0))
+           for r in near.to_dict("records")]
+    res = wall_def.walls_from_rows(raw, spot=spot, drop_matched=has)
+    cw, pw = res["call_wall"], res["put_wall"]
+    if (res["call_wall_gxoi"] or 0) <= 0:
+        cw = None
+    if (res["put_wall_gxoi"] or 0) <= 0:
+        pw = None
+    return cw, pw
 
 
 def near_money_strike_iv(
@@ -115,7 +125,7 @@ def sector_extras(
         return {"rr25": None, "rr25_dte": None, "call_wall": None, "put_wall": None, "strike_iv": None}
     df = _prep(chain, ref)
     rr, rr_dte = risk_reversal_25(df, target_dte)
-    call_wall, put_wall = gamma_walls(df, wall_dte_max)
+    call_wall, put_wall = gamma_walls(df, wall_dte_max, spot)
     return {
         "rr25": rr,
         "rr25_dte": None if rr_dte is None else int(rr_dte),

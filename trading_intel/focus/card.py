@@ -67,17 +67,14 @@ def value_area(bars: pd.DataFrame, share: float = VA_SHARE, bins: int = 60) -> d
 
 
 def walls(chain: pd.DataFrame, spot: float, max_dte: int, day: date) -> dict:
-    """Call / put wall (largest gamma x OI strike per side) for expiries within ``max_dte`` days."""
+    """Call / put wall for expiries within ``max_dte`` days - THE shared definition (greeks/wall_def.py):
+    matched call/put OI out, call wall at or above ``spot``, put wall at or below it."""
+    from trading_intel.greeks import wall_def
+
     c = chain[(chain["expiry"] >= day) & (chain["expiry"] <= day + timedelta(days=max_dte))]
-    out: dict = {"call_wall": None, "put_wall": None}
-    for side, key in (("C", "call_wall"), ("P", "put_wall")):
-        s = c[c["cp"] == side]
-        if s.empty:
-            continue
-        g = s.groupby("strike")["gxoi"].sum()
-        if g.max() > 0:
-            out[key] = float(g.idxmax())
-    return out
+    raw = [wall_def.Raw(r["expiry"], r["strike"], r["cp"], r["gxoi"], r.get("oi", 0.0)) for r in c.to_dict("records")]
+    res = wall_def.walls_from_rows(raw, spot=spot if spot else None)
+    return {"call_wall": res["call_wall"], "put_wall": res["put_wall"]}
 
 
 def top_oi(chain: pd.DataFrame, day: date, max_dte: int = 7, n: int = 3) -> dict:

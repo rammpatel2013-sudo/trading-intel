@@ -17,6 +17,7 @@ import structlog
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from trading_intel.greeks import wall_def
 from trading_intel.market import wall_conviction as wc
 from trading_intel.memory.models import EarningsEvent, GreeksSnapshot, OiChainEod
 from trading_intel.timeutils import eastern_today, same_front_basis
@@ -77,21 +78,22 @@ def _walls(session: Session, sym: str,
                OiChainEod.ts.in_(stamps), OiChainEod.dte.between(_DTE_MIN, _DTE_MAX))
         .group_by(OiChainEod.ts, OiChainEod.cp, OiChainEod.strike, OiChainEod.expiry)
     ).all()
-    summed: dict[tuple, float] = {}
+    # 2026-12-11: ONE wall definition (greeks/wall_def.py): matched call/put OI at the same strike + expiry is taken
+    # off before the walls are picked. (No spot-side rule here: the history has no per-snapshot spot; the read
+    # below judges spot against the wall.)
+    per_ts: dict[datetime, list] = {}
     for ts, cp, k, exp, g, oi in rows:
         f = fixes.get(ts)
         if f is not None:
             g = f.gxoi(exp, k, cp, oi, g)
-        summed[(ts, cp, k)] = summed.get((ts, cp, k), 0.0) + (g or 0.0)
-    best: dict[tuple, tuple[float, float]] = {}
-    for (ts, cp, k), g in summed.items():
-        side = "call" if str(cp).upper().startswith("C") else "put"
-        g = abs(g)
-        if g > best.get((ts, side), (-1.0, 0.0))[0]:
-            best[(ts, side)] = (g, k)
+        per_ts.setdefault(ts, []).append(wall_def.Raw(exp, k, cp, g, oi))
+    best: dict[tuple, float | None] = {}
+    for ts, raw in per_ts.items():
+        res = wall_def.walls_from_rows(raw, spot=None)
+        best[(ts, "call")], best[(ts, "put")] = res["call_wall"], res["put_wall"]
     for ts in stamps:
         for side in ("call", "put"):
-            walls[side].append(best.get((ts, side), (0, None))[1])
+            walls[side].append(best.get((ts, side)))
     return stamps, walls
 
 

@@ -203,7 +203,7 @@ def build_watchlist_row(
     walls = {}
     if chain is not None and not chain.empty:
         try:
-            walls = compute_walls(chain)
+            walls = compute_walls(chain, spot=spot)  # 2026-12-11: matched OI out, call >= spot, put <= spot
         except ComputationError:
             walls = {}  # a thin/empty chain just yields no walls
     call_wall = walls.get("call_wall")

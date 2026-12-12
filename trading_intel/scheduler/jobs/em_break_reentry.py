@@ -38,34 +38,12 @@ log = structlog.get_logger(__name__)
 
 
 def _walls(session: Session, sym: str, *, dte_max: int = 60) -> tuple[float | None, float | None]:
-    """Call/put wall (strike with max side gxoi) from the latest oi_chain snapshot."""
-    ts = session.execute(
-        select(OiChainEod.ts)
-        .where(OiChainEod.symbol == sym, OiChainEod.source.like("convex%"))
-        .order_by(OiChainEod.ts.desc())
-        .limit(1)
-    ).scalar_one_or_none()
-    if ts is None:
-        return None, None
-    rows = session.execute(
-        select(OiChainEod.strike, OiChainEod.cp, func.sum(OiChainEod.gxoi).label("g"))
-        .where(
-            OiChainEod.symbol == sym,
-            OiChainEod.source.like("convex%"),
-            OiChainEod.ts == ts,
-            OiChainEod.dte >= 0,
-            OiChainEod.dte <= dte_max,
-        )
-        .group_by(OiChainEod.strike, OiChainEod.cp)
-    ).all()
-    calls = [(r.strike, r.g) for r in rows if str(r.cp).upper().startswith("C") and r.g]
-    puts = [(r.strike, r.g) for r in rows if str(r.cp).upper().startswith("P") and r.g]
-    call_wall = max(calls, key=lambda t: t[1])[0] if calls else None
-    put_wall = max(puts, key=lambda t: t[1])[0] if puts else None
-    return (
-        float(call_wall) if call_wall is not None else None,
-        float(put_wall) if put_wall is not None else None,
-    )
+    """Call/put wall from the latest oi_chain snapshot - THE shared definition (get_walls -> greeks/wall_def.py):
+    matched call/put OI out, call wall at or above spot, put wall at or below it, own-IV fix on the 08:35 book."""
+    from trading_intel.mcp.extra_tools import get_walls
+
+    w = get_walls(session, sym, dte_max=dte_max)
+    return w.get("call_wall"), w.get("put_wall")
 
 
 def _dealer_sign(session: Session, sym: str) -> float | None:

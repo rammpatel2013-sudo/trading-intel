@@ -249,6 +249,32 @@ class OiChainDaily(Base):
     n_contracts: Mapped[int | None] = mapped_column(Integer)
 
 
+class WallLevel(Base):
+    """THE owner table for call / put walls (2026-12-11 wall audit): one row per name x book day x book kind x
+    DTE window, computed by the one shared definition (``greeks/wall_def.py``: matched call/put OI out, call wall
+    at or above spot, put wall at or below it, own-IV fix on the 08:35 book). ``dte_max`` is the window the walls
+    were picked over (0, 7, 30, 60), so a history can be read for the DTE you choose. The old wall columns on
+    oi_chain_daily / compass_daily / sector_snapshots stay for one release as fixed-window copies. Derived;
+    written by ``scheduler.jobs.wall_levels`` (upsert on the key). Descriptor only (rule 4)."""
+
+    __tablename__ = "wall_levels"
+
+    symbol: Mapped[str] = mapped_column(String(16), primary_key=True)
+    ts: Mapped[date] = mapped_column(Date, primary_key=True)             # the book's day
+    book: Mapped[str] = mapped_column(String(4), primary_key=True)       # 'am' (08:35) | 'eod' (16:00 / vendor EOD)
+    dte_max: Mapped[int] = mapped_column(Integer, primary_key=True)      # window: expiries 0..dte_max days out
+    call_wall: Mapped[float | None] = mapped_column(Float)
+    call_wall_gxoi: Mapped[float | None] = mapped_column(Float)
+    put_wall: Mapped[float | None] = mapped_column(Float)
+    put_wall_gxoi: Mapped[float | None] = mapped_column(Float)
+    magnet: Mapped[float | None] = mapped_column(Float)                  # biggest gamma-OI strike either side
+    magnet_gxoi: Mapped[float | None] = mapped_column(Float)
+    spot: Mapped[float | None] = mapped_column(Float)
+    matched_oi_removed: Mapped[float | None] = mapped_column(Float)      # contracts, both sides
+    source: Mapped[str | None] = mapped_column(String(24))               # the oi_chain_eod source of the book
+    ingested_at: Mapped[datetime | None] = mapped_column(DateTime)       # eastern_now()
+
+
 class OiChainEod(Base):
     """End-of-day wide (~180d) per-strike chain for the OI/flow change study.
 

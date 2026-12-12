@@ -32,6 +32,7 @@ from trading_intel.memory.models import (
     OiChainEod,
 )
 from trading_intel.market.clean_iv import book_fix
+from trading_intel.greeks import wall_def
 from trading_intel.timeutils import eastern_now, live_expiry_floor
 
 
@@ -109,6 +110,7 @@ def get_exposure_by_strike(
 
     # Aggregate by strike
     strikes: dict[float, dict[str, float]] = {}
+    wall_raw: list = []  # (expiry, strike, cp, gxoi, oi) for the ONE wall definition (greeks/wall_def.py)
     for r in rows:
         k = float(r.strike)
         if k not in strikes:
@@ -124,6 +126,7 @@ def get_exposure_by_strike(
             dx = float(fix.dxoi(r.expiry, r.strike, r.cp, r.oi, dx) or 0.0)
             gx = float(fix.gxoi(r.expiry, r.strike, r.cp, r.oi, gx) or 0.0)
         oi_val = int(r.oi) if r.oi is not None else 0
+        wall_raw.append(wall_def.Raw(r.expiry, r.strike, r.cp, gx, r.oi))
         s["net_dex"] += dx
         s["total_oi"] += oi_val
         if str(r.cp).upper().startswith("C"):
@@ -159,9 +162,9 @@ def get_exposure_by_strike(
         for k, v in sorted_strikes
     ]
 
-    # Derived: max call GEX strike (call wall), max put GEX strike (put wall)
-    call_wall = max(sorted_strikes, key=lambda x: x[1]["call_gex"], default=None)
-    put_wall = max(sorted_strikes, key=lambda x: x[1]["put_gex"], default=None)
+    # Walls: ONE definition for the whole system (2026-12-11) - matched OI out, call >= spot, put <= spot.
+    # (Was: max call_gex / put_gex strike, which gave call wall = put wall = 7000 below spot.)
+    walls = wall_def.walls_from_rows(wall_raw, spot=spot)
 
     # GEX flip: zero-crossing of CUMULATIVE net_gex (low strike -> high), the crossing
     # nearest spot. (2026-11-10: before the net fix every per-strike value was positive,
@@ -186,8 +189,10 @@ def get_exposure_by_strike(
         "as_of": _iso_ts(ts),
         "spot": round(spot, 2),
         "dte_max": dte_max,
-        "call_wall": call_wall[0] if call_wall else None,
-        "put_wall": put_wall[0] if put_wall else None,
+        "call_wall": walls["call_wall"],
+        "put_wall": walls["put_wall"],
+        "magnet": walls.get("magnet"),
+        "matched_oi_removed": walls["matched_oi_removed"],
         "gex_flip": gex_flip,
         "strikes": series,
         "count": len(series),

@@ -492,7 +492,8 @@ def render_report_html(session: Session, symbol: str, *, days: int = 180) -> dic
     try:
         _, chain = load_latest_chain(session, sym)
         if chain is not None and not chain.empty:
-            walls = compute_walls(chain)
+            _sp = chain["spot"].dropna() if "spot" in chain.columns else []
+            walls = compute_walls(chain, spot=float(_sp.iloc[0]) if len(_sp) else None)  # 2026-12-11 one definition
     except ComputationError:
         walls = {}
     try:

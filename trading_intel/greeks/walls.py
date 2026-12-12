@@ -16,18 +16,21 @@ from __future__ import annotations
 import pandas as pd
 
 from trading_intel.errors import ComputationError
+from trading_intel.greeks import wall_def
 
 _REQUIRED = ("strike", "opt_kind", "gxoi")
 
 
-def compute_walls(chain: pd.DataFrame) -> dict:
-    """Call & put wall for one snapshot of one symbol.
+def compute_walls(chain: pd.DataFrame, *, spot: float | None = None, dte_max: int | None = None,
+                  as_of=None, drop_matched: bool = True) -> dict:
+    """Call & put wall for one snapshot of one symbol - a thin wrapper on THE definition (``wall_def``).
 
-    Sums ``gxoi`` by strike within each side and picks the strike with the
-    largest total. ``chain`` needs ``strike``, ``opt_kind`` (call/put), ``gxoi``
-    (already filtered to the symbol/snapshot the caller wants). Returns
-    ``{"call_wall", "put_wall", "call_wall_gxoi", "put_wall_gxoi"}`` (wall = None
-    when a side has no strikes).
+    ``chain`` needs ``strike``, ``opt_kind`` (call/put), ``gxoi``. When it also carries ``expiry`` (or
+    ``expiration``) and ``oi`` the full rules apply: matched call/put OI at the same strike + expiry is taken
+    off (box / conversion), and ``dte_max`` (with ``as_of`` = the snapshot date) limits the expiries. With
+    ``spot`` the call wall must sit at or above spot and the put wall at or below it. Without those columns /
+    arguments the old behaviour holds (``matched_removed`` False says so). Returns
+    ``{"call_wall", "put_wall", "call_wall_gxoi", "put_wall_gxoi", ...}`` (wall = None when a side has none).
     """
     if chain is None or chain.empty:
         raise ComputationError("Empty chain: cannot compute walls")
@@ -38,16 +41,23 @@ def compute_walls(chain: pd.DataFrame) -> dict:
     df = chain.copy()
     df["gxoi"] = pd.to_numeric(df["gxoi"], errors="coerce").fillna(0.0)
     df["strike"] = pd.to_numeric(df["strike"], errors="coerce")
-    side = df["opt_kind"].astype(str).str.upper().str[0]
-
-    out: dict = {}
-    for label, code in (("call", "C"), ("put", "P")):
-        sub = df[(side == code) & df["strike"].notna()]
-        if sub.empty:
-            out[f"{label}_wall"] = None
-            out[f"{label}_wall_gxoi"] = 0.0
-            continue
-        by_strike = sub.groupby("strike")["gxoi"].sum()
-        out[f"{label}_wall"] = float(by_strike.idxmax())
-        out[f"{label}_wall_gxoi"] = float(by_strike.max())
-    return out
+    df = df[df["strike"].notna()]
+    exp_col = "expiry" if "expiry" in df.columns else ("expiration" if "expiration" in df.columns else None)
+    has_oi = "oi" in df.columns and exp_col is not None
+    if exp_col is not None and dte_max is not None and as_of is not None:
+        exp = pd.to_datetime(df[exp_col], errors="coerce")
+        dte = (exp - pd.Timestamp(as_of)).dt.days
+        df = df[(dte >= 0) & (dte <= int(dte_max))]
+    raw = [
+        wall_def.Raw(r[exp_col] if exp_col else None, r["strike"],
+                     "C" if str(r["opt_kind"]).upper().startswith("C") else "P",
+                     r["gxoi"], (r["oi"] if has_oi else 0.0))
+        for r in df.to_dict("records")
+    ]
+    res = wall_def.walls_from_rows(raw, spot=spot, drop_matched=bool(drop_matched and has_oi))
+    return {
+        "call_wall": res["call_wall"], "put_wall": res["put_wall"],
+        "call_wall_gxoi": res["call_wall_gxoi"] or 0.0, "put_wall_gxoi": res["put_wall_gxoi"] or 0.0,
+        "magnet": res.get("magnet"), "matched_removed": res["matched_removed"],
+        "matched_oi_removed": res["matched_oi_removed"], "spot_side_rule": res["spot_side_rule"],
+    }

@@ -109,7 +109,7 @@ def classify_gamma_regime(
     ng = net_gex(chain)
     flip = gex_flip(chain, spot)
     try:
-        walls = compute_walls(chain)
+        walls = compute_walls(chain, spot=spot)
     except ComputationError:
         walls = {"call_wall": None, "put_wall": None}
     regime, dist = classify(ng, spot, flip, near_flip_frac=near_flip_frac)

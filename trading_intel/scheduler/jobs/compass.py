@@ -266,7 +266,9 @@ def _auctions(session: Session, day: date) -> dict[str, list[dict]]:
 
 
 def _bank_walls(session: Session, day: date, syms: list[str] | None = None) -> dict[str, dict]:
-    """Call / put wall (largest gamma x OI strike, expiries within 45 days) from the bank's last chain of the day."""
+    """Call / put wall from the bank's last chain of the day - THE shared definition (greeks/wall_def.py): expiries
+    within 45 days, matched call/put OI out, call wall at or above spot and put wall at or below it."""
+    from trading_intel.greeks import wall_def
     from trading_intel.memory.models import GreeksChain
 
     t0, t1 = datetime.combine(day, time(0)), datetime.combine(day + timedelta(days=1), time(0))
@@ -274,19 +276,28 @@ def _bank_walls(session: Session, day: date, syms: list[str] | None = None) -> d
                                                                    GreeksChain.ts >= t0, GreeksChain.ts < t1)).scalar()
     if last is None:
         return {}
-    q = (select(GreeksChain.symbol, GreeksChain.cp, GreeksChain.strike, func.sum(GreeksChain.gxoi))
+    q = (select(GreeksChain.symbol, GreeksChain.cp, GreeksChain.strike, GreeksChain.expiry,
+                func.sum(GreeksChain.gxoi), func.sum(GreeksChain.oi), func.max(GreeksChain.spot))
          .where(GreeksChain.source == BANK_SOURCE, GreeksChain.ts == last, GreeksChain.expiry <= day + timedelta(days=45))
-         .group_by(GreeksChain.symbol, GreeksChain.cp, GreeksChain.strike))
+         .group_by(GreeksChain.symbol, GreeksChain.cp, GreeksChain.strike, GreeksChain.expiry))
     if syms:
         q = q.where(GreeksChain.symbol.in_(syms))
-    df = pd.DataFrame(session.execute(q).all(), columns=["symbol", "cp", "strike", "g"])
+    per: dict[str, list] = {}
+    spots: dict[str, float] = {}
+    for s_, cp, k, exp, g, oi, sp in session.execute(q).all():
+        per.setdefault(s_, []).append(wall_def.Raw(exp, k, cp, g, oi))
+        if sp:
+            spots[s_] = float(sp)
     out: dict[str, dict] = {}
-    if df.empty:
-        return out
-    df["g"] = pd.to_numeric(df["g"], errors="coerce").fillna(0)
-    for (s, cp), g in df.groupby(["symbol", "cp"]):
-        if g["g"].max() > 0:
-            out.setdefault(s, {})["call_wall" if cp == "C" else "put_wall"] = float(g.loc[g["g"].idxmax(), "strike"])
+    for s_, raw in per.items():
+        res = wall_def.walls_from_rows(raw, spot=spots.get(s_))
+        d: dict = {}
+        if res["call_wall"] is not None and (res["call_wall_gxoi"] or 0) > 0:
+            d["call_wall"] = float(res["call_wall"])
+        if res["put_wall"] is not None and (res["put_wall_gxoi"] or 0) > 0:
+            d["put_wall"] = float(res["put_wall"])
+        if d:
+            out[s_] = d
     return out
 
 
