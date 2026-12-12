@@ -360,8 +360,29 @@ def _stage_css() -> str:
     from risk_page_levels import LEVELS_CSS
     from risk_page_flow import FLOW_CSS
     from risk_page_width import WIDTH_CSS
+    from risk_page_panic import PANIC_CSS
+    from risk_page_story import STORY_CSS
 
-    return STAGE_CSS + WIDTH_CSS + CONVEX_CSS + LEVELS_CSS + FLOW_CSS
+    return STAGE_CSS + WIDTH_CSS + CONVEX_CSS + LEVELS_CSS + FLOW_CSS + PANIC_CSS + STORY_CSS
+
+
+def _panic(o: dict) -> str:
+    from risk_page_panic import panic_box  # same folder (scripts/); 2026-12-11 stage ladder
+
+    try:
+        return panic_box(o)
+    except Exception:  # noqa: BLE001 - a bad panic block never stops the Risk page
+        return ""
+
+
+def _story(o: dict, secs: list) -> str:
+    """2026-12-11: the 5-step story layout (risk_page_story.py); the old group layout only if the story fails."""
+    try:
+        from risk_page_story import story  # same folder (scripts/)
+
+        return story(o)
+    except Exception:  # noqa: BLE001 - never lose the page
+        return f'{flags(o)}<div class="top">{verdict(o)}{fuse_box(o)}</div>{_panic(o)}{"".join(secs)}{combos(o)}'
 
 
 def page(o: dict) -> str:
@@ -374,17 +395,18 @@ def page(o: dict) -> str:
         cnt = f"{hot} of {len(cs)} at a 1-year extreme" if hot else "none at a 1-year extreme"
         secs.append(f'<div class="grp"><h3>{esc(q)}<span class="cnt{"" if hot else " ok"}">{cnt}</span></h3><p>{esc(about)}</p></div>'
                     f'<main>{"".join(card_html(c) for c in cs)}</main>')
-    asof = o.get("asof_risk") or o.get("asof_fuse") or ""
-    intro = ("This page answers one question: <b>how likely is a sharp drop in the S&amp;P 500 soon?</b> The big number is "
-             "the tested answer. The cards under it show each warning sign on its own: where it sits compared with its own "
-             "past year, which way it is heading, and what usually happened next. Click any card to make it big. "
+    ds = sorted({str(d)[:10] for d in (o.get("asof_risk"), o.get("asof_fuse"), ((o.get("fuse") or {}).get("panic") or {}).get("asof")) if d})
+    asof = ds[0] if ds else ""   # 2026-12-11: the oldest input's date (Cboe's VIX file can be a day behind)
+    if len(ds) > 1:
+        asof = f"{ds[0]} (some inputs {ds[-1]})"
+    intro = ("Five questions, in order: <b>is risk there, why, where, what drives it, and what would end it.</b> "
+             "Each line is the short answer; tap it to open the cards behind it. Click any card to make it big. "
              "Nothing here is a buy or sell signal.")
     return (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
             f'<title>Risk</title><!-- risk.html - written by scripts/risk_page.py ({esc(o.get("built"))}); display only (rule 4). -->'
             f'<style>{CSS}{_stage_css()}</style></head><body><header><h1>Risk</h1><span class="asof">closing data of {esc(asof)}</span>'
             f'<span class="links"><a href="fuse.html">Correlation fuse detail</a><a href="zones.html">Speed view (z-scores)</a><a href="convexity.html">Convexity</a><a href="levels.html">Levels &amp; breadth</a></span></header>'
-            f'<p class="intro">{intro}</p>{flags(o)}<div class="top">{verdict(o)}{fuse_box(o)}</div>'
-            f'{"".join(secs)}{combos(o)}'
+            f'<p class="intro">{intro}</p>{_story(o, secs)}'
             f'<p class="foot">How it was built: the drop chance is a model of three readings (fear level, fear now vs 3 months, '
             f'Chicago Fed financial stress), trained and tested on 2010&ndash;2026 data, each half checked on years it never saw. '
             f'Every card&rsquo;s &ldquo;what usually came next&rdquo; counts the same event: the S&amp;P 500 closing 3% or more below the day&rsquo;s close '

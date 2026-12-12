@@ -145,5 +145,7 @@ def test_flow_card(tmp_path):
         (tmp_path / name).write_text(json.dumps(obj, default=str), encoding="utf-8")
     rp.write(tmp_path)
     page = (tmp_path / "risk.html").read_text(encoding="utf-8")
-    assert "What will systematic funds do?" in page and page.count("<script") == 1
-    assert page.index("How scared is the market") < page.index("What will systematic funds do?") < page.index("Is tech more scared")
+    # 2026-12-11: story layout (risk_page_story.py) - 5 steps; the funds card sits in step 4 "What drives it?"
+    assert "Forced buyers and sellers" in page and "Systematic funds" in page and page.count("<script") == 1
+    assert (page.index('id="step1"') < page.index('id="step2"') < page.index('id="step3"') < page.index('id="step4"')
+            < page.index("Forced buyers and sellers") < page.index('id="step5"'))

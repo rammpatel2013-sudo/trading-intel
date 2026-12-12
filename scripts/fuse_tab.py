@@ -419,6 +419,11 @@ def run(out: Path | None = None, page: bool = True) -> dict:
     dates, X = align(S)
     o = compute(dates, X)
     o["years"] = updown_years(S["SPX"])
+    try:  # 2026-12-11: panic stage ladder (scripts/panic_stages.py) for the Risk page top; never stops the tab
+        import panic_stages
+        o["panic"] = panic_stages.build(dates, X)
+    except Exception as e:  # noqa: BLE001
+        print(f"panic_stages failed: {e!r}")
     try:  # 2026-11-22: "is this fear broad or narrow?" (scripts/fear_width.py) for the Risk page; never stops the tab
         import fear_width
         o["width"] = fear_width.build(S["VIX"], S["COR1M"], S["SPX"])
