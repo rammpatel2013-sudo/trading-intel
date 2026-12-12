@@ -71,8 +71,8 @@ def test_volume_weighted_by_strike_signs_and_formulas():
     assert out.loc[100.0, "delta_vol"] == pytest.approx(250.0)
     # vanna_vol strike100 = (0.1*1000 + 0.1*500) * spot(100) * iv(0.20)
     assert out.loc[100.0, "vanna_vol"] == pytest.approx((0.1 * 1000 + 0.1 * 500) * 100 * 0.20)
-    # charm_vol strike105 = 0.01*200 * 100 * 365
-    assert out.loc[105.0, "charm_vol"] == pytest.approx(0.01 * 200 * 100 * 365)
+    # charm_vol strike105 = 0.01*200 * 100 / 365 (charm per year -> per day; 2026-12-12 unit fix)
+    assert out.loc[105.0, "charm_vol"] == pytest.approx(0.01 * 200 * 100 / 365)
 
 
 def test_volume_weighted_exposures_totals():

@@ -1,0 +1,243 @@
+"""sd_live.py - created 2026-12-12 (Single Definition Plan stage 9, TEST cockpit only). The NEW engine, live.
+
+Every minute, for SPX / SPY / QQQ and each book Mithil set on 12/12 - 0DTE, Week (to this week's last trading day),
+Month (to the monthly expiry), All - runs the house definitions (trading_intel/greeks/defs.py) and writes
+data/test/sd_live.json for the test cockpit's "New defs" card (:8898). The production map is NOT changed.
+
+Inputs (no vendor call here):
+  0DTE         live.json rows (the Convex minute pull the map already uses): OI + today's volume, each leg's own IV,
+               the parity forward from the minute's mids
+  Week / Month od_near.json (optionsdata.ai, <= 60 days, +-10% strikes, every minute)
+  All          od_near + the nightly full chain beyond 60 days (oi_chain_eod 'od_full%', read once a day)
+Per book: gamma flip + vanna zero (official = nearest crossing inside 3 expected moves, strike-step grid + straight
+line), Brent check, edge flag (strikes must reach 1.5 EM past the crossing), flip zone, max gamma level, net / gross
+GEX at spot, the EM window and the rate used. Positioning label: OI + volume = "activity", a proxy, not inventory.
+
+Run: started by run_cvxmap.sh with the cockpit (container cvxmap-sdlive); self-exits 16:05.
+    python scripts/cvxmap/sd_live.py --once
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+sys.path.insert(0, str(REPO))
+
+from trading_intel.greeks import defs as D  # noqa: E402
+
+DATA = Path(os.environ.get("DASH_DIR", HERE / "data"))
+OUT = DATA / "test" / "sd_live.json"
+SYMS = ("SPX", "SPY", "QQQ")
+STEP = {"SPX": 5.0, "SPY": 1.0, "QQQ": 1.0}
+BOOKS = ("0dte", "week", "month", "all")
+END = dt.time(16, 5)
+
+
+def _read(p: Path):
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def legs_from_live(d: dict, day: dt.date) -> list[dict]:
+    """live.json SPX/SPY/QQQ block -> legs of today's expiry (the map's own 0DTE pull)."""
+    out = []
+    try:
+        exp = dt.date.fromisoformat(str(d.get("exp"))[:10])
+    except Exception:
+        exp = day
+    for r in d.get("rows") or []:
+        out.append({"e": exp, "fam": "PM", "k": float(r["k"]), "cOI": r.get("cOI"), "pOI": r.get("pOI"),
+                    "cV": r.get("cV"), "pV": r.get("pV"), "cIV": r.get("cIV"), "pIV": r.get("pIV"),
+                    "cM": r.get("cM"), "pM": r.get("pM")})
+    return out
+
+
+def legs_from_near(b: dict) -> list[dict]:
+    out = []
+    for r in (b or {}).get("rows") or []:
+        try:
+            e = dt.date.fromisoformat(r["e"])
+        except Exception:
+            continue
+        out.append({**r, "e": e})
+    return out
+
+
+def build_book(legs: list[dict], S: float, asof: dt.datetime, curve: D.RateCurve, mult: float = 100.0):
+    """Legs (one per root x strike, call + put) -> defs.Book with a parity forward per expiry, + horizon info."""
+    by_e: dict[tuple, list] = {}
+    for g in legs:
+        by_e.setdefault((g["e"], g.get("fam", "PM")), []).append(g)
+    K, T, IV, CP, W, F, R = [], [], [], [], [], [], []
+    terms = []
+    for (e, fam), rows in by_e.items():
+        t = D.years_to_settlement(e, asof, fam)
+        if t is None:
+            continue
+        r = curve.rate(t)
+        fw = D.parity_forward([(g["k"], g.get("cM"), g.get("pM")) for g in rows], S, r, t, band=0.02, min_pairs=3)
+        ks = sorted(g["k"] for g in rows if g.get("cIV") and g.get("pIV"))
+        if ks:
+            civ = {g["k"]: g["cIV"] for g in rows if g.get("cIV")}
+            piv = {g["k"]: g["pIV"] for g in rows if g.get("pIV")}
+            atm = D.atm_iv_at_forward(ks, [civ[k] for k in ks], [piv[k] for k in ks], fw.F)
+            if atm:
+                terms.append((t, atm))
+        for g in rows:
+            for side in ("C", "P"):
+                p = "c" if side == "C" else "p"
+                iv = g.get(p + "IV")
+                if not iv or iv <= 0:
+                    continue          # no valid own IV -> no greek (D3)
+                K.append(g["k"]), T.append(t), IV.append(iv), CP.append(side), F.append(fw.F), R.append(r)
+                W.append(float(g.get(p + "OI") or 0) + float(g.get(p + "V") or 0))
+    return D.Book.build(K, T, IV, CP, W, F, R, S, mult), terms
+
+
+def book_read(book: D.Book, terms, S: float, asof: dt.datetime, horizon: dt.date, step: float) -> dict:
+    if not len(book.K):
+        return {"note": "no contracts"}
+    T_h = D.years_to_settlement(horizon, asof, "PM") or (1 / D.MIN_PER_YEAR)
+    iv_h, how = D.iv_at_horizon(T_h, terms)
+    if iv_h is None and terms:
+        iv_h, how = min(terms, key=lambda x: abs(x[0] - T_h))[1], "nearest (labelled)"
+    n = D.trading_sessions_between(asof, horizon)
+    em = D.expected_move(S, iv_h or 0.0, n)
+    g = D.flip_scan(book, step, em, "gamma")
+    v = D.flip_scan(book, step, em, "vanna")
+    at = float(D.gex_at(book, S, "gamma")[0])
+    gross = float(sum(abs(x) for x in D.gex_at(book, [S], "gamma")))
+
+    def c2d(c):
+        if c is None:
+            return None
+        return {"price": round(c.price, 2), "brent": None if c.brent is None else round(c.brent, 2),
+                "dist_em": round(c.dist_em, 2), "slope": round(c.slope, 4), "edge": c.edge}
+
+    return {"em": round(em, 2), "iv_h": None if iv_h is None else round(iv_h, 4), "iv_how": how,
+            "sessions": round(n, 2), "window": [round(x, 1) for x in g.window],
+            "gamma_flip": c2d(g.official), "flip_zone": g.zone, "gamma_note": g.note,
+            "vanna_zero": c2d(v.official), "vanna_note": v.note,
+            "other_flips": [round(c.price, 1) for c in g.crossings if c is not g.official][:6],
+            "max_gamma": D.max_abs_level(book, step, em), "gex_at_spot_bn": round(at, 3), "gross_bn": round(gross, 3),
+            "n_contracts": int(len(book.K)), "last_expiry": horizon.isoformat()}
+
+
+def far_legs(day: dt.date, sym: str, cache: dict) -> list[dict]:
+    """Expiries beyond 60 days from last night's full chain (read once a day)."""
+    key = (day, sym)
+    if key in cache:
+        return cache[key]
+    legs = []
+    try:
+        from sqlalchemy import text
+
+        from trading_intel.config import Settings
+        from trading_intel.memory.db import make_session_factory
+
+        with make_session_factory(Settings())() as s:
+            last = s.execute(text("SELECT max(ts) FROM oi_chain_eod WHERE symbol = :s AND source LIKE 'od_full%' "
+                                  "AND ts < :d"), {"s": sym, "d": dt.datetime.combine(day, dt.time(0))}).scalar()
+            if last:
+                rows = s.execute(text(
+                    "SELECT source, expiry, strike, cp, oi, iv FROM oi_chain_eod WHERE symbol = :s AND ts = :t "
+                    "AND source LIKE 'od_full%' AND expiry > :e"),
+                    {"s": sym, "t": last, "e": day + dt.timedelta(days=60)}).all()
+                by = {}
+                for src, e, k, cp, oi, iv in rows:
+                    root = src.split(":", 1)[1] if ":" in src else sym
+                    r = by.setdefault((root, e, float(k)), {"e": e if isinstance(e, dt.date) else dt.date.fromisoformat(str(e)[:10]),
+                                                            "k": float(k), "fam": "AM" if root == "SPX" else "PM"})
+                    p = "c" if cp == "C" else "p"
+                    r[p + "OI"], r[p + "IV"] = oi, iv
+                legs = list(by.values())
+    except Exception as exc:
+        print("sd_live.far_failed", sym, str(exc)[:160], flush=True)
+    cache[key] = legs
+    return legs
+
+
+def one_pass(asof: dt.datetime, cache: dict, curve: D.RateCurve) -> dict:
+    live = _read(DATA / "live.json") or {}
+    near = _read(DATA / "od_near.json") or {}
+    day = asof.date()
+    out = {"generated": asof.isoformat(timespec="seconds"), "basis": D.POSITION_LABEL,
+           "rate": {"src": curve.src, "asof": str(curve.asof), "fallback": curve.fallback}, "books": {}}
+    for sym in SYMS:
+        d = live.get(sym) or {}
+        S = d.get("spot") or (near.get(sym) or {}).get("spot")
+        if not S:
+            continue
+        step = STEP[sym]
+        legs0 = legs_from_live(d, day)
+        nl = legs_from_near(near.get(sym))
+        res = {"spot": S}
+        for bk in BOOKS:
+            if bk == "0dte":
+                legs, horizon = legs0, (legs0[0]["e"] if legs0 else day)
+            else:
+                horizon = D.week_end(day) if bk == "week" else D.monthly_expiry(day) if bk == "month" else None
+                pool = [g for g in nl if g["e"] > (legs0[0]["e"] if legs0 else day)] + legs0
+                if bk == "all":
+                    pool += far_legs(day, sym, cache)
+                    horizon = min(max((g["e"] for g in pool), default=day), day + dt.timedelta(days=30))
+                    legs = pool
+                else:
+                    legs = [g for g in pool if g["e"] <= horizon]
+            if bk == "week" and horizon == (legs0[0]["e"] if legs0 else None):
+                res[bk] = {"same_as": "0dte"}          # on the week's last day Week = 0DTE: show one line
+                continue
+            book, terms = build_book(legs, float(S), asof, curve)
+            res[bk] = book_read(book, terms, float(S), asof, horizon, step)
+        out["books"][sym] = res
+    return out
+
+
+def main(argv=None) -> int:
+    from trading_intel.timeutils import eastern_now, is_trading_session
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--once", action="store_true")
+    a = ap.parse_args(argv)
+    cache: dict = {}
+    curve, curve_day = D.LAST_RESORT, None
+    while True:
+        t0 = time.time()
+        now = eastern_now()
+        if not a.once and (not is_trading_session(now.date()) or now.time() >= END):
+            return 0
+        if curve_day != now.date():
+            try:
+                from trading_intel.config import Settings
+                from trading_intel.memory.db import make_session_factory
+
+                with make_session_factory(Settings())() as s:
+                    curve = D.load_rate_curve(s, now.date())
+            except Exception:
+                curve = D.LAST_RESORT
+            curve_day = now.date()
+        try:
+            res = one_pass(now, cache, curve)
+            OUT.parent.mkdir(parents=True, exist_ok=True)
+            tmp = OUT.with_suffix(".tmp")
+            tmp.write_text(json.dumps(res, separators=(",", ":"), default=str), encoding="utf-8")
+            os.replace(tmp, OUT)
+            print("sd_live.pass", now.strftime("%H:%M"), "%.1fs" % (time.time() - t0), flush=True)
+        except Exception as exc:
+            print("sd_live.failed", str(exc)[:200], flush=True)
+        if a.once:
+            return 0
+        time.sleep(max(5.0, 60.0 - (time.time() - t0)))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

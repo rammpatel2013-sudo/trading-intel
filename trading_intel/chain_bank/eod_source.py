@@ -5,7 +5,8 @@ gxoi / dxoi / vanna / iv / oi the evening Convex pull returns (AAPL 12/04 350C: 
 This source serves that bank in the Convex chain shape, so ``ConvexClient.exposures`` - the locked maths - runs on it
 unchanged: first 3 expiries after the session, strikes within +-15% of spot.
 
-Units: the bank's charm is per day, Convex's per year -> x365 here. Validated 12/01 on 572 names vs Convex's 20:07
+Units: Convex's charm is per year. Bank rows written before 2026-12-12 hold charm per DAY, rows after it per YEAR
+(one unit everywhere); ``charm_per_year`` tells them apart with a Black-Scholes check and converts the old ones. Validated 12/01 on 572 names vs Convex's 20:07
 run: GEX same sign 96% (median size x1.04), DEX 96% (x1.01), VEX 93%, CHEX 92% (Convex vs itself 2 h apart: 97-99%).
 Reads only; descriptors, not signals (rule 4).
 """
@@ -38,6 +39,34 @@ def closing_ts(session: Session, day: date) -> datetime | None:
     return pd.Timestamp(ts).to_pydatetime() if isinstance(ts, str) else ts   # SQLite hands back text
 
 
+def charm_per_year(df: pd.DataFrame, ref: date) -> pd.Series:
+    """The bank's ``charm`` in per-YEAR units whatever day the rows were written.
+
+    2026-12-12 unit fix: rows banked before it hold charm per DAY (x1/365), newer rows per YEAR. Compare the stored
+    values with Black-Scholes per-year charm on the same rows: median |stored / bs| near 1/365 -> old rows, x365;
+    near 1 -> already per year. Rows without a usable IV do not vote."""
+    import numpy as np
+
+    from trading_intel.greeks.black_scholes import bs_charm, years_to_expiry
+
+    ch = pd.to_numeric(df["charm"], errors="coerce")
+    try:
+        t = np.asarray(years_to_expiry(pd.to_datetime(df["expiration"]), ref), dtype=float)
+        S = pd.to_numeric(df["spot"], errors="coerce").to_numpy(float)
+        K = pd.to_numeric(df["strike"], errors="coerce").to_numpy(float)
+        iv = pd.to_numeric(df["iv"], errors="coerce").to_numpy(float)
+        with np.errstate(all="ignore"):
+            bs = bs_charm(S, K, iv, t)
+            ratio = np.abs(ch.to_numpy(float) / bs)
+        ok = np.isfinite(ratio) & (ratio > 0) & (iv > 0) & (iv < 5) & (t > 0)
+        med = float(np.median(ratio[ok])) if ok.sum() >= 3 else None
+    except Exception:
+        med = None
+    if med is None or med < 0.05:          # per day (1/365 = 0.0027) or no vote: the old rows
+        return ch * 365.0
+    return ch
+
+
 class BankChainSource:
     """Duck-types the parts of ``ConvexClient`` the evening jobs use (``chain``, ``chain_long``, ``_spot``,
     ``exposures``) from one closing bank snapshot."""
@@ -62,7 +91,7 @@ class BankChainSource:
             df = plain_only(pd.DataFrame(rows, columns=[*_COLS, "root"]), sym).drop(columns="root")
             for c in _COLS[4:]:
                 df[c] = pd.to_numeric(df[c], errors="coerce")
-            df["charm"] = df["charm"] * 365.0                # bank per day -> Convex per year
+            df["charm"] = charm_per_year(df, self.day)         # old per-day rows -> per year; new rows already are
             df = df.drop_duplicates(["expiration", "strike", "opt_kind"])
             df["expiration"] = df["expiration"].astype(str)
             df["multiplier"] = 100.0

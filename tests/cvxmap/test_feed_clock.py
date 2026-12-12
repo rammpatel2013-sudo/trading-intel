@@ -20,4 +20,11 @@ def test_minutes_to_close_runs_to_1600():
 
 def test_payload_names_the_iv_clock():
     src = (Path(cl.__file__)).read_text(encoding="utf-8")
-    assert '"iv_end": EXPIRY_MIN' in src
+    assert '"iv_end": expiry_min()' in src
+
+
+def test_half_day_clock_ends_at_the_early_close():
+    # 2026-12-12 stage 0: on 12/24 the feed solves 0DTE IV to 13:00, so the cockpit's earlySg (FEED_END -> MAP_T1)
+    # has nothing to re-express (FEED_END == MAP_T1 == 780).
+    assert cl.expiry_min(dt.date(2026, 12, 24)) == 13 * 60
+    assert cl.minutes_to_close(dt.datetime(2026, 12, 24, 12, 0)) == 60

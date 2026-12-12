@@ -81,6 +81,11 @@ case "${1:-}" in
       run_one cvxmap-serve   "-p ${PORT}:${PORT}" "python scripts/cvxmap/serve_cvx.py ${PORT}"
       # 2026-12-10: ES / NQ stream normally starts 08:00 (esup); this only covers a missed 08:00 start
       es_up
+      # 2026-12-12 Single Definition Plan stage 5: optionsdata.ai near book (SPX/SPY/QQQ, <= 60 days, +-10%) every
+      # minute -> data/od_near.json (TEST cockpit All book only) + pull_coverage. No Convex call. Self-exits 16:05.
+      run_one cvxmap-odnear  "-e DASH_DIR=/app/scripts/cvxmap/data" "python scripts/cvxmap/od_near.py"
+      # 2026-12-12: the new house engine per book every minute -> data/test/sd_live.json (test cockpit "New defs" card)
+      run_one cvxmap-sdlive  "-e DASH_DIR=/app/scripts/cvxmap/data" "python scripts/cvxmap/sd_live.py"
       echo "  cockpit: http://192.168.1.211:${PORT}/cvx_cockpit.html"
     } >> "$LOG" 2>&1
     ;;
@@ -99,7 +104,7 @@ case "${1:-}" in
   stop)
     {
       echo "=== $(date '+%Y-%m-%d %H:%M:%S') cvxmap STOP ==="
-      for n in cvxmap-collect cvxmap-write cvxmap-doc cvxmap-blocks cvxmap-sides cvxmap-focus cvxmap-ledger cvxmap-ledger2 cvxmap-ledgeram cvxmap-es; do
+      for n in cvxmap-collect cvxmap-write cvxmap-doc cvxmap-blocks cvxmap-sides cvxmap-focus cvxmap-ledger cvxmap-ledger2 cvxmap-ledgeram cvxmap-es cvxmap-odnear cvxmap-sdlive; do
           "$DOCKER" rm -f "$n" >/dev/null 2>&1 && echo "  stopped $n" || echo "  $n not running"
       done
       echo "  (serve left up so the cockpit stays readable)"
@@ -205,7 +210,7 @@ case "${1:-}" in
     } >> "$LOG" 2>&1
     ;;
   stopall)
-    "$DOCKER" rm -f cvxmap-collect cvxmap-write cvxmap-doc cvxmap-blocks cvxmap-sides cvxmap-focus cvxmap-serve cvxmap-ledger cvxmap-s12bf cvxmap-sidesbf cvxmap-n1 cvxmap-es >/dev/null 2>&1
+    "$DOCKER" rm -f cvxmap-collect cvxmap-write cvxmap-doc cvxmap-blocks cvxmap-sides cvxmap-focus cvxmap-serve cvxmap-ledger cvxmap-s12bf cvxmap-sidesbf cvxmap-n1 cvxmap-es cvxmap-odnear cvxmap-sdlive >/dev/null 2>&1
     echo "all cvxmap containers removed"
     ;;
   status)

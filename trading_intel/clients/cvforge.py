@@ -141,10 +141,10 @@ class CVForgeClient:
         sigma = df["iv"].to_numpy(dtype=float)
         oi = df["oi"].fillna(0.0).to_numpy(dtype=float)
 
-        # Synthesize the greeks CVForge omits (ADR-004). charm /365 -> per-day so
-        # exposures.CHEX (which x365) annualizes back, matching convexlib.
+        # Synthesize the greeks CVForge omits (ADR-004). 2026-12-12 ONE unit: charm per YEAR, the Convex unit
+        # (was /365 here to cancel exposures' x365 - both removed; exposures.CHEX now divides by 365 once).
         df["vanna"] = bs_vanna(spot, strike, sigma, t)
-        df["charm"] = bs_charm(spot, strike, sigma, t) / 365.0
+        df["charm"] = bs_charm(spot, strike, sigma, t)
         # convex-equivalent greek*OI columns. delta is already call/put signed, so
         # dxoi carries its natural sign (matches convex.py's dxoi convention).
         df["gxoi"] = df["gamma"].fillna(0.0).to_numpy(dtype=float) * oi

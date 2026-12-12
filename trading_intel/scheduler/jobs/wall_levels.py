@@ -1,7 +1,7 @@
 """wall_levels - call / put walls per name x DTE window, from THE one definition (2026-12-11 wall audit).
 
 For each liquid name in the newest ``oi_chain_daily`` day, reads the name's newest ``convex%`` book through
-``get_walls`` (greeks/wall_def.py: box OI out, call wall at or above spot, put wall at or below it, own-IV fix on
+``get_walls`` (greeks/wall_def.py: raw OI + today's volume since 12/12, matched-OI view beside it, call wall at or above spot, put wall at or below it, own-IV fix on
 the 08:35 book) for each window in ``WINDOWS`` and upserts one row per window into ``wall_levels``.
 
 Run after ``oi_chain_daily`` (append to the same evening DSM step; no new task):
@@ -60,12 +60,14 @@ def run(session: Session, *, day: date | None = None) -> int:
             if not res.get("found"):
                 continue
             magnet = res.get("magnet") or {}
+            mv = res.get("matched_view") or {}
             session.merge(WallLevel(
                 symbol=sym, ts=day, book=_book_kind(session, sym, ts), dte_max=w,
                 call_wall=res.get("call_wall"), call_wall_gxoi=res.get("call_wall_gxoi"),
                 put_wall=res.get("put_wall"), put_wall_gxoi=res.get("put_wall_gxoi"),
                 magnet=magnet.get("strike"), magnet_gxoi=magnet.get("gxoi"),
-                spot=res.get("spot"), matched_oi_removed=res.get("matched_oi_removed"),
+                spot=res.get("spot"), matched_oi_removed=mv.get("matched_oi_removed", res.get("matched_oi_removed")),
+                basis=res.get("basis"), matched_call_wall=mv.get("call_wall"), matched_put_wall=mv.get("put_wall"),
                 source="convex", ingested_at=now,
             ))
             n += 1
@@ -84,7 +86,8 @@ def load_walls(session: Session, symbol: str, *, dte_max: int = 60, days: int = 
     rows = session.execute(q.order_by(WallLevel.ts.desc(), WallLevel.book).limit(days)).scalars().all()
     return [{"date": r.ts, "book": r.book, "dte_max": r.dte_max, "call_wall": r.call_wall, "put_wall": r.put_wall,
              "call_wall_gxoi": r.call_wall_gxoi, "put_wall_gxoi": r.put_wall_gxoi, "magnet": r.magnet,
-             "spot": r.spot, "matched_oi_removed": r.matched_oi_removed} for r in rows]
+             "spot": r.spot, "matched_oi_removed": r.matched_oi_removed, "basis": r.basis,
+             "matched_call_wall": r.matched_call_wall, "matched_put_wall": r.matched_put_wall} for r in rows]
 
 
 if __name__ == "__main__":  # pragma: no cover

@@ -289,6 +289,16 @@ def main():
     bad = [s["symbol"] for s in summary["symbols"] if s.get("error") or s.get("errors")]
     print(f"od_nightly.done {day} {len(summary['symbols'])} symbols {size/1e6:.1f} MB problems={bad}")
     print("od_nightly.api", json.dumps(summary["api"]))
+    # 2026-12-12 Single Definition Plan (decision 4): the ONE optionsdata loader puts tonight's files into the
+    # database (oi_chain_eod 'od_full:<root>' + pull_coverage) so no job reads these files directly.
+    try:
+        import subprocess
+
+        r = subprocess.run([sys.executable, "-m", "trading_intel.scheduler.jobs.od_chain_load", "--day", str(day)],
+                           capture_output=True, text=True, timeout=1800)
+        print("od_nightly.db_load", r.returncode, (r.stdout or r.stderr)[-400:].replace("\n", " "))
+    except Exception as exc:   # the files are saved either way; the loader can be re-run with --day
+        print("od_nightly.db_load_failed", str(exc)[:200])
     return 0
 
 

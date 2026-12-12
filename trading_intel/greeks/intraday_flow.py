@@ -18,7 +18,7 @@ Formulas (volume analogues of the OI exposures; see exposures.py):
     gamma_vol = Σ  sign · gamma · volume      (sign = +1 calls, -1 puts)
     delta_vol = Σ  delta · volume             (delta already carries its sign)
     vanna_vol = Σ  vanna · volume · spot · iv
-    charm_vol = Σ  charm · volume · spot · 365
+    charm_vol = Σ  charm · volume · spot / 365   (charm per year -> per day; 2026-12-12 unit fix)
 
 FlashAlpha rule (CLAUDE.md rule 4): regime descriptors only — no signals.
 """
@@ -126,7 +126,7 @@ def volume_weighted_by_strike(
         gamma_vol=sign * df["gamma"] * vol,
         delta_vol=df["delta"] * vol,
         vanna_vol=df["vanna"] * vol * spot * df["iv"],
-        charm_vol=df["charm"] * vol * spot * 365.0,
+        charm_vol=df["charm"] * vol * spot / 365.0,
     )
     grouped = (
         df.groupby("strike", as_index=False)[

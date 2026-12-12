@@ -59,8 +59,42 @@ def same_front_basis(a: object, b: object) -> bool:
 
 _RTH_OPEN = dtime(9, 30)
 _RTH_CLOSE = dtime(16, 0)
-_SAME_DAY_GONE = dtime(16, 15)  # PM-settled same-day options have expired by now
+_SAME_DAY_GONE = dtime(16, 15)  # PM-settled same-day options have expired by now (normal day)
 _YEAR_S = 365.0 * 24 * 3600
+
+#: 2026-12-12 (single-definition stage 0, rebuilt from the 12/11 audit fix): THE early-close list.
+#: 13:00 ET cash close; PM options stop trading then. Source: Cboe U.S. Options hours (read 2026-11-08).
+#: scripts/cvxmap/market_cal.py keeps its own copy for the cockpit container (no trading_intel there);
+#: tests/test_calendar_one_list.py keeps the two equal. Extend each year with the holiday list below.
+EARLY_CLOSE: dict[date, tuple[int, int]] = {
+    date(2026, 11, 27): (13, 0),
+    date(2026, 12, 24): (13, 0),
+    date(2027, 11, 26): (13, 0),
+}
+
+
+def session_close(d: date) -> dtime:
+    """Cash close of session ``d``: 16:00 ET, 13:00 on an early-close day."""
+    h, m = EARLY_CLOSE.get(_as_day(d), (16, 0))
+    return dtime(h, m)
+
+
+def session_close_min(d: date) -> int:
+    """``session_close`` as minutes after midnight ET (960 normally, 780 on a half day)."""
+    t = session_close(d)
+    return t.hour * 60 + t.minute
+
+
+def _gone(d: date) -> dtime:
+    """15 minutes after the session close: same-day PM options have settled by then."""
+    m = session_close_min(d) + 15
+    return dtime(m // 60, m % 60)
+
+
+def minutes_to_close(now: datetime | None = None) -> int:
+    """Minutes from ``now`` (Eastern, naive) to that day's session close, floored at 1."""
+    now = now or eastern_now()
+    return max(session_close_min(now.date()) - (now.hour * 60 + now.minute), 1)
 
 
 def same_day_expired(book_day: date, now: datetime | None = None) -> bool:
@@ -71,7 +105,7 @@ def same_day_expired(book_day: date, now: datetime | None = None) -> bool:
     snapshots are as-of books and keep their dte-0 rows.
     """
     now = now or eastern_now()
-    return book_day == now.date() and now.time() >= _SAME_DAY_GONE
+    return book_day == now.date() and now.time() >= _gone(book_day)
 
 
 def same_day_settled(book_day: date, now: datetime | None = None) -> bool:
@@ -84,7 +118,7 @@ def same_day_settled(book_day: date, now: datetime | None = None) -> bool:
     and −21.7 of the −73.7 $B/1% gamma at spot).
     """
     now = now or eastern_now()
-    return now >= datetime.combine(book_day, _SAME_DAY_GONE)
+    return now >= datetime.combine(book_day, _gone(book_day))
 
 
 def live_expiry_floor(book_day: date, now: datetime | None = None) -> date:
@@ -97,7 +131,10 @@ def live_expiry_floor(book_day: date, now: datetime | None = None) -> date:
 
 
 def same_day_years(book_day: date, now: datetime | None = None) -> float:
-    """Years left for an option expiring at 16:00 ET on ``book_day`` (the dte-0 leg).
+    """Years left for an option expiring at the session close of ``book_day`` (the dte-0 leg).
+
+    The close is 16:00 ET, 13:00 on an early-close day (``session_close``; 2026-12-12 fix - it
+    was 16:00 every day, so on 12/24 the 0DTE leg kept 3 phantom hours).
 
     Live (``book_day`` is today, before the close): the real time from now, or from the
     09:30 open if earlier, to 16:00. The morning OI book's 0DTE gamma therefore sharpens
@@ -105,11 +142,12 @@ def same_day_years(book_day: date, now: datetime | None = None) -> float:
     use a full 6.5-hour session. Never below one hour.
     """
     now = now or eastern_now()
-    if book_day == now.date() and now.time() < _RTH_CLOSE:
+    close = session_close(book_day)
+    if book_day == now.date() and now.time() < close:
         start = max(now, datetime.combine(book_day, _RTH_OPEN))
-        secs = (datetime.combine(book_day, _RTH_CLOSE) - start).total_seconds()
+        secs = (datetime.combine(book_day, close) - start).total_seconds()
     else:
-        secs = 6.5 * 3600
+        secs = (datetime.combine(book_day, close) - datetime.combine(book_day, _RTH_OPEN)).total_seconds()
     return max(secs, 3600.0) / _YEAR_S
 
 

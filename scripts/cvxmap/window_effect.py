@@ -70,7 +70,7 @@ def book_from(dec, sym, clip_step=None):
         ks = [k for k in ks if abs(k - centre) <= clip_step * step]
     F, _ = L.parity_forward([(k, c, p) for k, (c, p) in book0.items()], spot)
     now = L.now_et()
-    tiv = max(L.EXPIRY_MIN - (now.hour * 60 + now.minute), 1) / 525600.0
+    tiv = L.minutes_to_close(now) / 525600.0
     K, SG, POS = [], [], []
     for k in ks:
         c, p = book0[k]

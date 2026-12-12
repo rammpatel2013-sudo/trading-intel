@@ -1,14 +1,14 @@
 {
  "locked": "2026-11-08",
  "commit": "824a06c",
- "note": "production MAP files; sha256 after CRLF->LF; 2026-12-11 cvx_cockpit.html re-locked after Help h-auction 'Where the value went' (text only; Map code unchanged)",
+ "note": "production MAP files; sha256 after CRLF->LF",
  "files": {
   "scripts/cvxmap/cvx_cockpit.html": "c72107c6e8c32036075835f006244d932518e087557f55eae6a14e8ed2840bfa",
-  "scripts/cvxmap/cvx_live.py": "14e585276e8d8a405bb578b47a415c725681382b97e576bb360fa37268b4cbe6",
+  "scripts/cvxmap/cvx_live.py": "121c2beb657e17c9a8528cb60d1eec85be9f1ab4f819944f2454e04c6b97ea35",
   "scripts/cvxmap/am_feed.py": "e203ca934ab9eeffd6a174acd024dc6e041ef3665fc5096f264b1f724ac4a76a",
   "scripts/cvxmap/market_cal.py": "9936736054ed3e166c6e7ca99d559014c87548e61f30c77e65b478d804bc182b",
   "scripts/cvxmap/serve_cvx.py": "ea0ed250d45e7dd8b80c8e8bf75ba24c5897149468639ed17e29e58b9acbbbc7",
   "scripts/cvxmap/cvx_collect.py": "31f9e7b6bec1fb41ed533262d2cf6988187b74e8d59116d9cd72a9dfa1e0f0cf",
-  "scripts/nas/run_cvxmap.sh": "aaf90d898cdbcac000f1cf4c7d93161a6a74050f95649deba4711e43cec9303a"
+  "scripts/nas/run_cvxmap.sh": "6faf3e42d10c05cae4a797c72066f1bd1bd714cfb8bc5edc1c0e00402f360347"
  }
 }

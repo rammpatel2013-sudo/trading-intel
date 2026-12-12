@@ -22,7 +22,7 @@ _REQUIRED = ("strike", "opt_kind", "gxoi")
 
 
 def compute_walls(chain: pd.DataFrame, *, spot: float | None = None, dte_max: int | None = None,
-                  as_of=None, drop_matched: bool = True) -> dict:
+                  as_of=None, drop_matched: bool | None = None) -> dict:
     """Call & put wall for one snapshot of one symbol - a thin wrapper on THE definition (``wall_def``).
 
     ``chain`` needs ``strike``, ``opt_kind`` (call/put), ``gxoi``. When it also carries ``expiry`` (or
@@ -51,13 +51,16 @@ def compute_walls(chain: pd.DataFrame, *, spot: float | None = None, dte_max: in
     raw = [
         wall_def.Raw(r[exp_col] if exp_col else None, r["strike"],
                      "C" if str(r["opt_kind"]).upper().startswith("C") else "P",
-                     r["gxoi"], (r["oi"] if has_oi else 0.0))
+                     r["gxoi"], (r["oi"] if has_oi else 0.0),
+                     (r.get("volume") or 0.0) if has_oi else 0.0, r.get("gamma"))
         for r in df.to_dict("records")
     ]
-    res = wall_def.walls_from_rows(raw, spot=spot, drop_matched=bool(drop_matched and has_oi))
+    # 2026-12-12: official = raw OI + today's volume; matched-OI view beside it (needs OI + expiry to apply)
+    res = wall_def.walls_from_rows(raw, spot=spot, drop_matched=(drop_matched if has_oi else False))
     return {
         "call_wall": res["call_wall"], "put_wall": res["put_wall"],
         "call_wall_gxoi": res["call_wall_gxoi"] or 0.0, "put_wall_gxoi": res["put_wall_gxoi"] or 0.0,
         "magnet": res.get("magnet"), "matched_removed": res["matched_removed"],
         "matched_oi_removed": res["matched_oi_removed"], "spot_side_rule": res["spot_side_rule"],
+        "basis": res["basis"], "matched_view": res.get("matched_view") if has_oi else None,
     }

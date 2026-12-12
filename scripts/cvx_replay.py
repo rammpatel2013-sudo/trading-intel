@@ -1949,6 +1949,12 @@ def main():
                     msg.append("Convex minutes missing: %d" % len(missing))
                 files = [(sc, "SPX replay scorecard %s" % day_iso), (video, "SPX replay video %s" % day_iso)]
             telegram("\n".join(msg), files)
+        try:   # 2026-12-12 Single Definition Plan stage 3: OLD page lines vs NEW house engine, display only
+            sys.path.insert(0, str(CVX))
+            import flip_compare
+            flip_compare.main(["--date", day.strftime("%Y%m%d")])
+        except Exception:
+            log("flip_compare failed:\n%s" % traceback.format_exc())
         log("done in %.0f s" % (time.time() - t_all))
         return 0
     except Exception as exc:

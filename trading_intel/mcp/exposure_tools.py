@@ -93,6 +93,8 @@ def get_exposure_by_strike(
             OiChainEod.expiry,
             OiChainEod.dte,
             OiChainEod.iv,
+            OiChainEod.volume,
+            OiChainEod.gamma,
         ).where(
             OiChainEod.symbol == sym,
             OiChainEod.source.like("convex%"),
@@ -126,7 +128,8 @@ def get_exposure_by_strike(
             dx = float(fix.dxoi(r.expiry, r.strike, r.cp, r.oi, dx) or 0.0)
             gx = float(fix.gxoi(r.expiry, r.strike, r.cp, r.oi, gx) or 0.0)
         oi_val = int(r.oi) if r.oi is not None else 0
-        wall_raw.append(wall_def.Raw(r.expiry, r.strike, r.cp, gx, r.oi))
+        wall_raw.append(wall_def.Raw(r.expiry, r.strike, r.cp, gx, r.oi, getattr(r, "volume", 0.0),
+                                     getattr(r, "gamma", None)))
         s["net_dex"] += dx
         s["total_oi"] += oi_val
         if str(r.cp).upper().startswith("C"):
@@ -162,7 +165,8 @@ def get_exposure_by_strike(
         for k, v in sorted_strikes
     ]
 
-    # Walls: ONE definition for the whole system (2026-12-11) - matched OI out, call >= spot, put <= spot.
+    # Walls: ONE definition for the whole system (2026-12-11; 12/12 official = raw OI + today's volume, matched-OI
+    # view beside it) - call >= spot, put <= spot.
     # (Was: max call_gex / put_gex strike, which gave call wall = put wall = 7000 below spot.)
     walls = wall_def.walls_from_rows(wall_raw, spot=spot)
 

@@ -299,7 +299,7 @@ def test_card_build(db):
             db.add(Bars1m(symbol="NVDA", ts=t, source="fmp", open=p, high=p + 0.1, low=p - 0.1, close=p, volume=1000))
     db.commit()
     c = card.build(db, "NVDA", dt.datetime(2026, 11, 20, 17, 0))
-    assert c["in_bank"] and c["spot"] == 179 and c["walls_7d"] == {"call_wall": 185.0, "put_wall": 175.0}
+    assert c["in_bank"] and c["spot"] == 179 and {k: c["walls_7d"][k] for k in ("call_wall", "put_wall")} == {"call_wall": 185.0, "put_wall": 175.0}
     assert c["top_oi_7d"]["calls"][0] == {"k": 185.0, "oi": 2000}
     assert c["prior"]["d"] == "2026-11-20" and c["value_5d"]["poc"] > 177
     assert c["em"]["d1"] == pytest.approx(179 * 0.48 * math.sqrt(1 / 252), abs=0.01)

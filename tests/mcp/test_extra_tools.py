@@ -674,12 +674,15 @@ def test_get_walls_drops_matched_box_pairs(session: Session) -> None:
         _oi_row(ts, exp, 7500.0, "P", 80_000, 400.0),
     ])
     session.commit()
+    # 2026-12-12 (plan v4 D7): official = raw OI + today's volume; the matched view sits beside it
     out = et.get_walls(session, "SPX", spot_override=7550.0)
-    assert out["call_wall"] == 7700.0
-    assert out["put_wall"] == 7500.0  # 7000 keeps only 100k put OI (gxoi 1000 * 100/640 = 156)
-    assert out["matched_oi_removed"] == 2 * 450_000 + 2 * 540_000
-    old = et.get_walls(session, "SPX", spot_override=7550.0, drop_matched=False)
-    assert old["call_wall"] == 8000.0 and old["put_wall"] == 7000.0
+    assert out["call_wall"] == 8000.0 and out["put_wall"] == 7000.0
+    mv = out["matched_view"]
+    assert mv["call_wall"] == 7700.0
+    assert mv["put_wall"] == 7500.0  # 7000 keeps only 100k put OI (gxoi 1000 * 100/640 = 156)
+    assert mv["matched_oi_removed"] == 2 * 450_000 + 2 * 540_000
+    forced = et.get_walls(session, "SPX", spot_override=7550.0, drop_matched=True)
+    assert forced["call_wall"] == 7700.0 and forced["put_wall"] == 7500.0
 
 
 def test_get_oi_changes_computes_change_when_vendor_column_is_zero(session: Session) -> None:

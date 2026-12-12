@@ -71,18 +71,56 @@ WATCH: tuple[tuple[str, str, str, int, str], ...] = (
     ("desk_gamma_daily", "date", "", 0, "TI desk brief 19:00"),
     ("pos_packages", "trade_date", "", 0, "pos_packages 16:25 / 17:25"),
     ("tas_crowd_minute", "trade_date", "", 0, "tape daemon"),
+    # 2026-12-12 (single-definition stage 0, rebuilt from the 12/11 audit): every owner table a page or tool reads.
+    # 11/20-11/27 the equity panel went empty for a week while equity_daily logged "ok"; nothing watched these.
+    ("equity_candidates", "date", "", 0, "TI equity daily (candidates)"),
+    ("equity_gate_daily", "date", "", 0, "TI equity daily (market gate)"),
+    ("equity_factor_returns", "date", "", 0, "TI equity daily (factor model)"),
+    ("equity_stages", "date", "", 0, "TI equity daily (stages)"),
+    ("newsletter_levels", "as_of", "", 2, "letters_tag 23:00 (Ollama step)"),
+    ("research_notes", "created_at", "symbol = '__DOC__'", 1, "letters_fetch (letter bodies)"),
+    ("od_flow_daily", "date", "symbol = 'SPX'", 0, "flow_bank od 17:25 (SPX)"),
+    ("tas_unusual_contract", "trade_date", "", 0, "tape daemon / unusual contracts"),
+    ("tas_daily_contract", "trade_date", "", 0, "tas_daily_rollup 17:05 (per contract)"),
+    ("tape_coverage_daily", "date", "", 0, "tape_health (coverage)"),
+    ("pos_ledger", "as_of_date", "", 0, "pos_book 16:25 (ledger)"),
+    ("pos_full_ledger", "trade_date", "", 0, "pos_book (full ledger)"),
+    ("pos_tape_ledger", "trade_date", "", 0, "pos_book (tape ledger)"),
+    ("pos_book_daily", "date", "", 0, "pos_book (book)"),
+    ("flow_player_sightings", "date", "", 1, "flow_players"),
+    ("letf_shares_snapshots", "ts", "", 1, "letf shares (vendor posts next day)"),
+    ("short_interest_snapshots", "ts", "", 10, "short interest (twice a month)"),
+    ("estimate_snapshots", "ts", "", 1, "estimate snapshots"),
+    ("vix_options_chain", "ts", "", 0, "VIX options chain"),
+    ("sector_snapshots", "as_of", "", 1, "sector snapshots"),
+    ("dt_events", "day", "", 0, "daytrade_score (events)"),
+    ("od_minute", "ts", "", 0, "daytrade_score (optionsdata minute, 5 focus names)"),
+    ("close_paper_marks", "trade_date", "", 0, "close paper track"),
+    ("macro_series", "date", "", 2, "macro (FRED; the rate for the greeks, D2)"),
+    ("bars_15m", "ts", "", 0, "auction_read bars"),
+    ("futures_l1_1s", "ts", "", 0, "cvxmap-es Schwab stream"),
+    ("greeks_chain", "ts", "symbol = 'SPX' AND source = 'cvforge_bank'", 0, "chain bank (cvforge_bank)"),
+    ("greeks_chain", "ts", "symbol = 'SPX' AND source = 'convex_min'", 0, "minute chain bank (convex_min)"),
+    ("wall_levels", "ts", "", 0, "wall_levels (after oi_chain_daily)"),
+    ("oi_chain_eod", "ts", "symbol = 'SPX' AND source LIKE 'od_full%'", 0, "od_chain_load (after od_nightly 16:20)"),
+    ("pull_coverage", "ts", "source = 'od_full'", 0, "od_chain_load (coverage rows)"),
 )
+# 2026-12-12 Single Definition Plan stage 5: what a full-chain load must hold for the index books (All = every
+# listed expiry). Short = fewer expiries than the vendor lists (2+ missing) or strikes not reaching +-20% of spot.
+COVER_SYMS = ("SPX", "SPY", "QQQ")
+COVER_MISSING_MAX = 1
+COVER_SPAN = 0.20
 # row count for the session vs the median of the sessions before it (inside the 10-day window): under
 # THIN_PCT = "thin". Catches a job that wrote a few rows and said ok (11/25: oi_chain_daily 19 rows vs 579).
-NO_COUNT = {"tas_prints", "bars_1m", "tas_crowd_minute", "oi_chain_eod", "finra_short_volume", "equity_bars"}
+NO_COUNT = {"tas_prints", "bars_1m", "tas_crowd_minute", "oi_chain_eod", "finra_short_volume", "equity_bars",
+            "futures_l1_1s", "greeks_chain", "od_minute", "research_notes", "macro_series", "short_interest_snapshots"}
 THIN_PCT = 50.0
-HOLIDAYS = {date(2026, 11, 26), date(2026, 12, 25), date(2027, 1, 1)}
 
 
 def last_session(now: datetime) -> date:
     """Newest session whose evening jobs should be done: today after 20:00 ET, else the session before."""
     d = now.date() if now.time() >= time(20, 0) else now.date() - timedelta(days=1)
-    while not is_trading_session(d) or d in HOLIDAYS:
+    while not is_trading_session(d):
         d -= timedelta(days=1)
     return d
 
@@ -90,7 +128,7 @@ def last_session(now: datetime) -> date:
 def session_back(d: date, n: int) -> date:
     while n > 0:
         d -= timedelta(days=1)
-        if is_trading_session(d) and d not in HOLIDAYS:
+        if is_trading_session(d):
             n -= 1
     return d
 
@@ -149,6 +187,32 @@ def failed_runs(session: Session, d: date) -> list[dict]:
     return [{"job": j, "last": str(t)[:16], "n": int(n)} for j, t, n in rows]
 
 
+def coverage_issues(session: Session, d: date) -> list[str]:
+    """Background coverage check (never drawn on the map): the full-chain load for ``d`` vs what it must hold."""
+    out = []
+    try:
+        rows = session.execute(text(
+            "SELECT symbol, n_expiries, n_listed, lo_pct, hi_pct FROM pull_coverage WHERE source = 'od_full' "
+            "AND ts >= :a AND ts < :b"), {"a": datetime.combine(d, time(0)), "b": datetime.combine(d, time(23, 59))}).all()
+    except Exception:  # noqa: BLE001
+        session.rollback()
+        return out
+    got = {r[0]: r for r in rows}
+    for sym in COVER_SYMS:
+        r = got.get(sym)
+        if r is None:
+            out.append(f"{sym}: no full-chain load")
+            continue
+        _s, n, listed, lo, hi = r
+        if listed and n is not None and listed - n > COVER_MISSING_MAX:
+            out.append(f"{sym}: {n} of {listed} expiries loaded")
+        if lo is not None and lo > -COVER_SPAN:
+            out.append(f"{sym}: strikes only down to {lo:+.0%}")
+        if hi is not None and hi < COVER_SPAN:
+            out.append(f"{sym}: strikes only up to {hi:+.0%}")
+    return out
+
+
 def run(session: Session, *, day: date | None = None, now: datetime | None = None) -> dict:
     now = now or eastern_now()
     day = day or last_session(now)
@@ -158,6 +222,7 @@ def run(session: Session, *, day: date | None = None, now: datetime | None = Non
         r["filled_by"] = owner
         out["tables"].append(r)
     out["failed_jobs"] = failed_runs(session, day)
+    out["coverage"] = coverage_issues(session, day)
     out["stale"] = [t["table"] for t in out["tables"] if t["status"] != "ok"]
     out["ok"] = not out["stale"]
     return out
@@ -184,7 +249,10 @@ def render_html(res: dict) -> str:
         "</style></head><body>"
         f"<h1>Data watch · session {res['session']}</h1><p><b>{head}</b> (checked {res['checked_at']} ET)</p>"
         f"<table><tr><th>table</th><th>status</th><th>newest</th><th>filled by</th></tr>{rows}</table>"
-        f"<h2>Failed job runs</h2><ul>{jobs or '<li>none</li>'}</ul></body></html>"
+        f"<h2>Failed job runs</h2><ul>{jobs or '<li>none</li>'}</ul>"
+        f"<h2>Full-chain coverage (SPX / SPY / QQQ)</h2><ul>"
+        + ("".join(f"<li>{html.escape(c)}</li>" for c in res.get("coverage") or []) or "<li>all books complete</li>")
+        + "</ul></body></html>"
     )
 
 
@@ -203,7 +271,7 @@ def main(argv: list[str] | None = None) -> int:
     (OUT_DIR / "data_watch.json").write_text(json.dumps(res, indent=1), encoding="utf-8", newline="\n")
     (OUT_DIR / "data_watch.html").write_text(render_html(res), encoding="utf-8", newline="\n")
     (log.info if res["ok"] else log.warning)("data_watch.done", stale=res["stale"], failed_jobs=len(res["failed_jobs"]))
-    if a.telegram and (res["stale"] or res["failed_jobs"]):
+    if a.telegram and (res["stale"] or res["failed_jobs"] or res.get("coverage")):
         from trading_intel.clients.telegram import TelegramClient
 
         msg = [f"DATA WATCH {res['session']}"]
@@ -211,6 +279,7 @@ def main(argv: list[str] | None = None) -> int:
                 f"{_rows_txt(t)}) <- {t['filled_by']}"
                 for t in res["tables"] if t["status"] != "ok"]
         msg += [f"failed job: {j['job']}" for j in res["failed_jobs"]]
+        msg += [f"coverage: {c}" for c in res.get("coverage") or []]
         TelegramClient(s).send_message("\n".join(msg))
     print(json.dumps({"session": res["session"], "stale": res["stale"],
                       "failed_jobs": [j["job"] for j in res["failed_jobs"]]}))

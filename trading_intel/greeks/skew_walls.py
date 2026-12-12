@@ -77,9 +77,9 @@ def gamma_walls(df: pd.DataFrame, wall_dte_max: int, spot: float | None = None) 
         return None, None
     has = "oi" in near.columns and "expiration" in near.columns
     raw = [wall_def.Raw(r["expiration"] if has else None, r["_strike"], r["_side"], r["_gxoi"],
-                        (r["oi"] if has else 0.0))
+                        (r["oi"] if has else 0.0), (r.get("volume") or 0.0) if has else 0.0, r.get("gamma"))
            for r in near.to_dict("records")]
-    res = wall_def.walls_from_rows(raw, spot=spot, drop_matched=has)
+    res = wall_def.walls_from_rows(raw, spot=spot, drop_matched=None if has else False)
     cw, pw = res["call_wall"], res["put_wall"]
     if (res["call_wall_gxoi"] or 0) <= 0:
         cw = None

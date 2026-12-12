@@ -202,7 +202,7 @@ def reconstruct(got, strikes, today, sym, step, upto_hhmm):
     out = []
     for hhmm in mins:
         hh, mm = int(hhmm[:2]), int(hhmm[3:])
-        tiv = max(L.EXPIRY_MIN - (hh * 60 + mm), 1) / 525600.0
+        tiv = max(L.expiry_min(today) - (hh * 60 + mm), 1) / 525600.0
         snap = {}
         for k in strikes:
             for cp in ("C", "P"):

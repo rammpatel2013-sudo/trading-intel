@@ -4,11 +4,14 @@ Why one place: by 12/11 there were 13 wall calculations with different day windo
 box / conversion open interest, some putting a "call wall" below price (SPX showed call wall = put
 wall = 7000 with spot 7,044). Math is unchanged; this only fixes WHAT goes in and WHICH strike may win.
 
-The rules (all three are always on):
+The rules:
 1. DTE window: the caller picks it (``dte_max``). SQL callers filter in the query, in-memory callers
    use ``filter_dte``.
-2. Matched open interest is removed: at one strike + expiry the OI held on BOTH the call and the put
-   (min of the two) is box / conversion financing, not a view. It is taken off both sides before ranking.
+2. Weight (Mithil 12/12, Single Definition Plan v4 D7): OFFICIAL = raw OI + today's volume per contract
+   (gamma per contract = gxoi / OI, or the row's own gamma when it has no OI). The 12/11 version took the
+   matched same-strike call/put OI (min of the two) off both sides as "box / conversion"; both reviews of the
+   plan showed a box spans TWO strikes, so that is now a sensitivity view shown BESIDE the official walls
+   (``matched_view``), never the official answer. Matched OI is taken from the OI part only, never below 0.
 3. Spot side: the call wall must sit at or above spot, the put wall at or below spot. The biggest pile
    on either side, wherever it sits, is reported separately as the ``magnet``.
 
@@ -23,15 +26,21 @@ from typing import Any, Iterable
 
 TOP_N = 5
 DEFAULT_DTE_MAX = 60  # the house default window when a caller does not choose one
+OFFICIAL_DROP_MATCHED = False  # 2026-12-12: the official wall keeps matched OI (see rule 2)
+BASIS = "raw OI + today's volume"
+ALT = "matched same-strike call/put OI removed (sensitivity view, not proof of boxes)"
 
 
 class Raw:
-    """One (expiry, strike, cp) row: gxoi (own-IV corrected by the caller) and oi."""
+    """One (expiry, strike, cp) row: gxoi (= gamma x OI, own-IV corrected by the caller), oi, today's volume and,
+    optionally, the contract's own gamma (needed only when a contract traded but has no OI yet)."""
 
-    __slots__ = ("expiry", "strike", "cp", "gxoi", "oi")
+    __slots__ = ("expiry", "strike", "cp", "gxoi", "oi", "volume", "gamma")
 
-    def __init__(self, expiry: Any, strike: Any, cp: Any, gxoi: float | None, oi: Any) -> None:
+    def __init__(self, expiry: Any, strike: Any, cp: Any, gxoi: float | None, oi: Any,
+                 volume: Any = 0.0, gamma: Any = None) -> None:
         self.expiry, self.strike, self.cp, self.gxoi, self.oi = expiry, strike, cp, gxoi, oi
+        self.volume, self.gamma = volume, gamma
 
 
 class WallRow:
@@ -43,28 +52,35 @@ class WallRow:
         self.strike, self.cp, self.gxoi, self.oi = strike, cp, gxoi, oi
 
 
-def net_of_matched(raw: Iterable, *, drop_matched: bool = True) -> tuple[list[WallRow], float]:
-    """Sum (expiry, strike, cp) rows to (strike, side). With ``drop_matched`` each side keeps only the OI
-    above min(call OI, put OI) at that strike + expiry; gxoi is scaled the same way (gamma*OI is linear in
-    OI). Returns the rows and the total matched OI removed (both sides)."""
-    by_k: dict[tuple, dict[str, tuple[float, float]]] = {}
+def net_of_matched(raw: Iterable, *, drop_matched: bool | None = None) -> tuple[list[WallRow], float]:
+    """Sum (expiry, strike, cp) rows to (strike, side) with weight = OI (less matched OI when ``drop_matched``)
+    + today's volume. gxoi is gamma x weight (gamma per contract = gxoi / OI, or the row's gamma when OI is 0).
+    ``drop_matched`` None = the official rule (OFFICIAL_DROP_MATCHED). Returns rows and the matched OI removed."""
+    drop = OFFICIAL_DROP_MATCHED if drop_matched is None else bool(drop_matched)
+    by_k: dict[tuple, dict[str, list[float]]] = {}
     for r in raw:
         if r.strike is None or r.cp is None:
             continue
         side = "C" if str(r.cp).upper().startswith("C") else "P"
+        oi = float(getattr(r, "oi", 0.0) or 0.0)
+        g = float(r.gxoi or 0.0)
+        vol = float(getattr(r, "volume", 0.0) or 0.0)
+        gam = g / oi if oi > 0 else float(getattr(r, "gamma", None) or 0.0)
         k = (r.expiry, float(r.strike))
-        g0, o0 = by_k.setdefault(k, {}).get(side, (0.0, 0.0))
-        by_k[k][side] = (g0 + float(r.gxoi or 0.0), o0 + float(r.oi or 0.0))
+        acc = by_k.setdefault(k, {}).setdefault(side, [0.0, 0.0, 0.0])   # gamma*oi, oi, gamma*volume
+        acc[0] += g          # no OI on the row (gxoi-only callers): gxoi is the whole weight, as before
+        acc[1] += oi
+        acc[2] += gam * vol
     tot: dict[tuple[float, str], list[float]] = {}
     removed = 0.0
     for (_exp, strike), sides in by_k.items():
         m = 0.0
-        if drop_matched and "C" in sides and "P" in sides:
+        if drop and "C" in sides and "P" in sides:
             m = max(0.0, min(sides["C"][1], sides["P"][1]))
-        for side, (g, oi) in sides.items():
+        for side, (g, oi, gv) in sides.items():
             keep = 1.0 if oi <= 0 else max(0.0, oi - m) / oi
             acc = tot.setdefault((strike, side), [0.0, 0.0])
-            acc[0] += g * keep
+            acc[0] += g * keep + gv
             acc[1] += oi * keep
         removed += 2.0 * m
     return [WallRow(k, side, v[0], v[1]) for (k, side), v in tot.items()], removed
@@ -104,12 +120,23 @@ def pick_walls(rows: list[WallRow], spot: float | None) -> dict[str, Any]:
     return out
 
 
-def walls_from_rows(raw: Iterable, *, spot: float | None, drop_matched: bool = True) -> dict[str, Any]:
-    """The whole definition in one call: net of matched OI, then pick walls with the spot-side rule."""
-    rows, removed = net_of_matched(raw, drop_matched=drop_matched)
+def walls_from_rows(raw: Iterable, *, spot: float | None, drop_matched: bool | None = None) -> dict[str, Any]:
+    """The whole definition in one call: official walls (raw OI + today's volume, spot-side rule) plus the
+    matched-OI-removed view beside them (``matched_view``). ``drop_matched`` True/False forces one rule for the
+    main answer (old callers / tests); None = official."""
+    raw = list(raw)
+    drop = OFFICIAL_DROP_MATCHED if drop_matched is None else bool(drop_matched)
+    rows, removed = net_of_matched(raw, drop_matched=drop)
     out = pick_walls(rows, spot)
-    out["matched_removed"] = bool(drop_matched)
+    out["matched_removed"] = drop
     out["matched_oi_removed"] = removed
+    out["basis"] = BASIS if not drop else ALT
+    alt_rows, alt_removed = net_of_matched(raw, drop_matched=not drop)
+    alt = pick_walls(alt_rows, spot)
+    out["matched_view" if not drop else "official_view"] = {
+        "call_wall": alt["call_wall"], "put_wall": alt["put_wall"], "call_wall_gxoi": alt["call_wall_gxoi"],
+        "put_wall_gxoi": alt["put_wall_gxoi"], "matched_oi_removed": alt_removed if not drop else 0.0,
+        "label": ALT if not drop else BASIS}
     return out
 
 

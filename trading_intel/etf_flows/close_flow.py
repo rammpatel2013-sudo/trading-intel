@@ -57,17 +57,8 @@ UNDERLYINGS: dict[str, tuple[str, str]] = {
 STRENGTH: tuple[tuple[float, str], ...] = ((0.7e9, "LIGHT"), (2.2e9, "MODERATE"), (4.4e9, "HEAVY"))
 FLAT_USD = 50e6
 FRESH = timedelta(minutes=20)  # a fund bar older than this -> use L x index move
-# same as scripts/cvxmap/market_cal.py EARLY_CLOSE (a test keeps them equal)
-EARLY_CLOSE: dict[date, tuple[int, int]] = {
-    date(2026, 11, 27): (13, 0),
-    date(2026, 12, 24): (13, 0),
-    date(2027, 11, 26): (13, 0),
-}
-
-
-def session_close(d: date) -> time:
-    h, m = EARLY_CLOSE.get(d, (16, 0))
-    return time(h, m)
+# 2026-12-12: the one early-close list lives in trading_intel.timeutils (re-exported here for old imports).
+from trading_intel.timeutils import EARLY_CLOSE, session_close  # noqa: E402,F401
 
 
 def funds_for(group: str) -> list[LetfMeta]:

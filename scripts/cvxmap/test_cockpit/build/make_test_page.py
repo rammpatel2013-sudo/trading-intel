@@ -52,7 +52,8 @@ DT = open(os.path.join(HERE, "tg_dtrade.js"), encoding="utf-8").read()   # 2026-
 GB = open(os.path.join(HERE, "tg_gb1.js"), encoding="utf-8").read()   # 2026-12-02 GB1 building strike + zero gamma (display only)
 LD = open(os.path.join(HERE, "tg_ladder.js"), encoding="utf-8").read()   # 2026-12-03 LAD strike ladder, middle panel (display only)
 BR = open(os.path.join(HERE, "tg_bookread.js"), encoding="utf-8").read()   # 2026-12-07 BR book read card (display only)
-MOD = MOD.replace("__TG_PAGE_V__", "test-" + hashlib.sha256((MOD + UI + DL + LN + PF + CO + SM + VS + FP + OP + BK + FS + DT + GB + LD + BR).encode("utf-8")).hexdigest()[:12])
+SD = open(os.path.join(HERE, "tg_sd.js"), encoding="utf-8").read()   # 2026-12-12 SD new definitions card (display only)
+MOD = MOD.replace("__TG_PAGE_V__", "test-" + hashlib.sha256((MOD + UI + DL + LN + PF + CO + SM + VS + FP + OP + BK + FS + DT + GB + LD + BR + SD).encode("utf-8")).hexdigest()[:12])
 H = P
 def rep(old, new, count=1):
     global H
@@ -114,7 +115,7 @@ rep("let MAP_T1 = 16*60; const MAP_T0 = 8*60, MAP_STEP = 2, MAP_SUB = 2, MAP_OPE
     "let MAP_T1 = 16*60; const MAP_T0 = 8*60, MAP_STEP = 2, MAP_SUB = 2, MAP_OPEN = 9*60+30;   // TEST: MAP_T1 is let (A5)")
 # 3. module after PHI
 anchor = "const PHI = x => Math.exp(-x*x/2)*0.398942280401433;\n"
-rep(anchor, anchor + MOD + "\n" + DL + "\n" + LN + "\n" + PF + "\n" + CO + "\n" + SM + "\n" + VS + "\n" + FP + "\n" + OP + "\n" + BK + "\n" + FS + "\n" + DT + "\n" + GB + "\n" + LD + "\n" + BR + "\n")
+rep(anchor, anchor + MOD + "\n" + DL + "\n" + LN + "\n" + PF + "\n" + CO + "\n" + SM + "\n" + VS + "\n" + FP + "\n" + OP + "\n" + BK + "\n" + FS + "\n" + DT + "\n" + GB + "\n" + LD + "\n" + BR + "\n" + SD + "\n")
 # 4. E2 inside smileBeta
 rep("function smileBeta(k,S,dte){ if(!SB) return null; ",
     "function smileBeta(k,S,dte){ if(!SB) return null; if(TG.e2){ const bs=tgBetaSmooth(k,S,dte); if(bs!=null) return bs; } ")
@@ -321,6 +322,13 @@ rep('<button class="btn" id="tgGbBtn" ', '<button class="btn" id="tgBrBtn" aria-
 rep('      <div id="tgGbCard" hidden></div>\n', '      <div id="tgGbCard" hidden></div>\n      <div id="tgBrCard" hidden></div>\n')
 rep('  try{ tgGbPaint(); }catch(e){ console.error(e); }   // TEST GB1\n', '  try{ tgGbPaint(); }catch(e){ console.error(e); }   // TEST GB1\n  try{ tgBrCard(); }catch(e){ console.error(e); }   // TEST BR\n')
 rep('<dt>Strikes (TEST, New / Old)</dt><dd>', '<dt>Book read (TEST, button next to Building)</dt><dd>One card under the map, built each morning from our <b>signed</b> position book. <b>Yellow pill</b> = the one contract dealers are most short and its share of their net short gamma (over 100% = everything else nets long; price near that strike matters more than usual). <b>Flip</b> = where the whole book (all expiries except tomorrow&rsquo;s) changes from short to long gamma, with the gap to VolSignals&rsquo; level when we have one (within 10 points = good). <b>Bar strip</b> = dealer gamma across price: red = their hedging speeds moves up, green = it slows them; dashed lines = 50 / 200-day averages, the flip (yellow), the biggest line and the biggest long strike; white = last close. Hover a line for its number. <b>Calm</b> (green pill) = after 1 pm today&rsquo;s options turned dealers from short to long gamma (customers sold them at the money) &mdash; expect a narrow afternoon; the score line says how often that held. <b>Fed</b> rows appear 5 sessions before a Fed day: what options price for the day vs how each 2026 Fed day moved (bar = move &divide; priced). Display only.</dd>\n          <dt>Strikes (TEST, New / Old)</dt><dd>')
+# 30. (2026-12-12) SD NEW DEFINITIONS (tg_sd.js): Map button "New defs" (OFF by default) + a card under the map from
+#     data/test/sd_live.json (sd_live.py, every minute): per book (0DTE / Week / Month / All, multi-select) the house
+#     engine's gamma flip + vanna zero inside 3 expected moves, edge flag, flip zone, max gamma level. Display only.
+rep('<button class="btn" id="tgBrBtn" ', '<button class="btn" id="tgSdBtn" aria-pressed="false" title="TEST New definitions (off by default): the house engine\'s gamma flip and vanna zero for each book you pick (0DTE, Week, Month, All) - nearest crossing inside 3 expected moves. The map itself is unchanged.">New defs</button><button class="btn" id="tgBrBtn" ')
+rep('      <div id="tgBrCard" hidden></div>\n', '      <div id="tgBrCard" hidden></div>\n      <div id="tgSdCard" hidden></div>\n')
+rep('  try{ tgBrCard(); }catch(e){ console.error(e); }   // TEST BR\n', '  try{ tgBrCard(); }catch(e){ console.error(e); }   // TEST BR\n  try{ tgSdCard(); }catch(e){ console.error(e); }   // TEST SD\n')
+rep('<dt>Book read (TEST, button next to Building)</dt><dd>', '<dt>New defs (TEST, button next to Book read)</dt><dd>The new house definitions running live next to the map, for the books you tap: <b>0DTE</b> (today&rsquo;s expiry), <b>Week</b> (to this week&rsquo;s last trading day; on that day it is the same as 0DTE, shown once), <b>Month</b> (to the monthly expiry), <b>All</b> (every expiry; up to 60 days from optionsdata.ai every minute at &plusmn;10% strikes, beyond that last night&rsquo;s full chain). Each book has its own <b>window</b> = 3 expected moves to its end, overnight included. <b>Gamma flip</b> = where the book&rsquo;s gamma changes sign, nearest to price inside the window; <b>EM away</b> = how many expected moves from price; <b>edge, not trusted</b> = we do not hold strikes far enough past it; <b>fine check</b> = the exact crossing when it differs by 1+ point; <b>FLIP ZONE</b> = two crossings within 1%. <b>Vanna zero</b> = the same for vanna. <b>Max gamma level</b> = the biggest gamma price in the window, not a pin. Contracts are weighted by OI + today&rsquo;s volume (&ldquo;activity&rdquo;, a proxy - not what dealers really hold); calls count +, puts &minus;. The map above is unchanged; the nightly old-vs-new score is on flip_compare.html. Display only.</dd>\n          <dt>Book read (TEST, button next to Building)</dt><dd>')
 # 12. UI script before </body>
 rep("\n})();\n</script>\n</body>", "\n" + UI + "\n})();\n</script>\n</body>")
 open(out, "w", encoding="utf-8", newline="\n").write(H)

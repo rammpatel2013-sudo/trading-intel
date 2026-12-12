@@ -45,7 +45,14 @@ DATA_DIR = REPO / "scripts" / "cvxmap" / "data"
 REPLAY_HIST = REPO / "reports" / "replay" / "history.csv"
 EVENTS = REPO / "scripts" / "cvxmap" / "events.json"
 SYMBOL = "SPX"
-ODTE_YEARS = 405.0 / 525600.0  # 09:30 -> 16:15 settle, calendar minutes
+ODTE_YEARS = 390.0 / 525600.0  # 09:30 -> 16:00 close, calendar minutes (2026-12-12: was 16:15; the map's clock is 16:00)
+
+
+def odte_years(d: date) -> float:
+    """09:30 -> that day's close (16:00, 13:00 on an early-close day), in calendar years."""
+    from trading_intel.timeutils import session_close_min
+
+    return (session_close_min(d) - 570) / 525600.0
 KEEP_POINTS = 520
 
 
@@ -131,7 +138,7 @@ def map_iv_straddles(session: Session) -> dict[date, dict]:
             continue
         if iv > 3:  # stored in vol points
             iv /= 100.0
-        st = math.sqrt(2.0 / math.pi) * spot * iv * math.sqrt(ODTE_YEARS)
+        st = math.sqrt(2.0 / math.pi) * spot * iv * math.sqrt(odte_years(d))
         out[d] = {"spot": spot, "straddle": st, "iv": iv, "on_straddle": None}
     return out
 

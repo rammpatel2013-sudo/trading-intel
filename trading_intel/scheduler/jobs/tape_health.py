@@ -44,11 +44,11 @@ ROOT_KEY = "SPX*"
 LOW, HOLE = 70.0, 15.0  # tape % of its own normal: under LOW = look closer, under HOLE = hole
 MKT_LIGHT = 80.0  # closing-book SPX volume under 80% of its own normal = the whole market traded light
 GAP_MIN = 10  # RTH minutes in a row with no SPX print = a capture hole (11/25: 14:01-14:32 was rated only "thin")
-EARLY_CLOSE = {date(2026, 11, 27), date(2026, 12, 24), date(2027, 11, 26)}  # 13:00 ET close
+from trading_intel.timeutils import EARLY_CLOSE, session_close  # noqa: E402  the one list (2026-12-12)
 
 
 def rth_slots(d: date | None = None) -> list[str]:
-    end = time(13, 0) if d in EARLY_CLOSE else time(16, 0)
+    end = session_close(d) if d else time(16, 0)
     out, t = [], datetime(2000, 1, 1, 9, 30)
     while t.time() < end:
         out.append(f"{t:%H:%M}")
@@ -95,7 +95,7 @@ def day_stats(session: Session, d: date) -> dict:
             seen.add(et.hour * 60 + et.minute)
     empty = [s for s, c in slots.items() if c == 0] if n else rth_slots(d)
     if n and slots:
-        gap = longest_gap(seen, 9 * 60 + 30, (13 if d in EARLY_CLOSE else 16) * 60)
+        gap = longest_gap(seen, 9 * 60 + 30, (session_close(d).hour * 60 + session_close(d).minute))
         if gap and gap[1] - gap[0] + 1 >= GAP_MIN:
             empty.append(f"gap {gap[0] // 60:02d}:{gap[0] % 60:02d}-{gap[1] // 60:02d}:{gap[1] % 60:02d}")
     return {

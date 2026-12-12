@@ -73,9 +73,12 @@ def walls(chain: pd.DataFrame, spot: float, max_dte: int, day: date) -> dict:
     from trading_intel.greeks import wall_def
 
     c = chain[(chain["expiry"] >= day) & (chain["expiry"] <= day + timedelta(days=max_dte))]
-    raw = [wall_def.Raw(r["expiry"], r["strike"], r["cp"], r["gxoi"], r.get("oi", 0.0)) for r in c.to_dict("records")]
+    raw = [wall_def.Raw(r["expiry"], r["strike"], r["cp"], r["gxoi"], r.get("oi", 0.0), r.get("volume", 0.0))
+           for r in c.to_dict("records")]
     res = wall_def.walls_from_rows(raw, spot=spot if spot else None)
-    return {"call_wall": res["call_wall"], "put_wall": res["put_wall"]}
+    mv = res.get("matched_view") or {}
+    return {"call_wall": res["call_wall"], "put_wall": res["put_wall"],
+            "matched_call_wall": mv.get("call_wall"), "matched_put_wall": mv.get("put_wall")}
 
 
 def top_oi(chain: pd.DataFrame, day: date, max_dte: int = 7, n: int = 3) -> dict:
@@ -174,14 +177,14 @@ def build(session: Session, sym: str, asof: datetime) -> dict:
     card["chain_ts"] = cts.isoformat(timespec="minutes") if cts else None
     rows = session.execute(
         select(GreeksChain.expiry, GreeksChain.strike, GreeksChain.cp, GreeksChain.oi, GreeksChain.gxoi,
-               GreeksChain.root)
+               GreeksChain.root, GreeksChain.volume)
         .where(GreeksChain.symbol == sym, GreeksChain.source == BANK_SOURCE, GreeksChain.ts == cts)
     ).all() if cts else []
     if rows:
         # 2026-12-10: plain root only (MOD, not MOD1 - an adjusted contract is a different deliverable)
-        ch = plain_only(pd.DataFrame(rows, columns=["expiry", "strike", "cp", "oi", "gxoi", "root"]), sym)
+        ch = plain_only(pd.DataFrame(rows, columns=["expiry", "strike", "cp", "oi", "gxoi", "root", "volume"]), sym)
         ch["expiry"] = pd.to_datetime(ch["expiry"]).dt.date
-        ch[["oi", "gxoi"]] = ch[["oi", "gxoi"]].apply(pd.to_numeric, errors="coerce").fillna(0.0)
+        ch[["oi", "gxoi", "volume"]] = ch[["oi", "gxoi", "volume"]].apply(pd.to_numeric, errors="coerce").fillna(0.0)
         day = asof.date()
         card["walls_7d"] = walls(ch, s or 0.0, 7, day)
         card["walls_45d"] = walls(ch, s or 0.0, 45, day)

@@ -73,7 +73,7 @@ def _walls(session: Session, sym: str,
         fixes.update(_fixes(session, sym, stamps))   # filled in place so the caller reuses them
     rows = session.execute(
         select(OiChainEod.ts, OiChainEod.cp, OiChainEod.strike, OiChainEod.expiry,
-               func.sum(OiChainEod.gxoi), func.sum(OiChainEod.oi))
+               func.sum(OiChainEod.gxoi), func.sum(OiChainEod.oi), func.sum(OiChainEod.volume))
         .where(OiChainEod.symbol == sym, OiChainEod.source.like("convex%"),
                OiChainEod.ts.in_(stamps), OiChainEod.dte.between(_DTE_MIN, _DTE_MAX))
         .group_by(OiChainEod.ts, OiChainEod.cp, OiChainEod.strike, OiChainEod.expiry)
@@ -82,11 +82,11 @@ def _walls(session: Session, sym: str,
     # off before the walls are picked. (No spot-side rule here: the history has no per-snapshot spot; the read
     # below judges spot against the wall.)
     per_ts: dict[datetime, list] = {}
-    for ts, cp, k, exp, g, oi in rows:
+    for ts, cp, k, exp, g, oi, vol in rows:
         f = fixes.get(ts)
         if f is not None:
             g = f.gxoi(exp, k, cp, oi, g)
-        per_ts.setdefault(ts, []).append(wall_def.Raw(exp, k, cp, g, oi))
+        per_ts.setdefault(ts, []).append(wall_def.Raw(exp, k, cp, g, oi, vol or 0.0))
     best: dict[tuple, float | None] = {}
     for ts, raw in per_ts.items():
         res = wall_def.walls_from_rows(raw, spot=None)

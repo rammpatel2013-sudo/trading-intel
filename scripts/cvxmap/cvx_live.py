@@ -292,10 +292,22 @@ def group_issues(d):
 EXPIRY_MIN = 16 * 60
 
 
+def expiry_min(day=None):
+    """The 0DTE clock end for ``day`` (default today ET) in minutes after midnight: 16:00, or the early close
+    (13:00 on 11/27, 12/24 ...). 2026-12-12 stage-0 fix (rebuilt from the 12/11 audit): IV inversion, row greeks
+    and iv_end all ran to 16:00 on half days, so 0DTE IV came out ~sqrt(3h more) too low after 13:00 was near."""
+    try:
+        from market_cal import session_close
+        h, m = session_close(day or now_et().date())
+        return h * 60 + m
+    except Exception:
+        return EXPIRY_MIN
+
+
 def minutes_to_close(now=None):
-    """Minutes until EXPIRY_MIN (16:00 ET since 2026-11-21; was the 16:15 settlement), floored at 1."""
+    """Minutes until that day's close (expiry_min: 16:00, or the early close), floored at 1."""
     now = now or now_et()
-    return max(EXPIRY_MIN - (now.hour * 60 + now.minute), 1)
+    return max(expiry_min(now.date()) - (now.hour * 60 + now.minute), 1)
 
 
 def t_iv(now=None):
@@ -538,7 +550,7 @@ def build_symbol(sym, dec, today, state, pull_ts=None):
         "xrows": xrows,
         "forward": F, "forward_sd": Fsd, "basis": F - spot,
         "focus_k": focus["k"], "dte": dte,
-        "T_greeks": T, "T_iv": Tiv, "mins_to_close": minutes_to_close(), "iv_end": EXPIRY_MIN,
+        "T_greeks": T, "T_iv": Tiv, "mins_to_close": minutes_to_close(), "iv_end": expiry_min(),
         "n_strikes_available": len(book0),
     }
 

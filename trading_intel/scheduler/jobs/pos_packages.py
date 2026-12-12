@@ -57,7 +57,8 @@ def load_prints(session: Session, d: date) -> list[dict]:
 
 
 def od_oi(path: Path) -> dict | None:
-    """{(root, expiry, strike, cp): open_interest} from one optionsdata SPX file; None when the file is missing."""
+    """{(root, expiry, strike, cp): open_interest} from one optionsdata SPX file; None when the file is missing.
+    Kept only for the tests of the file format - since 2026-12-12 the job reads the database (``oi_change``)."""
     if not path.is_file():
         return None
     ct, oi = {}, {}
@@ -74,11 +75,18 @@ def od_oi(path: Path) -> dict | None:
     return {ct[i]: v for i, v in oi.items() if i in ct}
 
 
-def oi_change(d: date, nxt: date | None, base: Path = OD_DIR) -> dict:
-    """dOI for trading on d; empty when either file is missing (actions then stay unknown)."""
+def oi_change(d: date, nxt: date | None, base: Path = OD_DIR, session: Session | None = None) -> dict:
+    """dOI for trading on d; empty when either day is missing (actions then stay unknown).
+    2026-12-12 (decision 4, one loader per vendor): read from oi_chain_eod 'od_full%' rows written by
+    od_chain_load; the vendor files are read only when no session is given (old callers / tests)."""
     if nxt is None:
         return {}
-    a, b = od_oi(base / f"{d:%Y%m%d}" / "SPX.csv.gz"), od_oi(base / f"{nxt:%Y%m%d}" / "SPX.csv.gz")
+    if session is not None:
+        from trading_intel.scheduler.jobs.od_chain_load import od_oi as db_oi
+
+        a, b = db_oi(session, d), db_oi(session, nxt)
+    else:
+        a, b = od_oi(base / f"{d:%Y%m%d}" / "SPX.csv.gz"), od_oi(base / f"{nxt:%Y%m%d}" / "SPX.csv.gz")
     if a is None or b is None:
         return {}
     return {k: b.get(k, 0.0) - a.get(k, 0.0) for k in set(a) | set(b)}
@@ -130,7 +138,7 @@ def run(session: Session, days: int = 5, backfill: bool = False, only: date | No
     out = {}
     for d in todo:
         later = [x for x in all_days if x > d]
-        doi = oi_change(d, later[0] if later else None, base)
+        doi = oi_change(d, later[0] if later else None, base, session=session if base == OD_DIR else None)
         rows = rows_for_day(d, load_prints(session, d), doi, now)
         n = save(session, rows)
         known = sum(1 for r in rows if r["action"] != "unknown")

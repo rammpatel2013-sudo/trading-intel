@@ -17,7 +17,7 @@ favour of matching the source).
     GEX  = Σ  sign · gxoi                 (sign = +1 calls, −1 puts)  → net gxoi
     DEX  = Σ  dxoi                         (dxoi already carries call/put sign)
     VEX  = Σ  vanna · oi · spot · iv
-    CHEX = Σ  charm · oi · spot · 365
+    CHEX = Σ  charm · oi · spot / 365      (charm per YEAR in -> per calendar DAY out; 2026-12-12, was x365 = 365² too big)
 """
 from __future__ import annotations
 
@@ -93,7 +93,7 @@ def compute_exposures(chain: pd.DataFrame, spot: float) -> dict:
     # Vanna/charm exposures recomputed from raw greeks (Convex's vxoi is
     # vega-based, not vanna-based — see locked-formula note above).
     vex_total = float((df["vanna"] * df["oi"] * spot * df["iv"]).sum())
-    chex_total = float((df["charm"] * df["oi"] * spot * 365.0).sum())
+    chex_total = float((df["charm"] * df["oi"] * spot / 365.0).sum())  # charm per year -> CHEX per day
 
     return {
         "gex_total": gex_total,

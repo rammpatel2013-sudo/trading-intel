@@ -251,7 +251,8 @@ class OiChainDaily(Base):
 
 class WallLevel(Base):
     """THE owner table for call / put walls (2026-12-11 wall audit): one row per name x book day x book kind x
-    DTE window, computed by the one shared definition (``greeks/wall_def.py``: matched call/put OI out, call wall
+    DTE window, computed by the one shared definition (``greeks/wall_def.py``: raw OI + today's volume since
+    2026-12-12, the matched call/put OI view in matched_*; call wall
     at or above spot, put wall at or below it, own-IV fix on the 08:35 book). ``dte_max`` is the window the walls
     were picked over (0, 7, 30, 60), so a history can be read for the DTE you choose. The old wall columns on
     oi_chain_daily / compass_daily / sector_snapshots stay for one release as fixed-window copies. Derived;
@@ -270,9 +271,37 @@ class WallLevel(Base):
     magnet: Mapped[float | None] = mapped_column(Float)                  # biggest gamma-OI strike either side
     magnet_gxoi: Mapped[float | None] = mapped_column(Float)
     spot: Mapped[float | None] = mapped_column(Float)
-    matched_oi_removed: Mapped[float | None] = mapped_column(Float)      # contracts, both sides
+    matched_oi_removed: Mapped[float | None] = mapped_column(Float)      # contracts, both sides (matched view)
+    # 0107 (2026-12-12): official = raw OI + today's volume; the matched same-strike OI view beside it
+    basis: Mapped[str | None] = mapped_column(String(40))
+    matched_call_wall: Mapped[float | None] = mapped_column(Float)
+    matched_put_wall: Mapped[float | None] = mapped_column(Float)
     source: Mapped[str | None] = mapped_column(String(24))               # the oi_chain_eod source of the book
     ingested_at: Mapped[datetime | None] = mapped_column(DateTime)       # eastern_now()
+
+
+class PullCoverage(Base):
+    """What each vendor pull actually holds (2026-12-12, Single Definition Plan stage 5): one row per source x
+    symbol x pull stamp - expiries loaded vs listed, strike span vs spot. Read by the nightly coverage check
+    (data_watch), never drawn on the map. Written by the ONE loader per vendor (od_chain_load for optionsdata.ai).
+    Descriptor only (rule 4)."""
+
+    __tablename__ = "pull_coverage"
+
+    source: Mapped[str] = mapped_column(String(24), primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(16), primary_key=True)
+    ts: Mapped[datetime] = mapped_column(DateTime, primary_key=True)
+    n_expiries: Mapped[int | None] = mapped_column(Integer)
+    n_listed: Mapped[int | None] = mapped_column(Integer)
+    first_expiry: Mapped[date | None] = mapped_column(Date)
+    last_expiry: Mapped[date | None] = mapped_column(Date)
+    strike_lo: Mapped[float | None] = mapped_column(Float)
+    strike_hi: Mapped[float | None] = mapped_column(Float)
+    spot: Mapped[float | None] = mapped_column(Float)
+    lo_pct: Mapped[float | None] = mapped_column(Float)
+    hi_pct: Mapped[float | None] = mapped_column(Float)
+    rows: Mapped[int | None] = mapped_column(Integer)
+    ingested_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
 class OiChainEod(Base):

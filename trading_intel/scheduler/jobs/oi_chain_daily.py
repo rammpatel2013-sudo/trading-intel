@@ -50,7 +50,7 @@ WITH book AS (
 ),
 base AS (
     SELECT e.symbol, e.ts::date AS d, e.source, e.expiry, e.strike, e.cp, e.dte,
-           e.oi, e.oi_change, e.volume, e.gxoi, e.dxoi, e.vxoi, e.iv
+           e.oi, e.oi_change, e.volume, e.gxoi, e.dxoi, e.vxoi, e.iv, e.gamma
     FROM oi_chain_eod e
     JOIN book b ON b.symbol = e.symbol AND b.ts = e.ts
     WHERE e.source LIKE 'convex%'
@@ -73,25 +73,22 @@ agg AS (
            count(*) AS n_contracts
     FROM base GROUP BY symbol, d
 ),
--- 2026-12-11 ONE wall definition (greeks/wall_def.py), SQL form: (1) the OI held on BOTH sides at the same
--- strike + expiry (box / conversion) is taken off both sides first; (2) the call wall must sit at or above
--- spot and the put wall at or below it (spot = that day's close; no close yet = no side rule).
+-- 2026-12-11 ONE wall definition (greeks/wall_def.py), SQL form. 2026-12-12 (Mithil, plan v4 D7): the official
+-- wall weighs each contract by raw OI + today's volume (gamma per contract = gxoi / OI, or its own gamma when it
+-- has no OI yet); the matched same-strike call/put OI is NOT taken off any more (a box spans two strikes - that
+-- view lives beside it in wall_levels). The call wall must sit at or above spot and the put wall at or below it
+-- (spot = that day's close; no close yet = no side rule). tests/test_wall_def.py keeps this equal to wall_def.
 -- (Own-IV rescale of the 08:35 book is Python-only; the stored 16:00 books are unaffected.)
 leg AS (
-    SELECT symbol, d, expiry, strike, cp, sum(oi) AS oi, sum(gxoi) AS g
-    FROM base WHERE dte BETWEEN 0 AND 60 AND gxoi IS NOT NULL
+    SELECT symbol, d, expiry, strike, cp, sum(oi) AS oi, sum(gxoi) AS g, sum(volume) AS v, avg(gamma) AS gm
+    FROM base WHERE dte BETWEEN 0 AND 60 AND (gxoi IS NOT NULL OR gamma IS NOT NULL)
     GROUP BY symbol, d, expiry, strike, cp
-),
-matched AS (
-    SELECT symbol, d, expiry, strike,
-           least(coalesce(sum(oi) FILTER (WHERE cp = 'C'), 0), coalesce(sum(oi) FILTER (WHERE cp = 'P'), 0)) AS m
-    FROM leg GROUP BY symbol, d, expiry, strike
 ),
 by_strike AS (
     SELECT l.symbol, l.d, l.cp, l.strike,
-           sum(CASE WHEN l.oi > 0 THEN l.g * greatest(l.oi - m.m, 0) / l.oi ELSE l.g END) AS g
+           sum(CASE WHEN coalesce(l.oi, 0) > 0 THEN coalesce(l.g, 0) * (l.oi + coalesce(l.v, 0)) / l.oi
+                    ELSE coalesce(l.g, 0) + coalesce(l.gm, 0) * coalesce(l.v, 0) END) AS g
     FROM leg l
-    JOIN matched m ON m.symbol = l.symbol AND m.d = l.d AND m.expiry = l.expiry AND m.strike = l.strike
     LEFT JOIN spot sp ON sp.symbol = l.symbol AND sp.d = l.d
     WHERE sp.close IS NULL
        OR (l.cp = 'C' AND l.strike >= sp.close)

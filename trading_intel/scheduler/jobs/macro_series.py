@@ -11,6 +11,8 @@ Mithil 12/10: update our own data, cross-check it, and use a tested prediction t
     NFCI          Chicago Fed financial conditions                     weekly
     STLFSI4       St. Louis Fed financial stress (cross-check)         weekly
     BAA10Y        Moody's Baa minus 10-year (credit check)             daily
+    DGS1MO, DGS6MO, DGS1   1-month / 6-month / 1-year Treasury - with DTB3 the rate curve for the greeks
+                  (house definition D2, trading_intel/greeks/defs.py load_rate_curve; added 2026-12-12)   daily
 
 Upsert on series_id + date (rule 5): re-runs are safe, FRED revisions overwrite the value and move available_date.
 Nightly pulls the last ``--days`` (default 800, enough for every 52-week / 24-month window); ``--full`` = from 1985.
@@ -35,7 +37,7 @@ from trading_intel.timeutils import eastern_now, eastern_today
 log = structlog.get_logger(__name__)
 
 SERIES: tuple[str, ...] = ("T10Y3M", "DGS10", "DTB3", "SAHMREALTIME", "UNRATE", "ICSA", "IC4WSA", "NFCI",
-                           "STLFSI4", "BAA10Y")
+                           "STLFSI4", "BAA10Y", "DGS1MO", "DGS6MO", "DGS1")
 FULL_START = "1985-01-01"
 
 

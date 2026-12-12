@@ -150,7 +150,7 @@ def test_compute_exposures_locked_formulas():
     assert out["gex_total"] == pytest.approx(1000.0)                            # net signed gxoi
     assert out["dex_total"] == pytest.approx(500.0)
     assert out["vex_total"] == pytest.approx(0.1 * 200.0 * 100.0 * 0.2)         # 400
-    assert out["chex_total"] == pytest.approx(-0.05 * 200.0 * 100.0 * 365.0)    # -365_000
+    assert out["chex_total"] == pytest.approx(-0.05 * 200.0 * 100.0 / 365.0)    # per year in -> per day out (12/12)
     assert out["atm_iv"] == pytest.approx(0.2)
 
 

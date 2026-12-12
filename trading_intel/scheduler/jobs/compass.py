@@ -278,7 +278,8 @@ def _bank_walls(session: Session, day: date, syms: list[str] | None = None) -> d
     if last is None:
         return {}
     q = (select(GreeksChain.symbol, GreeksChain.root, GreeksChain.cp, GreeksChain.strike, GreeksChain.expiry,
-                func.sum(GreeksChain.gxoi), func.sum(GreeksChain.oi), func.max(GreeksChain.spot))
+                func.sum(GreeksChain.gxoi), func.sum(GreeksChain.oi), func.max(GreeksChain.spot),
+                func.sum(GreeksChain.volume))
          .where(GreeksChain.source == BANK_SOURCE, GreeksChain.ts == last, GreeksChain.expiry <= day + timedelta(days=45))
          .group_by(GreeksChain.symbol, GreeksChain.root, GreeksChain.cp, GreeksChain.strike, GreeksChain.expiry))
     if syms:
@@ -290,8 +291,8 @@ def _bank_walls(session: Session, day: date, syms: list[str] | None = None) -> d
     per: dict[str, list] = {}
     spots: dict[str, float] = {}
     for i in keep:
-        s_, _root, cp, k, exp, g, oi, sp = rows[i]
-        per.setdefault(s_, []).append(wall_def.Raw(exp, k, cp, g, oi))
+        s_, _root, cp, k, exp, g, oi, sp, vol = rows[i]
+        per.setdefault(s_, []).append(wall_def.Raw(exp, k, cp, g, oi, vol or 0.0))
         if sp:
             spots[s_] = float(sp)
     out: dict[str, dict] = {}

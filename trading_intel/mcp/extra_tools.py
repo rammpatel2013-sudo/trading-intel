@@ -101,7 +101,7 @@ def get_walls(
     *,
     dte_max: int = 60,
     spot_override: float | None = None,
-    drop_matched: bool = True,
+    drop_matched: bool | None = None,
 ) -> dict[str, Any]:
     """Call-wall / put-wall for one ticker from the latest EOD per-strike chain.
 
@@ -111,10 +111,9 @@ def get_walls(
     ``dte <= dte_max`` from the newest ``oi_chain_eod`` snapshot. Regime
     descriptor only — never a signal (FlashAlpha rule 4).
 
-    ``drop_matched`` (default on, 2026-11-13 data check D2): at each strike + expiry the
-    open interest held on BOTH sides (min(call OI, put OI) - box / conversion financing,
-    e.g. the 7000 / 8000 piles) is removed before the walls are picked. It cancels in net
-    gamma but used to win the wall contest (8000 / 7000 with spot near 7,550).
+    2026-12-12 (Mithil, plan v4 D7): the official walls weigh each contract by raw OI + today's volume. The
+    matched same-strike call/put OI version (the 11/13 D2 rule) is returned beside it as ``matched_view``;
+    ``drop_matched=True`` forces that rule for the main answer.
     """
     sym = symbol.strip().upper()
     dte_c = max(0, min(int(dte_max), 365))
@@ -130,6 +129,8 @@ def get_walls(
             func.sum(OiChainEod.gxoi).label("gxoi"),
             func.sum(OiChainEod.oi).label("oi"),
             func.avg(OiChainEod.iv).label("iv"),
+            func.sum(OiChainEod.volume).label("volume"),
+            func.avg(OiChainEod.gamma).label("gamma"),
         )
         .where(
             OiChainEod.symbol == sym,
@@ -146,17 +147,21 @@ def get_walls(
     # IV) -> rescale gamma-OI to our own IVs from the quote mids. End-of-day books are unchanged.
     fix = book_fix(session, sym, ts)
     if fix is not None:
-        raw = [_Raw(r.expiry, r.strike, r.cp, fix.gxoi(r.expiry, r.strike, r.cp, r.oi, r.gxoi), r.oi)
+        raw = [_Raw(r.expiry, r.strike, r.cp, fix.gxoi(r.expiry, r.strike, r.cp, r.oi, r.gxoi), r.oi,
+                    getattr(r, "volume", 0.0), getattr(r, "gamma", None)) for r in raw]
+    else:
+        raw = [_Raw(r.expiry, r.strike, r.cp, r.gxoi, r.oi, getattr(r, "volume", 0.0), getattr(r, "gamma", None))
                for r in raw]
-    rows, matched_oi = _walls_rows(raw, drop_matched=drop_matched)
+    full = wall_def.walls_from_rows(raw, spot=None, drop_matched=drop_matched)   # spot added below
+    rows, matched_oi = _walls_rows(raw, drop_matched=full["matched_removed"])
 
-    out: dict[str, Any] = {"symbol": sym, "as_of": _iso_day(ts), "dte_max": dte_c,
-                           "matched_removed": bool(drop_matched), "matched_oi_removed": matched_oi}
+    out: dict[str, Any] = {"symbol": sym, "as_of": _iso_day(ts), "dte_max": dte_c, "basis": full["basis"],
+                           "matched_removed": full["matched_removed"], "matched_oi_removed": matched_oi}
     if fix is not None:
         out["iv_source"] = "own IVs from the 08:35 quote mids (gamma-OI rescaled)"
-    if drop_matched:
+    if full["matched_removed"]:
         out["matched_note"] = ("open interest held on both the call and the put at the same strike "
-                               "and expiry (box / conversion financing) is left out of the walls")
+                               "and expiry is left out of the walls (sensitivity view, not proof of boxes)")
     snap = latest_snapshot(session, sym)
     spot = _num(snap.spot) if snap is not None else None
     if spot_override is not None:
@@ -169,6 +174,9 @@ def get_walls(
     # it is reported separately as the ``magnet`` (largest γ·OI either side).
     # 2026-12-11: ONE definition (greeks/wall_def.py) - matched OI out, call >= spot, put <= spot, magnet apart.
     out.update(wall_def.pick_walls(rows, spot))
+    alt_view = wall_def.walls_from_rows(raw, spot=spot, drop_matched=full["matched_removed"])
+    side_key = "matched_view" if not full["matched_removed"] else "official_view"
+    out[side_key] = alt_view[side_key]
     out["found"] = True
     return out
 
@@ -177,7 +185,7 @@ _Raw = wall_def.Raw
 _WallRow = wall_def.WallRow
 
 
-def _walls_rows(raw: list, *, drop_matched: bool) -> tuple[list[_WallRow], float]:
+def _walls_rows(raw: list, *, drop_matched: bool | None) -> tuple[list[_WallRow], float]:
     """Kept for callers/tests: the matched-OI netting now lives in greeks/wall_def.py."""
     return wall_def.net_of_matched(raw, drop_matched=drop_matched)
 

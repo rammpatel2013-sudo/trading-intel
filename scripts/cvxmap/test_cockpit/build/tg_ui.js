@@ -63,5 +63,6 @@ try{ tgSlInit(); tgZeroSync(); }catch(e){}   // 2026-11-13 Strike lines + Zero l
 try{ tgFsInit(); }catch(e){}   // 2026-12-01 Fast spot v2
 try{ tgGbInit(); }catch(e){}   // 2026-12-02 GB1 building strike
 try{ tgBrInit(); }catch(e){}   // 2026-12-07 BR book read
+try{ tgSdInit(); }catch(e){}   // 2026-12-12 SD new definitions
 try{ tgDtInit(); }catch(e){}   // 2026-12-02 Day trade tab
 })();

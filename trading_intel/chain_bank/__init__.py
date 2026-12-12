@@ -127,7 +127,7 @@ def tidy(raw: pd.DataFrame, ours: Mapping[str, str]) -> pd.DataFrame:
 
 
 def add_greeks(d: pd.DataFrame, ref: date, floor: date) -> pd.DataFrame:
-    """Same synthesis as CVForgeClient.chain(): vanna, charm (per day), gxoi / dxoi / vxoi.
+    """Same synthesis as CVForgeClient.chain(): vanna, charm (per YEAR since 2026-12-12; was per day), gxoi / dxoi / vxoi.
     Expiries before ``floor`` (settled) are dropped; IVs outside (0, 5) are kept as rows but get no vanna/charm."""
     from trading_intel.greeks.black_scholes import bs_charm, bs_vanna, years_to_expiry
 
@@ -144,7 +144,7 @@ def add_greeks(d: pd.DataFrame, ref: date, floor: date) -> pd.DataFrame:
             van[m] = bs_vanna(d["spot"].to_numpy(float)[m], d["strike"].to_numpy(float)[m],
                               d["iv"].to_numpy(float)[m], np.asarray(t)[m])
             cha[m] = bs_charm(d["spot"].to_numpy(float)[m], d["strike"].to_numpy(float)[m],
-                              d["iv"].to_numpy(float)[m], np.asarray(t)[m]) / 365.0
+                              d["iv"].to_numpy(float)[m], np.asarray(t)[m])
     d["vanna"], d["charm"] = van, cha
     oi = d["oi"].fillna(0.0)
     d["gxoi"] = d["gamma"].fillna(0.0) * oi
