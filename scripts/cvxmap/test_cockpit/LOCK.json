@@ -1,9 +1,9 @@
 {
  "locked": "2026-11-08",
  "commit": "824a06c",
- "note": "production MAP files; sha256 after CRLF->LF",
+ "note": "production MAP files; sha256 after CRLF->LF; 2026-12-11 cvx_cockpit.html re-locked after Help h-auction 'Where the value went' (text only; Map code unchanged)",
  "files": {
-  "scripts/cvxmap/cvx_cockpit.html": "39bd68a7607b633d0cbd5a80f224a1d906af1c4d66e4b1d453f9b41b1bce960e",
+  "scripts/cvxmap/cvx_cockpit.html": "c72107c6e8c32036075835f006244d932518e087557f55eae6a14e8ed2840bfa",
   "scripts/cvxmap/cvx_live.py": "14e585276e8d8a405bb578b47a415c725681382b97e576bb360fa37268b4cbe6",
   "scripts/cvxmap/am_feed.py": "e203ca934ab9eeffd6a174acd024dc6e041ef3665fc5096f264b1f724ac4a76a",
   "scripts/cvxmap/market_cal.py": "9936736054ed3e166c6e7ca99d559014c87548e61f30c77e65b478d804bc182b",

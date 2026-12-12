@@ -6,6 +6,9 @@ Morning (DSM "TI auction read", Mon-Fri 08:10 ET):
      the chain bank's closing book for SPX / NDX (levels.read + IV by expiry), level ladder, the line, four
      scenarios, weighed evidence, the read in plain words
   3. shared: vol complex (Cboe + MOVE), world tape (FMP), calendar (ConvexValue + events.json)
+  3b. (2026-12-11) "Where the value went": the last cash session against the 30 before it (auction/structure.py) -
+     window volume nodes, thinnest price, zone filled, POC move rank, value width, rally / decline given back, half-hour
+     facilitation, TTWD tells, what it sets up, and what SPX options did with it (oi_chain_eod 08:35 + close snapshots)
   4. writes scripts/cvxmap/data/auction.html (:8899/auction.html), auction_read.json (latest) and
      auction_reads/<YYYYMMDD>.json (kept for the grade), then sends the page to Telegram (unless muted)
 Evening (--grade, chained on "TI focus card" 16:30): banks today's bars, scores which scenario played out per market
@@ -36,6 +39,7 @@ from trading_intel.auction import levels as lvl
 from trading_intel.auction import page as pg
 from trading_intel.auction import profile as pf
 from trading_intel.auction import read as rd
+from trading_intel.auction import structure as stc
 from trading_intel.timeutils import eastern_now
 
 log = structlog.get_logger(__name__)
@@ -44,6 +48,7 @@ DATA = ROOT / "scripts" / "cvxmap" / "data"
 HIST_DIR = DATA / "auction_reads"
 GRADES = DATA / "auction_grades.json"
 DAYS_BACK = 30
+STRUCT_DAYS = 62       # calendar days of bars for the 30-session window behind "Where the value went"
 
 
 def _day_label(iso: str) -> str:
@@ -115,7 +120,48 @@ def market(session: Any, sym: str, now: datetime, gaps: list[str]) -> dict:  # n
          "since": _day_label(rows[max(0, len(rows) - 10)]["day"]) if rows else ""}
     m["ladder"] = rd.ladder(m)
     m["scenarios"] = rd.scenarios(m, m["ladder"])
+    sb = [b for b in cx.load_bars(session, sym, now - timedelta(days=STRUCT_DAYS)) if b["ts"] <= now]
+    m["struct_bars"] = sb
+    m["struct_rows"] = [r for r in pf.daily_rows(sb, spec) if date.fromisoformat(r["day"]) < today or now.time() >= time(16)]
     return m
+
+
+def load_snaps(session: Any, day: date) -> dict:  # noqa: ANN401
+    """SPX oi_chain_eod snapshots (08:35 'convex_am' and after-close 'convex_eod') for the next two monthly expiries,
+    the last ~3 weeks: {(session date, "am" | "eod"): [{expiry, strike, cp, iv, delta}]}."""
+    from sqlalchemy import bindparam, text
+
+    exps = stc.monthly_expiries(day)
+    q = text("SELECT ts, source, expiry, strike, cp, iv, delta FROM oi_chain_eod WHERE symbol = 'SPX' "
+             "AND source IN ('convex_am', 'convex_eod') AND ts >= :since AND ts < :until AND expiry IN :exps "
+             "AND iv > 0").bindparams(bindparam("exps", expanding=True))
+    out: dict = {}
+    for ts, src, e, k, cp, iv, dl in session.execute(q, {"since": day - timedelta(days=21),
+                                                          "until": day + timedelta(days=1), "exps": exps}).all():
+        d = ts.date() if hasattr(ts, "date") else date.fromisoformat(str(ts)[:10])
+        e = e if isinstance(e, date) else date.fromisoformat(str(e)[:10])
+        out.setdefault((d, "am" if src == "convex_am" else "eod"), []).append(
+            {"expiry": e, "strike": float(k), "cp": cp, "iv": float(iv), "delta": float(dl) if dl is not None else None})
+    return out
+
+
+def structure(session: Any, m: dict, shared: dict, vix_hist: dict | None) -> dict | None:  # noqa: ANN401
+    """'Where the value went' for one market; never sinks the page."""
+    rows = m.get("struct_rows") or []
+    if not m.get("found") or len(rows) < 6:
+        return None
+    snaps = None
+    if m["spec"].cash == "SPX":
+        try:
+            snaps = load_snaps(session, date.fromisoformat(rows[-1]["day"]))
+        except Exception as exc:  # noqa: BLE001 - the auction part still builds without the options tiles
+            log.warning("auction_read.snaps_failed", error=str(exc)[:160])
+    try:
+        return stc.build(m["struct_bars"], rows, m["spec"], last=m.get("last"), basis=m.get("basis"), snaps=snaps,
+                         vol=shared.get("vol"), vix_hist=vix_hist)
+    except Exception as exc:  # noqa: BLE001 - the rest of the page still builds
+        log.warning("auction_read.structure_failed", market=m["spec"].symbol, error=str(exc)[:160])
+        return None
 
 
 def finish(m: dict, other: dict, shared: dict) -> None:
@@ -149,7 +195,7 @@ def event_today(cal: list[dict], today: date) -> str | None:
 
 def slim(m: dict) -> dict:
     """JSON copy of one market (no bars, no chart, no per-row profile arrays)."""
-    out = {k: v for k, v in m.items() if k not in ("bars", "chart_html", "vol")}
+    out = {k: v for k, v in m.items() if k not in ("bars", "chart_html", "vol", "struct_bars", "struct_rows")}
     out["spec"] = asdict(m["spec"])
     out["comps"] = {k: {kk: vv for kk, vv in v.items() if kk != "vol"} for k, v in (m.get("comps") or {}).items() if v}
     if out.get("levels"):
@@ -192,6 +238,16 @@ def build(session: Any, cv: Any, cboe: Any, app: Any, now: datetime | None = Non
     es, nq = market(session, "ES", now, gaps), market(session, "NQ", now, gaps)
     finish(es, nq, shared)
     finish(nq, es, shared)
+    vix_hist = None
+    try:
+        vix_hist = dict(cboe.index_history("VIX")) if cboe else None
+    except Exception as exc:  # noqa: BLE001
+        log.warning("auction_read.vix_hist_failed", error=str(exc)[:100])
+    for m in (es, nq):
+        if m.get("found"):
+            m["structure"] = structure(session, m, shared, vix_hist)
+            if m["structure"] is None:
+                gaps.append(f"{m['spec'].symbol} value structure")
     hist = _load(GRADES)
     data = {"built": now.isoformat(timespec="minutes"), "when": f"{now:%A} {now.day} {now:%B %Y}, {now:%H:%M} ET",
             "markets": {k: m for k, m in (("ES", es), ("NQ", nq)) if m.get("found")}, **shared, "gaps": gaps,
@@ -215,7 +271,8 @@ def _write(path: Path, text: str) -> None:
 
 
 def save(data: dict, out_dir: Path = DATA, page_name: str = "auction.html", latest: bool = True) -> tuple[Path, Path]:
-    page = {**data, "markets": {k: {**m, "spec": asdict(m["spec"])} for k, m in data["markets"].items()}}
+    page = {**data, "markets": {k: {**{kk: vv for kk, vv in m.items() if kk not in ("struct_bars", "struct_rows")},
+                                    "spec": asdict(m["spec"])} for k, m in data["markets"].items()}}
     html_path = out_dir / page_name
     _write(html_path, pg.render(page))
     js = {**{k: v for k, v in data.items() if k != "markets"},

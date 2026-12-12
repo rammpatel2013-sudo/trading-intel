@@ -9,6 +9,7 @@ import html
 from collections.abc import Sequence
 
 from trading_intel.auction import charts as ch
+from trading_intel.auction import structure_page as sp_
 
 esc = html.escape
 ICON = {"up": ("▲", "g"), "down": ("▼", "r"), "both": ("◆", "a")}
@@ -216,7 +217,9 @@ def pane(m: dict, shared: dict, key: str) -> str:
                "not traded yet today show 'not open'.")
           + _sec("How I read the overseas and commodity tape",
                  evidence_block({"": (m.get("evidence") or {}).get("CROSS-ASSET") or []})))
-    return (f'<div class="pane p-{key}"><div class="grid"><div class="col">{c1}</div><div class="col">{c2}</div>'
+    vw = sp_.section(m.get("structure"), sp["symbol"])
+    vw = f'<div class="col">{vw}</div>' if vw else ""
+    return (f'<div class="pane p-{key}">{vw}<div class="grid"><div class="col">{c1}</div><div class="col">{c2}</div>'
             f'<div class="col">{c3}</div><div class="col">{c4}</div></div></div>')
 
 
@@ -229,7 +232,7 @@ def render(data: dict) -> str:
     tl = " · ".join(f"{k}: line held {t['line_held']}/{t['n']}, lean right {t['lean_right']}/{t['lean_n']}"
                     for k, t in tally.items() if t.get("n"))
     return (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
-            f'content="width=device-width,initial-scale=1"><title>Auction and options read</title><style>{CSS}</style>'
+            f'content="width=device-width,initial-scale=1"><title>Auction and options read</title><style>{CSS}{sp_.CSS}</style>'
             f'</head><body><input class="tab" type="radio" name="mk" id="t-es" checked>'
             f'<input class="tab" type="radio" name="mk" id="t-nq"><header><h1>Auction and options read for S&amp;P '
             f'and Nasdaq</h1><div class="when">{esc(data.get("when") or "")}</div>'

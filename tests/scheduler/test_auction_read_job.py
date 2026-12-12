@@ -68,6 +68,10 @@ def test_build_save_and_grade(fake_world, tmp_path, monkeypatch):
     assert "<script" not in page and "Four ways today resolves in ES" in page and "NQ level ladder" in page
     js = json.loads(js_path.read_text(encoding="utf-8"))
     assert "bars" not in js["markets"]["ES"] and js["markets"]["ES"]["spec"]["symbol"] == "ES"
+    # 2026-12-11 "Where the value went": built from the bars, in the page and the JSON; no SPX snapshots here (fake db)
+    assert es["structure"] and es["structure"]["comp"]["sessions"] >= 10 and es["structure"]["options"] is None
+    assert 'id="value-es"' in page and 'id="value-nq"' in page
+    assert js["markets"]["ES"]["structure"]["poc_rank"] >= 1 and "struct_bars" not in js["markets"]["ES"]
     got = ar.grade_day(None, date(2026, 12, 7), out=tmp_path / "g.json", reads_dir=tmp_path / "auction_reads")
     assert {g["market"] for g in got} == {"ES", "NQ"}
     assert got[0]["grade"]["played"] in ("continuation", "pullback", "counter", "excess", "inside")
