@@ -9,6 +9,8 @@
 # 2026-12-01: start also runs cvxmap-spot (Fast spot v2 feed, CVForge + optionsdata.ai, 0 Convex calls).
 # 2026-12-03: start also ran cvxmap-ladder (TEST LAD strike ladder feed). 2026-12-12: the ladder was removed from the test
 #             page (Mithil 14:13 "ladder button useless"), so start no longer runs it; stop still removes it.
+# 2026-12-12: start also runs cvxmap-odpre (od_near.py --pre-watch: the live chain 07:25-09:09 ET every trading day,
+#             SPY / QQQ options trade 07:30-09:25 since 10/19; cvxmap-odnear takes over at 09:10).
 # 2026-12-12: start also runs cvxmap-testbot (trading-intel image: playwright + headless Chromium): after each close it replays
 #             the 15-minute live.json archive through the TEST PAGE ITSELF (replay_readouts.py --watch) so every candidate
 #             is scored every day without anyone opening the page; first start back-fills every archived day (~10 min a
@@ -24,6 +26,7 @@ PORT=8898
 NAME="cvxmap-test"
 SPOT="cvxmap-spot"           # 2026-12-01 Fast spot v2: scripts/cvxmap/spot_feed.py (idles outside 09:28 -> close + 5 min)
 LADDER="cvxmap-ladder"       # 2026-12-03 TEST LAD (retired 2026-12-12; only removed by start/stop now)
+PRE="cvxmap-odpre"           # 2026-12-12 pre-market live chain 07:25-09:09 ET (od_near.py --pre-watch)
 BOT="cvxmap-testbot"         # 2026-12-12 background read-outs (replay_readouts.py --watch)
 BOT_IMAGE="$IMAGE"           # the trading-intel image already carries playwright + Chromium (Dockerfile step 7)
 ENV_FILE="${REPO_DIR}/.env"
@@ -49,6 +52,13 @@ case "${1:-}" in
         && echo "  started $SPOT (fast spot -> scripts/cvxmap/data/test/spot.json)" \
         || echo "  FAILED to start $SPOT"
       "$DOCKER" rm -f "$LADDER" >/dev/null 2>&1 || true   # 2026-12-12 ladder retired
+      "$DOCKER" rm -f "$PRE" >/dev/null 2>&1 || true
+      "$DOCKER" run -d --restart unless-stopped --name "$PRE" --network "$NETWORK" \
+          -v "${ENV_FILE}:/app/.env:ro" -v "${REPO_DIR}/scripts:/app/scripts" -e "PYTHONPATH=/app" \
+          -e "DASH_DIR=/app/scripts/cvxmap/data" -e "DATABASE_URL=${DB_URL}" \
+          "$IMAGE" python scripts/cvxmap/od_near.py --pre-watch >/dev/null \
+        && echo "  started $PRE (pre-market chain 07:25-09:09 ET -> od_chain_snap + data/od_near/)" \
+        || echo "  FAILED to start $PRE"
       "$DOCKER" rm -f "$BOT" >/dev/null 2>&1 || true
       "$DOCKER" run -d --restart unless-stopped --name "$BOT" --network "$NETWORK" --shm-size=512m \
           -v "${REPO_DIR}/scripts:/app/scripts" -w /app -e "TZ=America/New_York" \
@@ -59,7 +69,7 @@ case "${1:-}" in
     } 2>&1 | tee -a "$LOG"
     ;;
   stop)
-    { echo "=== $(date '+%Y-%m-%d %H:%M:%S') cvxmap TEST stop ==="; "$DOCKER" rm -f "$NAME" >/dev/null 2>&1 && echo "  removed $NAME" || echo "  $NAME not running"; "$DOCKER" rm -f "$SPOT" >/dev/null 2>&1 && echo "  removed $SPOT"; "$DOCKER" rm -f "$LADDER" >/dev/null 2>&1 && echo "  removed $LADDER"; "$DOCKER" rm -f "$BOT" >/dev/null 2>&1 && echo "  removed $BOT"; } 2>&1 | tee -a "$LOG"
+    { echo "=== $(date '+%Y-%m-%d %H:%M:%S') cvxmap TEST stop ==="; "$DOCKER" rm -f "$NAME" >/dev/null 2>&1 && echo "  removed $NAME" || echo "  $NAME not running"; "$DOCKER" rm -f "$SPOT" >/dev/null 2>&1 && echo "  removed $SPOT"; "$DOCKER" rm -f "$LADDER" >/dev/null 2>&1 && echo "  removed $LADDER"; "$DOCKER" rm -f "$BOT" >/dev/null 2>&1 && echo "  removed $BOT"; "$DOCKER" rm -f "$PRE" >/dev/null 2>&1 && echo "  removed $PRE"; } 2>&1 | tee -a "$LOG"
     ;;
   probe)   # 2026-12-12 one-time pre-market option check: waits for the next trading day 07:45 ET, 1 pull per feed, exits
     "$DOCKER" rm -f ti-premarket-probe >/dev/null 2>&1 || true
@@ -71,7 +81,7 @@ case "${1:-}" in
       || echo "  FAILED to start ti-premarket-probe"
     ;;
   status)
-    "$DOCKER" ps -a --filter "name=cvxmap-test" --filter "name=$SPOT" --filter "name=$LADDER" --filter "name=$BOT" --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
+    "$DOCKER" ps -a --filter "name=cvxmap-test" --filter "name=$SPOT" --filter "name=$LADDER" --filter "name=$BOT" --filter "name=$PRE" --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
     ls -la "${REPO_DIR}/scripts/cvxmap/data/test/" 2>/dev/null | tail -8
     ;;
   *) echo "usage: run_cvxmap_test.sh start|stop|status|probe" >&2; exit 2 ;;

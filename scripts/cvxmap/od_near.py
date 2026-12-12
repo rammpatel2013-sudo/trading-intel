@@ -10,10 +10,11 @@ SPY / QQQ, every expiry up to 60 days, strikes within +-10% of spot, once a minu
     pull_coverage       one row per symbol every 5 minutes (source od_near): expiries + strike span (background check)
     od_chain_snap       the whole pass every 15 minutes (2026-12-12; OD_SNAP_EVERY_MIN)
     od_near/YYYYMMDD.ndjson.gz   every minute's pass, appended, never deleted (2026-12-12)
+    --pre-watch         pre-market 07:25-09:09 ET every trading day (container cvxmap-odpre, 2026-12-12)
 Far expiries (> 60 days) come from the nightly full-chain load (oi_chain_eod od_full:*). The production map is
 NOT changed: it keeps today's near_book until the shadow test (flip_compare) passes and Mithil switches it.
 
-Run (NAS, its own container, 09:25-16:05 like the collector):
+Run (NAS, its own container, 09:25-16:20; 2026-12-12: SPY / QQQ options now also trade 16:00-16:15 ET):
     sudo bash scripts/nas/run_cvxmap.sh odnearup      (data/od_near.log; "stop" clears it)
     python scripts/cvxmap/od_near.py --once            (one pass, for a check)
 Display data only (rule 4).
@@ -39,7 +40,7 @@ SYMS = ("SPX", "SPY", "QQQ")
 MAX_DTE = 60
 BAND = 0.10
 COVER_EVERY_MIN = 5
-END = dt.time(16, 5)
+END = dt.time(16, 20)   # 2026-12-12 (Mithil: markets run more hours): SPY / QQQ options trade 16:00-16:15 ET since 10/19
 
 
 def now_et() -> dt.datetime:
@@ -201,43 +202,73 @@ def save_snapshot(book: dict, stamp: dt.datetime) -> None:
         print("od_near.snap_failed", str(exc)[:200], flush=True)
 
 
+# 2026-12-12 (Mithil 16:39 "add pre-market chain also"): SPY / QQQ options trade 07:30-09:25 ET since 10/19. A second,
+# always-on container (cvxmap-odpre, run_cvxmap_test.sh start) runs this with --pre-watch: the same pass every minute
+# from 07:25 to 09:09 on trading days, then it waits for the next morning. cvxmap-odnear (started by cvxmap start 09:10)
+# takes over from 09:10 to 16:20, so the two never pull at the same time.
+PRE_START, PRE_END = dt.time(7, 25), dt.time(9, 9)
+
+
+class _State:
+    def __init__(self):
+        self.last_cov = None
+        self.last_snap = None
+
+
+def do_pass(client, st: _State, stamp: dt.datetime) -> None:
+    t0 = time.time()
+    book = one_pass(client, stamp.date(), stamp)
+    tmp = DATA / "od_near.json.tmp"
+    tmp.write_text(json.dumps(book, separators=(",", ":")), encoding="utf-8")
+    os.replace(tmp, DATA / "od_near.json")
+    if st.last_cov is None or (stamp - st.last_cov).total_seconds() >= COVER_EVERY_MIN * 60:
+        write_coverage(book, stamp)
+        st.last_cov = stamp
+    try:
+        archive_pass(book, stamp)
+    except Exception as exc:
+        print("od_near.archive_failed", str(exc)[:200], flush=True)
+    slot = (stamp.hour * 60 + stamp.minute) // SNAP_EVERY_MIN
+    if slot != st.last_snap:          # first pass, then once per 15-minute slot (a slow pass never skips a slot)
+        save_snapshot(book, stamp)
+        st.last_snap = slot
+    print("od_near.pass", stamp.strftime("%H:%M"), {s: len((book.get(s) or {}).get("rows") or []) for s in SYMS},
+          "calls", client.calls, "%.1fs" % (time.time() - t0), flush=True)
+
+
+def in_pre_window(stamp: dt.datetime, trading: bool) -> bool:
+    return trading and PRE_START <= stamp.time() < PRE_END
+
+
 def main(argv=None) -> int:
     from trading_intel.clients.optionsdata import OptionsDataClient
     from trading_intel.timeutils import is_trading_session
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--once", action="store_true")
+    ap.add_argument("--pre-watch", action="store_true", help="pre-market only (07:25-09:09 ET), every trading day")
     a = ap.parse_args(argv)
     client = OptionsDataClient()
-    last_cov = None
-    last_snap = None
+    st = _State()
     while True:
         t0 = time.time()
         stamp = now_et()
-        if not a.once and (not is_trading_session(stamp.date()) or stamp.time() >= END):
+        if a.pre_watch:
+            if not in_pre_window(stamp, is_trading_session(stamp.date())):
+                time.sleep(30)
+                continue
+        elif not a.once and (not is_trading_session(stamp.date()) or stamp.time() >= END):
             print("od_near.done", stamp.isoformat(timespec="minutes"), flush=True)
             return 0
-        book = one_pass(client, stamp.date(), stamp)
-        tmp = DATA / "od_near.json.tmp"
-        tmp.write_text(json.dumps(book, separators=(",", ":")), encoding="utf-8")
-        os.replace(tmp, DATA / "od_near.json")
-        if last_cov is None or (stamp - last_cov).total_seconds() >= COVER_EVERY_MIN * 60:
-            write_coverage(book, stamp)
-            last_cov = stamp
         try:
-            archive_pass(book, stamp)
+            do_pass(client, st, stamp)
         except Exception as exc:
-            print("od_near.archive_failed", str(exc)[:200], flush=True)
-        slot = (stamp.hour * 60 + stamp.minute) // SNAP_EVERY_MIN
-        if slot != last_snap:          # first pass, then once per 15-minute slot (a slow pass never skips a slot)
-            save_snapshot(book, stamp)
-            last_snap = slot
-        print("od_near.pass", stamp.strftime("%H:%M"), {s: len((book.get(s) or {}).get("rows") or []) for s in SYMS},
-              "calls", client.calls, "%.1fs" % (time.time() - t0), flush=True)
+            print("od_near.pass_failed", str(exc)[:200], flush=True)
+            if a.once:
+                raise
         if a.once:
             return 0
         time.sleep(max(5.0, 60.0 - (time.time() - t0)))
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

@@ -13,7 +13,7 @@ Per book: gamma flip + vanna zero (official = nearest crossing inside 3 expected
 line), Brent check, edge flag (strikes must reach 1.5 EM past the crossing), flip zone, max gamma level, net / gross
 GEX at spot, the EM window and the rate used. Positioning label: OI + volume = "activity", a proxy, not inventory.
 
-Run: started by run_cvxmap.sh with the cockpit (container cvxmap-sdlive); self-exits 16:05.
+Run: started by run_cvxmap.sh with the cockpit (container cvxmap-sdlive); self-exits 16:20 (2026-12-12: the 16:00-16:15 option session).
     python scripts/cvxmap/sd_live.py --once
 """
 from __future__ import annotations
@@ -37,7 +37,7 @@ OUT = DATA / "test" / "sd_live.json"
 SYMS = ("SPX", "SPY", "QQQ")
 STEP = {"SPX": 5.0, "SPY": 1.0, "QQQ": 1.0}
 BOOKS = ("0dte", "week", "month", "all")
-END = dt.time(16, 5)
+END = dt.time(16, 20)   # 2026-12-12 (Mithil: markets run more hours): SPY / QQQ options trade 16:00-16:15 ET since 10/19
 
 
 def _read(p: Path):

@@ -83,3 +83,13 @@ def test_premarket_probe_summary_and_verdict():
     assert P.verdict({"SPY": s}, {}).startswith("PRE-MARKET OPTION DATA IS THERE: optionsdata SPY")
     stale = dict(s, newest_quote_age_min=60.0)
     assert P.verdict({"SPY": stale, "QQQ": {"error": "x"}}, {"SPY": {"two_sided": 0}}).startswith("no fresh")
+
+
+def test_pre_market_window_hands_over_before_the_day_feed():
+    d = dt.date(2026, 12, 14)
+    at = lambda h, m: dt.datetime.combine(d, dt.time(h, m))
+    assert not od_near.in_pre_window(at(7, 24), True)
+    assert od_near.in_pre_window(at(7, 25), True) and od_near.in_pre_window(at(9, 8), True)
+    assert not od_near.in_pre_window(at(9, 9), True)          # cvxmap-odnear starts 09:10: never two pullers
+    assert not od_near.in_pre_window(at(8, 0), False)         # holidays / weekends: nothing
+    assert od_near.END == dt.time(16, 20)
