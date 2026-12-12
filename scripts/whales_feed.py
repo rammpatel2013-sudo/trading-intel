@@ -18,7 +18,12 @@ SPX at the window end and 30 minutes later) and reports/whales/score.json: in op
 often SPX moved the WHALES' way over the next 30 minutes vs the crowd's way. Verdict only after
 MIN_SESSIONS sessions (20) - until then "collecting".
 
-RUN (NAS, DSM task "TI whales feed", Mon-Fri 09:31, user root; exits by itself after 16:05):
+2026-12-10: every pass also writes the cockpit Whales tab (data/whale_board.json, whale_board_data.run); from 16:06
+to 16:20 only that tab is refreshed (SPX / SPY / QQQ options trade to 16:15), then the final pass and exit.
+2026-12-11: the Whales tab also covers SPY, QQQ, NDX and the recorded ETFs (repeat flow from their tape); the first pass
+of a day builds ~60 sessions of their tape once (~1 min on the NAS), later days only the newest sessions.
+
+RUN (NAS, DSM task "TI whales feed", Mon-Fri 09:31, user root; exits by itself after 16:20):
     bash /var/services/homes/drmithil/trading-intel/scripts/nas/run_script.sh whales_feed
   One pass now:            ... run_script.sh whales_feed --once
   A stored day:            ... run_script.sh whales_feed --date 2026-11-16
@@ -70,6 +75,7 @@ OPP_FLOOR_M = 1.0       # and >= $1M signed delta
 MIN_SESSIONS = 20
 EVERY_S = 60
 START_HM, END_HM = (9, 31), (16, 5)
+BOARD_END_HM = (16, 20)   # 2026-12-10: SPX / SPY / QQQ options trade to 16:15 - the Whales tab keeps updating until 16:20
 VIX_OUT = DATA / "vix_whales_live.json"
 VIX_ROOTS = ("VIX", "VIXW")
 VIX_OPP_FLOOR = 10      # lots: an opposed VIX stretch needs >= 10 contracts each way
@@ -421,6 +427,16 @@ def run_score() -> dict:
     return sc
 
 
+def run_board(sf: Callable, trade_date: date) -> None:
+    """2026-12-10 Whales tab (trading_intel/positions/whale_board_data.py): SPX whales + repeat flow with side votes.
+    Never stops this feed."""
+    try:
+        from trading_intel.positions import whale_board_data
+        whale_board_data.run(sf, trade_date, log=lambda m: print(m, flush=True))
+    except Exception as exc:  # noqa: BLE001
+        print(f"whales_feed.whale_board ERROR: {str(exc)[:200]}", flush=True)
+
+
 def run_once(sf: Callable, trade_date: date, now_m: int, whale_min: int, final: bool) -> dict:
     try:                                           # 2026-12-05 Unusual tab files (scripts/unusual_feed.py); never stops this feed
         if str(HERE) not in sys.path:
@@ -439,6 +455,7 @@ def run_once(sf: Callable, trade_date: date, now_m: int, whale_min: int, final: 
     except (OSError, ValueError):
         live["score"] = None
     write_json(OUT, live)
+    run_board(sf, trade_date)                      # 2026-12-10 Whales tab - last, so its once-a-day history build delays nothing
     if not live.get("ok"):
         print("whales_feed.skip", live.get("reason"), flush=True)
         return live
@@ -480,6 +497,10 @@ def main() -> int:
     while True:                                   # daemon: 09:31-16:05 ET, every minute
         now = datetime.now(ET)
         hm = (now.hour, now.minute)
+        if now.weekday() < 5 and END_HM < hm <= BOARD_END_HM:       # 16:06-16:20: the Whales tab only (after-bell prints)
+            run_board(sf, now.date())
+            time.sleep(EVERY_S - (time.time() % EVERY_S) + 3)
+            continue
         if now.weekday() >= 5 or hm > END_HM:
             if hm > END_HM and now.weekday() < 5:
                 try:

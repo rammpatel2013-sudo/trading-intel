@@ -1,0 +1,81 @@
+<!doctype html>
+<!-- whale_board_page.html - 2026-12-10, Claude for Mithil. Cockpit "Whales" tab: SPX whales and repeat flow (daily /
+     weekly / monthly / quarterly) with a side-confidence vote per trade. 2026-12-11: + SPY, QQQ, NDX and the ETFs we
+     record (symbol row; repeat flow found from their tape). Copied to data/whale_board.html by
+     trading_intel/positions/whale_board_data.py; reads data/whale_board.json every 60 s. Display only. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Whales</title>
+<style>
+:root{--bg:#0A1426;--card:#111f38;--line:#22355a;--txt:#E6EDF6;--dim:#8FA3BF;--buy:#2FD08A;--sell:#FF5A5F;--amb:#FFC24D;--blue:#5AA9FF}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.35 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{padding:8px 12px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;border-bottom:1px solid var(--line)}
+header h1{font-size:17px;margin:0}header .s{color:var(--dim);font-size:13px}
+nav{display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px}
+nav button{background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:14px;padding:4px 11px;font-size:13px;cursor:pointer}
+nav button[aria-pressed=true]{background:#1d3b6b;border-color:var(--blue)}
+#grp{padding-bottom:0}#grp button{font-weight:600}
+main{padding:4px 12px 20px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 11px;min-width:0}
+.t{font-weight:600;font-size:15px}.d{color:var(--dim);font-size:12.5px}
+.row{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;margin-top:4px}
+.chip{border-radius:9px;padding:1px 7px;font-size:12px;border:1px solid var(--line);white-space:nowrap}
+.b{color:var(--buy);border-color:#1f6e4d}.s{color:var(--sell);border-color:#7a2d33}.n{color:var(--dim)}
+.High{background:#123d2c;color:var(--buy)}.Medium{background:#3a3214;color:var(--amb)}.Disputed{background:#41161b;color:var(--sell)}
+.Unknown{background:#1a2438;color:var(--dim)}.Manual{background:#16305a;color:var(--blue)}
+.big{font-size:20px;font-weight:700}.pos{color:var(--buy)}.neg{color:var(--sell)}
+table{width:100%;border-collapse:collapse;margin-top:6px;font-size:12.5px;table-layout:fixed}td,th{padding:3px 4px;border-top:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:anywhere}
+tr.v td{border-top:0;padding-top:0}.v .chip{display:inline-block;margin:1px 2px 1px 0}
+th{color:var(--dim);font-weight:500}
+details summary{cursor:pointer;list-style:none}details summary::-webkit-details-marker{display:none}
+.empty{color:var(--dim);padding:14px}
+.legend{padding:0 12px;color:var(--dim);font-size:12.5px}
+</style></head><body>
+<header><h1>Whales &amp; repeat flow</h1><span class="s" id="hd">loading…</span></header>
+<div class="legend">Big option trades in SPX, SPY, QQQ, NDX and the ETFs we record (ES / NQ options: no data yet). Side = votes from separate methods: <b>quote</b> (our quote position), <b>tape</b> (vendor tag),
+<b>convex</b> (day buy/sell volume, after 17:15; SPX / SPY / QQQ), <b>book</b> (position book, SPX), <b>od</b> (OptionsDepth, SPX 0DTE), <b>manual</b>.
+<span class="chip High">High</span> 2+ agree, none against · <span class="chip Medium">Medium</span> one way · <span class="chip Disputed">Disputed</span> votes clash. Who is in the book, not a signal.</div>
+<nav id="grp"></nav>
+<nav id="nav"></nav>
+<main id="out"><div class="empty">loading…</div></main>
+<script>
+const TABS=[["today","Today"],["whales","Big positions"],["daily","Daily"],["weekly","Weekly"],["monthly","Monthly"],["quarterly","Quarterly"],["one-off","One-off"]];
+const GROUPS=[["all","All"],["SPX","SPX"],["SPY","SPY"],["QQQ","QQQ"],["NDX","NDX"],["ETF","ETFs"]];
+let D=null, [tab,grp]=((location.hash||"#today").slice(1)+",all").split(",");
+const inG=x=>grp==="all"||x.group===grp||(!x.group&&grp==="SPX");
+const sym=o=>`<span class="chip n">${e(o.root||o.fam||"SPX")}</span> `;
+const e=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const f0=x=>x==null?"–":Math.round(x).toLocaleString();
+const m=x=>x==null?"–":(Math.abs(x)>=1e9?(x/1e9).toFixed(2)+"B":Math.abs(x)>=1e6?(x/1e6).toFixed(1)+"M":Math.round(x/1e3)+"k");
+const md=s=>s?s.slice(5).replace("-","/"):"";
+function pkg(o){const k=o.cheap==null?`${o.dear}`:`${o.dear}/${o.cheap}`;return `${md(o.expiry)} ${k}${o.cp}${o.cheap==null?"":" spread"}`;}
+function sideWord(c){return c.side>0?'<b class="pos">bought</b>':c.side<0?'<b class="neg">sold</b>':'<span class="n">side unknown</span>';}
+function votes(v){return Object.entries(v||{}).map(([k,x])=>`<span class="chip ${x>0?"b":x<0?"s":"n"}">${k} ${x>0?"buy":x<0?"sell":"–"}</span>`).join("");}
+function conf(c){return `<span class="chip ${c.label}">${c.label}</span>`;}
+function today(){const t=(D.today||[]).filter(inG);if(!t.length)return '<div class="empty">No big package yet today here (SPX 1,000+ lots or $5M+; others $2M+ / $1M+ for ETFs, or a big notional).</div>';
+ return t.map(r=>`<div class="card"><div class="t">${sym(r)}${e(pkg(r))} · ${f0(r.lots)} lots</div>
+ <div class="d">${r.when?.label&&r.when.label!=="day"?`<b>${e(r.when.label)}</b> · `:""}${r.n_clips} clip${r.n_clips>1?"s":""} ${e(r.clips[0]?.t||"")}–${e(r.clips[r.clips.length-1]?.t||"")} · avg ${r.avg_pts??"–"} pts · $${m(r.premium_usd)} · ${r.dte} days${r.player?` · repeat: <b>${e(r.player)}</b> (${e(r.player_cadence)})`:""}</div>
+ <div class="row">${sideWord(r.conf)} ${conf(r.conf)} ${votes(r.votes)}</div>
+ ${r.checks==="cvx"||r.checks===undefined?'<div class="d" style="margin-top:4px">Convex day volume and the open-interest check land after 17:15 / tomorrow 08:35.</div>':r.checks==="oi"?'<div class="d" style="margin-top:4px">Open-interest check lands tomorrow.</div>':'<div class="d" style="margin-top:4px">No option chain stored for this name: tape votes only.</div>'}</div>`).join("");}
+function whales(){const w=(D.whales||[]).filter(inG);if(!w.length)return '<div class="empty">No open big position here.</div>';
+ return w.map(c=>{const pl=c.pnl_usd;return `<div class="card"><div class="t">${sym(c)}${e(pkg(c))}</div><div class="d">${e(c.shape)}${c.spot?` · now ${(+c.spot).toFixed(c.spot>1000?0:2)}`:""}</div>
+ <div class="row"><span class="big ${c.position>0?"pos":c.position<0?"neg":""}">${c.position>0?"+":""}${f0(c.position)}</span><span class="d">net ${c.position>0?"bought":c.position<0?"sold":"flat"} (sides we trust)</span></div>
+ <div class="row d">avg cost <b>${c.avg_cost??"–"}</b> · value now <b>${c.value_now??"–"}</b> pts${pl!=null?` · P/L <b class="${pl>=0?"pos":"neg"}">${pl>=0?"+":""}$${m(pl)}</b>`:""}${c.max_usd?(c.position>=0?` · most it can be worth $${m(c.max_usd)}`:` · most it can lose $${m(c.max_usd)}`):""}</div>
+ ${c.oi_now&&Object.keys(c.oi_now).length?`<div class="d">open interest now: ${Object.entries(c.oi_now).map(([k,v])=>`${(+k)}${c.cp} ${f0(v)}`).join(" · ")}</div>`:""}
+ <table><tr><th style="width:17%">day</th><th style="width:20%">lots</th><th style="width:14%">pts</th><th style="width:27%">side</th><th>OI next day</th></tr>${c.lines.map(l=>`<tr><td>${md(l.date)}</td><td>${f0(l.lots)}</td><td>${l.cost_pts==null?"–":l.cost_pts.toFixed(1)}</td><td>${sideWord(l.conf)} ${conf(l.conf)}</td><td>${e(l.oi?.word||"")}${l.oi?.d!=null?` ${l.oi.d>0?"+":""}${f0(l.oi.d)}`:""}</td></tr><tr class="v"><td colspan="5">${votes(l.votes)}</td></tr>`).join("")}</table></div>`;}).join("");}
+function players(cad){const p=(D.players||[]).filter(x=>x.cadence.label===cad&&inG(x));if(!p.length)return `<div class="empty">No ${cad} repeat flow found here (SPX book from ${e(D.history_from||"–")}, tape from ${e(D.tape_from||"–")}).</div>`;
+ return p.slice(0,80).map(x=>`<div class="card"><details><summary><div class="t">${e(x.name)}${x.named?"":' <span class="chip n">unnamed</span>'}</div>
+ <div class="d">${x.n} session${x.n>1?"s":""}${x.cadence.gap?` · every ~${x.cadence.gap} sessions`:""}${x.cadence.weekday?` · mostly ${x.cadence.weekday}`:""} · last ${md(x.last)}${x.cadence.next_in_sessions!=null&&x.cadence.label!=="one-off"?` · next due in ~${x.cadence.next_in_sessions}`:""} · $${x.premium_m}M · ${f0(x.lots)} lots${x.when?` · trades at: <b>${e(x.when)}</b>`:""}${x.cadence.active?"":' · <span class="n">not seen lately</span>'}</div>
+ <div class="row">${sideWord(x.recent[0].conf)} ${conf(x.recent[0].conf)} <span class="d">latest</span></div></summary>
+ <table><tr><th style="width:15%">day</th><th style="width:33%">trade</th><th style="width:16%">lots</th><th style="width:12%">$M</th><th>side</th></tr>${x.recent.map(r=>`<tr><td>${md(r.date)}</td><td>${e(pkg(r))}</td><td>${f0(r.lots)}</td><td>${r.premium_m??"–"}</td><td>${sideWord(r.conf)} ${conf(r.conf)}</td></tr><tr class="v"><td colspan="5">${votes(r.votes)}${r.oi?.word&&r.oi.word!=="pending"?` <span class="d">OI ${e(r.oi.word)}</span>`:""}</td></tr>`).join("")}</table></details></div>`).join("");}
+function cnt(g,k){const cb=D.counts_by||{};if(g!=="all")return (cb[g]||{})[k]||0;return Object.values(cb).reduce((a,v)=>a+(v[k]||0),0);}
+function draw(){if(!D)return;const sp=D.spots||{};
+ document.getElementById("hd").textContent=`as of ${D.asof} · `+["SPX","SPY","QQQ","NDX"].filter(k=>sp[k]).map(k=>`${k} ${(+sp[k]).toFixed(sp[k]>1000?0:2)}`).join(" · ");
+ document.getElementById("grp").innerHTML=GROUPS.map(([k,n])=>`<button aria-pressed="${k===grp}" data-g="${k}">${n}</button>`).join("");
+ document.getElementById("nav").innerHTML=TABS.map(([k,n])=>`<button aria-pressed="${k===tab}" data-k="${k}">${n} ${cnt(grp,k)}</button>`).join("");
+ document.querySelectorAll("#nav button").forEach(b=>b.onclick=()=>{tab=b.dataset.k;location.hash=tab+","+grp;draw();});
+ document.querySelectorAll("#grp button").forEach(b=>b.onclick=()=>{grp=b.dataset.g;location.hash=tab+","+grp;draw();});
+ document.getElementById("out").innerHTML=tab==="today"?today():tab==="whales"?whales():players(tab);}
+async function load(){try{const r=await fetch("whale_board.json?t="+Date.now(),{cache:"no-store"});if(r.ok){D=await r.json();draw();}}
+ catch(x){document.getElementById("hd").textContent="no data yet (written by the whales feed 09:31-16:20)";}}
+load();setInterval(load,60000);
+</script></body></html>

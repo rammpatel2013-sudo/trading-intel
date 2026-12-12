@@ -104,7 +104,7 @@ def test_page_and_cockpit_wiring():
     assert "fonts.googleapis" not in page        # the cockpit runs on the LAN: no outside fonts
     ck = (ROOT / "scripts" / "cvxmap" / "cvx_cockpit.html").read_text(encoding="utf-8")
     assert 'data-tab="stock"' in ck and 'id="tabStock"' in ck and 'id="h-stock"' in ck
-    assert '"unusual","stock",' in ck and "window.cockpitOpenStock" in ck
+    assert '"unusual","whales","stock",' in ck and "window.cockpitOpenStock" in ck
     un = (ROOT / "scripts" / "cvxmap" / "unusual_page.html").read_text(encoding="utf-8")
     assert "cockpitOpenStock" in un
 
