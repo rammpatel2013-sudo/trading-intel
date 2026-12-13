@@ -569,6 +569,9 @@ class Day:
             new = not os.path.exists(vpath)
             L.atomic_write(vpath, self.vix.payload())
             self.vix.changed = False
+            lv = self.vix.live_vega() if hasattr(self.vix, "live_vega") else None
+            if lv is not None and self.ymd == L.now_et().strftime("%Y%m%d"):   # 2026-12-13 VIX tab "Dealer vega", live day only
+                L.atomic_write(os.path.join(DATA, "vix_dvega_live.json"), lv)
             if new:
                 write_index()          # the VIX map's day list (vix_days) for the page's fallback
         if self.sf_dirty:              # 2026-11-12 Surface replay: only on a new 5-minute frame

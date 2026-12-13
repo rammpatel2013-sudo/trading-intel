@@ -76,6 +76,12 @@ key):
   "px" rows carry [time, VIX, front forward, contracts, bought, sold] for that minute (old readers use the first 3).
   "zones2" / "zones2f" = graded, dated demand / supply zones from every stored day's tp / tpf (vix_zones.py), set by
   wide_feed.
+
+2026-12-13 (VIX tab "Dealer vega", Mithil: keep it on the VIX tab to help find major index turns): each column also
+  carries "vg" = the dealers' net VIX-option vega in $M per 1 vol point (open interest, dealers short calls / long
+  puts) from trading_intel.vol.vix_dealer_vega.dealer_vega - the SAME function the nightly history uses - on this
+  minute's forwards. VixDay.live_vega() = the newest number + by expiry + the day's 5-minute series, written by
+  wide_feed to data/vix_dvega_live.json. Without trading_intel on the path the map runs without it.
 """
 from __future__ import annotations
 
@@ -102,6 +108,21 @@ ZONE_EDGE = 0.5                 # a zone grows while a neighbouring bin has >= 5
 ZONE_MAX_W = 0.25               # ... up to 0.25 VIX points wide
 ZONE_GAP = 0.30                 # a weaker peak closer than this to a kept zone is skipped
 NAKED_N = 8                     # naked POC lines kept (newest first)
+_DV = None                      # trading_intel.vol.vix_dealer_vega, imported on first use (2026-12-13)
+
+
+def _dvega():  # noqa: ANN202 - the shared dealer-vega maths (baked into the image; the repo root on a laptop)
+    global _DV
+    if _DV is None:
+        root = os.path.dirname(os.path.dirname(HERE))
+        if root not in sys.path:
+            sys.path.append(root)
+        try:
+            from trading_intel.vol import vix_dealer_vega as m
+        except ImportError:
+            m = False
+        _DV = m
+    return _DV or None
 
 
 # ---------------------------------------------------------------- pure maths
@@ -354,6 +375,9 @@ def column(dv: dict, now: datetime.datetime, levels: list[float],
     ch = charm_by_strike(ex)                       # 2026-12-10: charm total at the current forwards, $k / day
     ch.pop("k")
     col["ch"] = {k: _sig(sum(v)) for k, v in ch.items()}
+    dv = _dvega()
+    if dv is not None:                             # 2026-12-13: dealer vega, $M per vol point (OI, dealer-default side)
+        col["vg"] = round(dv.dealer_vega(ex)["net"] / 1e6, 3)
     return col
 
 
@@ -591,6 +615,7 @@ class VixDay:
         self.pre: list[float] = [0.0, 0.0, 0.0]  # 2026-12-10: contracts traded before the first minute (n, bought, sold)
         self.zones2: dict | None = None          # 2026-12-10: set by wide_feed (vix_zones.zones2_from_dir), VIX index
         self.zones2f: dict | None = None         # 2026-12-10: the same on the front-future price (key "tpf")
+        self.vg: dict | None = None              # 2026-12-13: newest dealer vega (dealer_vega() result) + time, VIX, fwd
         self.changed = False
 
     def feed(self, dv: dict, now: datetime.datetime) -> bool:
@@ -642,8 +667,25 @@ class VixDay:
                 self.book_last = bk
         self.exps = [{"e": e["e"], "F": round(e["F"], 3), "T_days": round(e["T"] * 365.0, 2)}
                      for e in ex]
+        dvm = _dvega()
+        if dvm is not None:                      # 2026-12-13: the live dealer-vega card
+            self.vg = dict(dvm.dealer_vega(ex), t=t, x=col["x"], fF=col["fF"])
         self.changed = True
         return True
+
+    def live_vega(self) -> dict | None:
+        """2026-12-13: data/vix_dvega_live.json - the newest dealer vega ($ per vol point), by expiry, and the day's
+        series [HH:MM, $M] from the stored columns (every 5 minutes + the newest minute)."""
+        if not self.vg:
+            return None
+        ser = [[c["t"], c["vg"]] for c in self.cols if c.get("vg") is not None]
+        if self.last is not None and self.last.get("vg") is not None:
+            ser.append([self.last["t"], self.last["vg"]])
+        return {"v": 1, "day": f"{self.ymd[:4]}-{self.ymd[4:6]}-{self.ymd[6:]}", "t": self.vg["t"],
+                "vix": self.vg["x"], "fF": self.vg["fF"], "net": self.vg["net"], "calls": self.vg["calls"],
+                "puts": self.vg["puts"], "by_exp": self.vg["by_exp"], "series": ser,
+                "units": "$ per 1 vol point (series in $M); net < 0 = dealers short vega",
+                "sign": "dealers short VIX calls, long VIX puts; open interest only"}
 
     def add_volume(self, ex: list[dict], vix: float) -> tuple[float, float, float]:
         """New volume since the last minute per contract, placed at y = K - (front forward - VIX) (C4).

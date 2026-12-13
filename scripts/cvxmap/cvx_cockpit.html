@@ -1056,6 +1056,13 @@ body.phone .orpane canvas{height:460px}
 .vbtbig{font-size:18px;line-height:1.45;color:#fff;margin:4px 0 10px}
 .vbtchart{width:100%;height:auto;display:block;background:#0A1426;border-radius:10px;margin-top:8px}
 #vxBoard .vbtitle{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 14px;margin-bottom:10px}
+/* 2026-12-13 VIX tab > Options > "Dealer vega" (ON by default) */
+#vxDvega{padding:12px 14px 16px}
+#vxDvega .vbtitle{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 14px;margin-bottom:10px}
+#vxDvega .vbtitle h2{margin:0;font-size:21px;color:#fff}
+#vxDvega .vbtitle span{font-size:15px;color:#DCE6F2}
+.dvgrow{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:14px}
+@media (max-width:900px){.dvgrow{grid-template-columns:minmax(0,1fr)}}
 #vxBoard .vbtitle h2{margin:0;font-size:21px;color:#fff}
 #vxBoard .vbtitle span{font-size:15px;color:#DCE6F2}
 .vbsig{display:grid;grid-template-columns:minmax(300px,1.15fr) minmax(280px,1fr);gap:16px;border:2px solid #2E4470;border-radius:12px;padding:14px 16px;background:#0E1B33}
@@ -1515,6 +1522,7 @@ body.phone #navPhone{display:inline-flex;align-items:center;justify-content:cent
     <div class="vxwrap">
       <section class="vxhead" id="vxHead"></section>
       <section class="vxsec optsec" id="vxOpts"></section>
+      <section class="vxsec" id="vxDvega" hidden></section>
       <section class="vxsec" id="vxBoard" hidden></section>
       <section class="vxsec" id="vxBeta" hidden></section>
       <section class="vxsec vxreadbox" id="vxRead"></section>
@@ -2012,7 +2020,11 @@ body.phone #navPhone{display:inline-flex;align-items:center;justify-content:cent
           <dt>Implied variance</dt><dd>Whole-curve vol vs ATM vol for each expiry. The gap = the price of the wings (far strikes).</dd>
           <dt>Positions by strike</dt><dd>Open interest plus today&rsquo;s contracts bought and sold at each VIX strike. <b>Strike</b> / <b>From forward</b> = line months up by strike or by distance from their own forward. Not dealer inventory.</dd>
           <dt>Implied correlation, spot-vol beta, realized vs implied</dt><dd>Whether stocks are moving together, how much VIX moves per 1% SPX move, and whether options price more or less movement than SPX has delivered.</dd>
-          <dt>Options (all off by default)</dt><dd>Buttons at the top of the tab. Off = nothing is fetched or drawn for them.
+          <dt>Dealer vega (option, ON by default, 2026-12-13)</dt><dd>How much the dealers who make markets in VIX options lose if VIX option volatility rises by 1 point. Funds buy VIX calls as crash insurance, so dealers are taken to be <b>short VIX calls</b> and long VIX puts (start-of-day open interest). <b>Big</b> = a VIX spike has fuel: as it rises, dealers have to buy volatility back, which pushes it further. <b>Shrinking right after a spike</b> = the fuel is spent: on 11/05 and 11/20 the short peaked on the low day and SPX rebounded within days.
+            <b>Cards</b>: the number now (live every minute from the collector&rsquo;s own VIX pull; after the close, the evening number), the biggest short in the last 60 sessions, and the <b>turn read</b>: <b>Quiet</b>, <b>Armed</b> (spike day: dealers at their biggest short in 60 sessions with VIX 25+ or 20%+ over its 5-day low) or <b>Fired</b> (within 2 sessions the short shrank 25%+ and the front VIX future came 10%+ off: fuel spent, watch for an index low). The turn read is a <b>draft, untested</b>: it is only shown here and nothing is sent until it is tested on more spikes.
+            <b>Chart</b>: the short by day since 10/26 (red), spike days (amber dot), fuel-spent days (green triangle), the 60-session high (orange dashed) and now (blue dot). Hover a point for VIX and the front future that day. <b>Bars</b>: which VIX expiries hold it (most sits in the January and February monthlies now).
+            Same maths live and nightly (trading_intel/vol/vix_dealer_vega.py); checked 12/11 against the vendor&rsquo;s own greeks (−$6.8M vs −$6.9M) and CrossVol (−$6.7M). Who is really long or short is never known, so read it as a size gauge, not a measured position.</dd>
+          <dt>Options (all others off by default)</dt><dd>Buttons at the top of the tab. Off = nothing is fetched or drawn for them.
             <b>Regime gauge</b>: the VIXM / VIXY ratio's 8-day average against its 21-day average, confirmed by VIX9D above VIX and SPX below its 21-day average: <b>Calm</b>, <b>Unconfirmed</b>, <b>Mixed</b> or <b>Confirmed</b> volatility expansion, with a suggested way to trade each and the close-shorts / re-entry cues. <b>Untested predictor</b>: we have not tested it ourselves; read it as one opinion. Today's row is provisional until the close.
             <b>Variance stack</b>: VIX² + DSPX² &asymp; VIXEQ² through the day. The share that is VIX² is how much single-stock volatility is reaching the index through correlation; rising with COR1M = the index is catching single-stock stress.
             Both need the vol poller (free delayed index quotes, about 15 minutes late).</dd>
@@ -2500,7 +2512,7 @@ st.weekSrc=load("weekSrc","convex");
 st.rangeOn=load("rangeOn","0")==="1"; st.rangeDet=load("rangeDet","0")==="1";   // 2026-11-13 Range card, OFF by default
 // 2026-11-09: Density options DN1-DN6 and VIX options VX1 / VX2 / VIX map - all OFF by default (moved from the test cockpit)
 st.dno=(()=>{ try{ const j=JSON.parse(load("dnOpt","{}"))||{}; return {dn1:!!j.dn1,dn2:!!j.dn2,dn3:!!j.dn3,dn5:!!j.dn5,dn6:!!j.dn6,dn7:!!j.dn7}; }catch(e){ return {dn1:false,dn2:false,dn3:false,dn5:false,dn6:false,dn7:false}; } })();
-st.vxo=(()=>{ try{ const j=JSON.parse(load("vxOpt","{}"))||{}; return {vx1:!!j.vx1,vx2:!!j.vx2,vmap:!!j.vmap,split:!!j.split,vb:!!j.vb,vbeta:!!j.vbeta}; }catch(e){ return {vx1:false,vx2:false,vmap:false,split:false,vb:false,vbeta:false}; } })(); // convex (08:35 OI, VIX9D re-mark) | tos (Week_SPX live) — the 1–7 DTE book source
+st.vxo=(()=>{ try{ const j=JSON.parse(load("vxOpt","{}"))||{}; return {vx1:!!j.vx1,vx2:!!j.vx2,vmap:!!j.vmap,split:!!j.split,vb:!!j.vb,vbeta:!!j.vbeta,dvega:j.dvega!==false}; }catch(e){ return {vx1:false,vx2:false,vmap:false,split:false,vb:false,vbeta:false,dvega:true}; } })(); // convex (08:35 OI, VIX9D re-mark) | tos (Week_SPX live) — the 1–7 DTE book source
 function saveSlots(){ try{ localStorage.setItem(NS+"slots", JSON.stringify(st.slots)); }catch(e){} }
 function load(k,d){ try{ return localStorage.getItem(NS+k) || d; }catch(e){ return d; } }
 function save(k,v){ try{ localStorage.setItem(NS+k, v); }catch(e){} }
@@ -9635,6 +9647,8 @@ const VXO_PLAY={CALM:["Buy dips / trend-follow long: ES/MES or ATM–slightly IT
   CONFIRMED:["Sell rips / momentum short: bear put debit spreads (0.60/0.30Δ), ITM puts or short ES/MES; scale out when VIX9D/VIX spikes over 1.15.",
     "Pause short puts and condors; only bear calls well above resistance — until VIX9D/VIX has peaked and is back under 1.00 with SPX over its 8d EMA."]};
 function vxoRender(){ const g=document.getElementById("vxGauge"), s=document.getElementById("vxStack"); if(!g||!s) return;
+  const dg=document.getElementById("vxDvega");
+  if(dg){ dg.hidden=!st.vxo.dvega; if(st.vxo.dvega){ try{ dvgRender(dg); }catch(e){ dg.innerHTML=`<div class="vxerr">Dealer vega error: ${esc(e.message||e)}</div>`; } } else if(dg.innerHTML) dg.innerHTML=""; }
   const vb=document.getElementById("vxBoard");
   if(vb){ vb.hidden=!st.vxo.vb; if(st.vxo.vb){ try{ vbRender(vb); }catch(e){ vb.innerHTML=`<div class="vxerr">Vol board error: ${esc(e.message||e)}</div>`; } } else if(vb.innerHTML) vb.innerHTML=""; }
   const vt=document.getElementById("vxBeta");
@@ -9943,6 +9957,64 @@ function vbtRender(el){
     `<div class="vbnote">${dn}${pk}</div>`+vbtChart(B)+
     `<div class="vbnote">Normal = ${vxN(nv,1)}× VIX, ${vxN(nvv,1)}× VVIX (${esc((nm.VIX||{}).src||"fixed")}). Levels: soft under 0.5×, normal, firm 1.3×+, hot 2×+, extreme 3×+ normal. Updated ${esc(String(VOLX.asof||"").replace("T"," ").slice(0,16))} ET. Not a signal on its own (rule 4): one input to the Fuse / Risk read.</div>`; }
 
+/* ---- VIX tab > Options > "Dealer vega" (2026-12-13, ON by default; Mithil: keep it on the VIX tab to help find major
+   index turns). Display only, nothing here is sent anywhere. History = vix_dvega.json (nightly: the vix_options job ->
+   trading_intel/vol/vix_dealer_vega.py, from the stored EOD VIX chain since 10/26); live = vix_dvega_live.json
+   (cvxmap-wide every minute, the SAME dealer_vega() on today's forwards; no extra vendor calls). Dealers assumed SHORT
+   VIX calls / LONG VIX puts (funds buy calls as crash insurance), open interest only. Values = $ per 1 vol point.
+   The turn read (quiet / armed / fired) is a DRAFT rule, untested - project doc claude/vix-dealer-vega-history-check-20261213.md. */
+var DVG={H:null,L:null,atH:0,err:null};
+async function dvgPoll(){ if(!(st.vxo&&st.vxo.dvega&&st.tab==="vix")) return; const now=Date.now();
+  if(!DVG.H||now-DVG.atH>600000){ DVG.atH=now;
+    try{ const r=await fetch("vix_dvega.json",{cache:"no-cache"}); if(!r.ok) throw new Error("vix_dvega.json HTTP "+r.status); DVG.H=await r.json(); DVG.err=null; }
+    catch(e){ DVG.err=String(e&&e.message||e); } }
+  try{ const r=await fetch("vix_dvega_live.json",{cache:"no-cache"}); DVG.L=r.ok?await r.json():null; }catch(e){ DVG.L=null; }
+  st._vxoKey=null; try{ if(st.tab==="vix") renderVix(); }catch(e){} }
+setInterval(dvgPoll,60000); setTimeout(dvgPoll,1800);
+const DVG_ST={quiet:["#9DB0CA","QUIET","No fresh VIX spike with the dealers at their biggest short."],
+  armed:["#FFC24A","ARMED","Spike day: dealers at their biggest short in 60 sessions with VIX high. Watch for the short to shrink."],
+  fired:["#3FE0A0","FIRED","The short shrank 25%+ and the VIX future came 10%+ off its spike level: spike fuel spent - watch for an index low."]};
+const dvgM=x=>x==null?"–":"$"+vxN(Math.abs(x)/1e6,1)+"M";
+function dvgHist(ser,live,maxS){ const n=ser.length; if(n<2) return `<div class="vbnote">Waiting for more stored days.</div>`;
+  const W=1000,X0=56,PW=W-56-24,Y0=28,H=230,HT=Y0+H+46, pts=ser.map(x=>Math.max(0,-(x.net||0)/1e6));
+  const lv=live?Math.max(0,-live.net/1e6):null, top=Math.max(1,...pts,lv||0,(maxS||0)/1e6)*1.12;
+  const xs=i=>X0+(n===1?PW/2:i*(PW-(lv!=null?40:0))/(n-1)), ys=v=>Y0+H-v/top*H;
+  let g="";
+  for(const k of [0.25,0.5,0.75,1]){ const v=top*k/1.12, y=ys(v); g+=`<line x1="${X0}" x2="${X0+PW}" y1="${y}" y2="${y}" stroke="#1B2C4C"/><text x="${X0-8}" y="${y+5}" fill="#DCE6F2" font-size="14" text-anchor="end">$${vxN(v,0)}M</text>`; }
+  if(maxS){ const y=ys(maxS/1e6); g+=`<line x1="${X0}" x2="${X0+PW}" y1="${y}" y2="${y}" stroke="#FF9A3D" stroke-dasharray="7 6"/><text x="${X0+PW}" y="${y-6}" fill="#FF9A3D" font-size="14" text-anchor="end">biggest short, 60 sessions</text>`; }
+  let d=""; pts.forEach((v,i)=>{ d+=(i?"L":"M")+xs(i).toFixed(1)+" "+ys(v).toFixed(1); });
+  g+=`<path d="${d} L${xs(n-1).toFixed(1)} ${Y0+H} L${X0} ${Y0+H} Z" fill="#FF5A5A22"/><path d="${d}" fill="none" stroke="#FF7A6B" stroke-width="3"/>`;
+  ser.forEach((x,i)=>{ const cx=xs(i), cy=ys(pts[i]), tip=`${x.d}: dealers short ${dvgM(x.net)} per vol point · VIX ${x.vix==null?"no value stored":vxN(x.vix,2)} · front VIX future ${vxN(x.fF,2)}${x.spike?" · SPIKE DAY":""}${x.fired?" · FIRED (fuel spent)":""}`;
+    if(x.spike) g+=`<circle cx="${cx}" cy="${cy}" r="8" fill="#FFC24A" stroke="#000"><title>${esc(tip)}</title></circle>`;
+    else if(x.fired) g+=`<path d="M${cx-9} ${cy+8} L${cx+9} ${cy+8} L${cx} ${cy-9} Z" fill="#3FE0A0" stroke="#000"><title>${esc(tip)}</title></path>`;
+    else g+=`<circle cx="${cx}" cy="${cy}" r="9" fill="transparent"><title>${esc(tip)}</title></circle>`; });
+  if(lv!=null){ const cx=X0+PW-8, cy=ys(lv); g+=`<line x1="${xs(n-1)}" x2="${cx}" y1="${ys(pts[n-1])}" y2="${cy}" stroke="#5CE1FF" stroke-dasharray="4 4" stroke-width="2"/><circle cx="${cx}" cy="${cy}" r="7" fill="#5CE1FF"><title>${esc(`now ${live.t}: dealers short ${dvgM(live.net)} per vol point (live)`)}</title></circle>`; }
+  const step=Math.max(1,Math.round(n/8)); for(let i=0;i<n;i+=step) g+=`<text x="${xs(i)}" y="${HT-14}" fill="#DCE6F2" font-size="14" text-anchor="middle">${esc(ser[i].d.slice(5))}</text>`;
+  g+=`<text x="${X0}" y="${Y0-10}" font-size="16" font-weight="700"><tspan fill="#FF7A6B">Dealers' short vega, $M per vol point</tspan><tspan fill="#FFC24A" dx="14">● spike day</tspan><tspan fill="#3FE0A0" dx="12">▲ fuel spent</tspan>${lv!=null?`<tspan fill="#5CE1FF" dx="12">● now (live)</tspan>`:""}</text>`;
+  return `<svg class="vbtchart" viewBox="0 0 ${W} ${HT}" role="img" aria-label="VIX option dealers' short vega by day">${g}</svg>`; }
+function dvgExp(by){ const rows=(by||[]).filter(e=>Math.abs(e.net||0)>=50000); if(!rows.length) return "";
+  const W=520,X0=70,PW=W-70-90,rh=30,HT=rows.length*rh+34, mx=Math.max(...rows.map(e=>Math.abs(e.net)))||1;
+  let g=`<text x="0" y="18" fill="#fff" font-size="16" font-weight="700">Where it sits, by VIX expiry</text>`;
+  rows.forEach((e,i)=>{ const y=30+i*rh, w=Math.abs(e.net)/mx*PW, short=e.net<0, c=short?"#FF7A6B":"#5FE0C0";
+    g+=`<text x="${X0-8}" y="${y+18}" fill="#DCE6F2" font-size="15" text-anchor="end">${esc(String(e.e||"").slice(5))}</text><rect x="${X0}" y="${y+4}" width="${Math.max(2,w)}" height="${rh-10}" rx="4" fill="${c}"><title>${esc(`${e.e} (${vxN(e.T_days,0)} days): dealers ${short?"short":"long"} ${dvgM(e.net)} per vol point · customers own calls worth ${dvgM(e.calls)} and puts worth ${dvgM(e.puts)} of vega`)}</title></rect><text x="${X0+Math.max(2,w)+8}" y="${y+18}" fill="#fff" font-size="15">${short?"−":"+"}${dvgM(e.net)}</text>`; });
+  return `<svg class="vbtchart" viewBox="0 0 ${W} ${HT}" role="img" aria-label="Dealer vega by VIX expiry">${g}</svg>`; }
+function dvgRender(el){
+  const head=`<div class="vbtitle"><h2>Dealer vega &mdash; VIX spike fuel</h2><span>how much the VIX option dealers lose if VIX option vol rises 1 point &middot; dealers assumed short VIX calls, long VIX puts &middot; display only</span></div>`;
+  const H=DVG.H, today=(st.live&&st.live.ts||"").slice(0,10)||liveClock().date, Lv=DVG.L&&DVG.L.day===today?DVG.L:null;
+  const ser=(H&&Array.isArray(H.series))?H.series:[];
+  if(!ser.length&&!Lv){ el.innerHTML=head+`<div class="vbnote">${DVG.err?`Could not read vix_dvega.json (${esc(DVG.err)}). It is written each evening by the vix_options job, or by hand: <code>python -m trading_intel.vol.vix_dealer_vega</code>.`:"Loading vix_dvega.json…"}</div>`; return; }
+  const last=ser[ser.length-1]||null, net=Lv?Lv.net:last.net, when=Lv?`live ${esc(Lv.t)} ET`:`close ${esc(last.d)}`, maxS=H&&H.max60_short;
+  const pc=maxS?Math.round(100*Math.max(0,-net)/maxS):null, size=pc==null?"":pc>=90?"near its biggest":pc>=60?"large":pc>=35?"middle-sized":"small";
+  const S=DVG_ST[(H&&H.state)||"quiet"]||DVG_ST.quiet, big=ser.length?ser.reduce((a,b)=>(-(b.net||0))>(-(a.net||0))?b:a):null;
+  const col=pc==null?"#fff":pc>=90?"#FF5A5A":pc>=60?"#FF9A3D":pc>=35?"#FFD23F":"#3FD0B0";
+  const sg=net<0?"−":"+", say=`Dealers ${net<0?"lose":"gain"} about <b style="color:${col}">${dvgM(net)}</b> if VIX option vol rises 1 point (${when}) &mdash; <b style="color:${col}">${size}</b>${pc!=null?`, ${pc}% of their biggest short in the last 60 sessions`:""}. <b>Big</b> = a VIX spike has fuel (dealers have to buy vol back as it rises). <b>Shrinking right after a spike</b> = the fuel is spent: on 11/05 and 11/20 it peaked on the low day and SPX rebounded within days.`;
+  el.innerHTML=head+`<div class="vbtbig">${say}</div>`+
+    `<div class="vbtcards"><div class="vbtc" style="border-color:${col}"><small>Dealer vega now</small><b style="color:${col}">${sg}${dvgM(net)}</b><span>per vol point · ${when}</span></div>`+
+    `<div class="vbtc"><small>Biggest short, 60 sessions</small><b style="color:#FF9A3D">${maxS?"−$"+vxN(maxS/1e6,1)+"M":"–"}</b><span>${big?esc(big.d):""}</span></div>`+
+    `<div class="vbtc" style="border-color:${S[0]}"><small>Turn read (draft, untested)</small><b style="color:${S[0]}">${S[1]}</b><span>${esc(S[2])}</span></div></div>`+
+    `<div class="dvgrow"><div>${dvgHist(ser,Lv,maxS)}</div><div>${dvgExp(Lv?Lv.by_exp:(H&&H.by_exp))}</div></div>`+
+    `<div class="vbnote">Draft rule: ${esc((H&&H.rule)||"")}. Shown here only &mdash; no alert is sent until it is tested on more spikes. Open interest only (start-of-day positions), Black-76 on each VIX expiry's forward. History from ${esc((H&&H.from)||"10/26")} (before that the stored chain had no monthly books)${H&&H.skipped&&H.skipped.length?` · left out as broken pulls: ${esc(H.skipped.join(", "))}`:""}. Checked 12/11: −$6.8M ours vs −$6.9M from the vendor's own greeks. History built ${esc(String((H&&H.built)||"").replace("T"," ").slice(0,16))} ET${Lv?` · live ${esc(Lv.t)} ET`:" · live file not written today yet (cvxmap-wide, from 09:30)"}.</div>`; }
+
 /* ---- Density + VIX option buttons (2026-11-09). Each is OFF by default and remembered per browser. OFF = nothing drawn
    or fetched for it. The buttons live in #denOpts (Density tab) and #vxOpts (VIX tab). */
 var DNO_DEF=[["dn1","Support + walls","Call wall = largest 1–7 DTE call open interest above price (to +8%), put wall = largest 1–7 DTE put open interest below (to −8%), round-number support = the round strike below price with the most put open interest (to −8%). Lines on the cone and the odds chart, plus the chance of touching each before the close."],
@@ -9951,7 +10023,7 @@ var DNO_DEF=[["dn1","Support + walls","Call wall = largest 1–7 DTE call open i
   ["dn5","Replay summary","One line: the latest cone's middle and 10–90% range, chance of closing in the pin or above the flip, next to the day's open / high / low, time in the pin, and whether round-number support held."],
   ["dn6","Status extras","Leveraged-ETF rebalancing at the current price in the chart's status box, the date of the 1–7 DTE book, a 'thin book' warning when open interest near price is small, and for QQQ with Width = VIX the Nasdaq volatility index instead of VIX. Needs the vol poller (cvxmap-volx)."],
   ["dn7","09:30 cone","The cone from the open (fixed for the day) drawn across the whole day: dashed white = its 8-in-10 range, dotted = its middle, so you can compare it with the live cone. Left of the cursor the heat already is the 09:30 cone."]];
-var VXO_DEF=[["vx1","Regime gauge","VIXM / VIXY ratio, 8-day vs 21-day average, with two confirmations (VIX9D above VIX, SPX below its 21-day average). Untested predictor. Needs the vol poller (cvxmap-volx)."],
+var VXO_DEF=[["dvega","Dealer vega","How much the VIX option dealers lose if VIX option vol rises 1 point (ON by default). Funds buy VIX calls as crash insurance, so dealers are assumed short VIX calls and long VIX puts (open interest). Big = a VIX spike has fuel; shrinking right after a spike = fuel spent, watch for an index low. Live every minute (cvxmap-wide, no extra vendor calls) + day-by-day history since 10/26 from the stored VIX chain. The turn read is a draft rule, untested: shown here, never sent."],["vx1","Regime gauge","VIXM / VIXY ratio, 8-day vs 21-day average, with two confirmations (VIX9D above VIX, SPX below its 21-day average). Untested predictor. Needs the vol poller (cvxmap-volx)."],
   ["vx2","Variance stack","VIX² + DSPX² ≈ VIXEQ² through the day: how much of single-stock volatility is reaching the index. Needs the vol poller (cvxmap-volx)."],
   ["vmap","VIX map","Dealer gamma and vanna in VIX options by VIX level and time of day, like the SPX Map. Written by the Orbs feed (cvxmap-wide)."],
   ["vb","Vol board","VIX spike-fade signal (rule vf-v2: armed after a VIX close at 25+, fires when VIX9D drops back under VIX inside 20 sessions, strong = VVIX 110+; buy SVXY, hold 20 sessions), the day tells (Calm drop, Rally + fear up), volatility across markets as cards (most unusual first), the VIX curve with the VIX futures basis (cheap to enter / normal / crowded & expensive) and the vol funds. Display only; the alert is the 17:13 EOD job. Needs the vol poller (cvxmap-volx)."],
@@ -9962,10 +10034,10 @@ function optRow(id,defs,obj){ const el=document.getElementById(id); if(!el) retu
   el.innerHTML=`<span class="optlab">Options</span>`+defs.map(([k,t,tt])=>`<button class="btn optb" data-o="${k}" aria-pressed="${!!obj[k]}" title="${esc(tt)}">${esc(t)}</button>`).join("");
   el.querySelectorAll("button[data-o]").forEach(b=>b.onclick=()=>{ const k=b.dataset.o; obj[k]=!obj[k]; save(id==="denOpts"?"dnOpt":"vxOpt",JSON.stringify(obj)); el.dataset.sig="";
     if(id==="denOpts"){ try{ denStop(); }catch(e){} } st._vxKey=null; st._vxoKey=null; VXM.key=""; if(k==="vmap"&&obj.vmap) vxmFetch(true);
-    try{ volxPoll(); }catch(e){} render(); if(id==="denOpts"){ try{ denTick(); }catch(e){} } }); }
+    try{ volxPoll(); }catch(e){} try{ dvgPoll(); }catch(e){} render(); if(id==="denOpts"){ try{ denTick(); }catch(e){} } }); }
 function volxDue(){ if(Date.now()-VOLX_AT>60000) volxPoll(); }   // first open of the tab with an option already on
-function vxoUpdate(){ optRow("vxOpts",VXO_DEF,st.vxo); if(st.vxo.vx1||st.vxo.vx2||st.vxo.vb||st.vxo.vbeta) volxDue(); try{ vxSplitRender(); }catch(e){ console.error(e); }
-  const key=[st.vxo.vx1,st.vxo.vx2,st.vxo.vb,st.vxo.vbeta,VOLX&&(VOLX.asof||VOLX._err),st.vxo.vb&&st.live&&st.live.VIXR&&st.live.VIXR.asof,(document.getElementById("tabVix")||{}).clientWidth].join("|");
+function vxoUpdate(){ optRow("vxOpts",VXO_DEF,st.vxo); if(st.vxo.dvega&&!DVG.H&&Date.now()-DVG.atH>15000) dvgPoll(); if(st.vxo.vx1||st.vxo.vx2||st.vxo.vb||st.vxo.vbeta) volxDue(); try{ vxSplitRender(); }catch(e){ console.error(e); }
+  const key=[st.vxo.dvega,DVG.H&&DVG.H.built,DVG.L&&DVG.L.t,DVG.err,st.vxo.vx1,st.vxo.vx2,st.vxo.vb,st.vxo.vbeta,VOLX&&(VOLX.asof||VOLX._err),st.vxo.vb&&st.live&&st.live.VIXR&&st.live.VIXR.asof,(document.getElementById("tabVix")||{}).clientWidth].join("|");
   if(key!==st._vxoKey){ st._vxoKey=key; vxoRender(); }
   vxmRender(); }
 

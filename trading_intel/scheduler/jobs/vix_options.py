@@ -8,6 +8,10 @@ this for the VIX-options view; the EOD ``index_skew`` job aggregates it into
 
 Idempotent: ``ON CONFLICT (ts, expiration, strike, opt_kind) DO UPDATE``.
 
+2026-12-13: after the upsert the same run rebuilds the VIX tab's "Dealer vega" history from the stored chain
+(``trading_intel.vol.vix_dealer_vega.run`` -> the cockpit file vix_dvega.json; read only, no new table).
+A failure there is logged and does not touch the stored chain.
+
 Manual run:
     python -m trading_intel.scheduler.jobs.vix_options
 """
@@ -150,6 +154,19 @@ def run(
     _upsert(session, records)
     session.commit()
     bound.info("vix_options.done", as_of=as_of.isoformat(), rows=len(records))
+    _dealer_vega(session, bound)
+
+
+def _dealer_vega(session: Session, bound: structlog.typing.FilteringBoundLogger) -> None:
+    """2026-12-13: rebuild data/vix_dvega.json (VIX tab "Dealer vega") from the chain just stored."""
+    from trading_intel.vol import vix_dealer_vega
+
+    try:
+        obj = vix_dealer_vega.run(session)
+    except (OSError, ValueError, ArithmeticError) as exc:   # file / maths problem: the stored chain is already safe
+        bound.warning("vix_options.dealer_vega_failed", error=str(exc)[:200])
+        return
+    bound.info("vix_options.dealer_vega", days=len(obj["series"]), state=obj["state"])
 
 
 def main() -> None:
