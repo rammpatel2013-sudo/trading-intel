@@ -227,8 +227,12 @@ def build_map_block(
             return None
         spot = float(spot)
 
-        near = mbx.build_book(rows, dte_max=_NEAR_DTE, label="0-7 DTE")
-        same = mbx.build_book(rows, dte_max=0, label="same day")
+        # 2026-12-13: house clock (defs D1) - minutes to each contract's settlement from now, dte counted from today
+        from trading_intel.timeutils import eastern_now
+
+        at = eastern_now().replace(tzinfo=None)
+        near = mbx.build_book(rows, dte_max=_NEAR_DTE, label="0-7 DTE", asof=at)
+        same = mbx.build_book(rows, dte_max=0, label="same day", asof=at)
         if near.empty:
             return None
 

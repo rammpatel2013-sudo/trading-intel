@@ -55,6 +55,12 @@ class CompassDaily(Base):
     poor_high: Mapped[bool | None] = mapped_column(Boolean)
     poor_low: Mapped[bool | None] = mapped_column(Boolean)
     auc_minutes: Mapped[int | None] = mapped_column(Integer)         # 1-minute bars used
+    # 0111 (2026-12-13, auction for every symbol): which profile made poc/vah/val ('volume', or 'time' = time at
+    # price for names with no traded volume, e.g. SPX / NDX / VIX), plus the time-at-price levels for every name
+    auc_method: Mapped[str | None] = mapped_column(String(8))
+    tpo_poc: Mapped[float | None] = mapped_column(Float)
+    tpo_vah: Mapped[float | None] = mapped_column(Float)
+    tpo_val: Mapped[float | None] = mapped_column(Float)
     # ETF board numbers (0077; was etf_board_daily) - written ONLY by the etf_board job for its 48 ETFs
     mo3: Mapped[int | None] = mapped_column(Integer)                 # momentum count -3..3 (etf_board/calc.py)
     board_minutes: Mapped[int | None] = mapped_column(Integer)       # 1-minute bars behind buy/sell $
@@ -116,3 +122,10 @@ XV_FLOATS = ("xv_iv30", "xv_rv30", "xv_iv_pct", "xv_iv_z", "xv_spread_pct", "xv_
 for _c in XV_FLOATS:
     setattr(CompassDaily, _c, mapped_column(_c, Float, nullable=True))
 CompassDaily.xv_signal = mapped_column("xv_signal", String(24), nullable=True)
+# 2026-12-12 (0110, D18 price names): the day marks, written ONLY by scripts/cvxmap/price_feed.py 5 minutes after the
+# close (trading_intel/market/prices.py). Close stays in equity_bars. Night = futures 18:00 the evening before -> 09:30
+# (cash index = futures minus the futures-cash gap at the last close); day = night + RTH.
+PX_FLOATS = ("px_open", "px_rth_high", "px_rth_low", "px_night_high", "px_night_low", "px_pre_high", "px_pre_low",
+             "px_day_high", "px_day_low")
+for _c in PX_FLOATS:
+    setattr(CompassDaily, _c, mapped_column(_c, Float, nullable=True))

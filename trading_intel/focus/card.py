@@ -144,7 +144,6 @@ def read_lines(c: dict) -> list[str]:
 def build(session: Session, sym: str, asof: datetime) -> dict:
     """The card for one name as of ``asof`` (naive Eastern). ``in_bank`` False when the bank has nothing."""
     from trading_intel.memory.models import GreeksChain, GreeksSnapshot
-    from trading_intel.memory.models_flow import Bars1m
 
     since = asof - timedelta(days=16)
     snaps = session.execute(
@@ -190,11 +189,10 @@ def build(session: Session, sym: str, asof: datetime) -> dict:
         card["walls_45d"] = walls(ch, s or 0.0, 45, day)
         card["top_oi_7d"] = top_oi(ch, day)
 
-    bars = session.execute(
-        select(Bars1m.ts, Bars1m.high, Bars1m.low, Bars1m.close, Bars1m.volume)
-        .where(Bars1m.symbol == sym, Bars1m.ts >= asof - timedelta(days=10), Bars1m.ts <= asof)
-        .order_by(Bars1m.ts)
-    ).all()
+    from trading_intel.market.prices import minute_bars   # 2026-12-13: one bar per minute (house source order)
+
+    bars = [(b["ts"], b["high"], b["low"], b["close"], b["volume"])
+            for b in minute_bars(session, sym, asof - timedelta(days=10), asof, inclusive_end=True)]
     if bars:
         b = pd.DataFrame(bars, columns=["ts", "high", "low", "close", "volume"]).drop_duplicates("ts")
         b = b[(b["ts"].dt.time >= RTH[0]) & (b["ts"].dt.time < RTH[1])]

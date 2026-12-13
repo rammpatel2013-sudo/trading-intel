@@ -6,7 +6,7 @@ TEST cockpit server (created 2026-11-08) - port 8898. Production (serve_cvx.py, 
   * POST /note      -> appends one JSON line to data/test/notes_YYYYMMDD.jsonl     ("My read", toggle changes)
   * POST /readout   -> appends one JSON line to data/test/readouts_YYYYMMDD.jsonl  (15-min read-outs per toggle)
   * nightly scorer (scoring v1, score_test.py) at 17:20 ET -> data/test/scores/ (scores_YYYYMMDD.json, s5_forecasts.json,
-    scoreboard.json), then goal_board.py (2026-12-12) -> scores/goal_board.json + test/board.html + one Telegram line;
+    scoreboard.json), the goal board is built by cvxmap-testbot at 23:30 after its replays (2026-12-12);
     live.json is also archived once per 15-minute slot (replay_readouts.py turns those into read-outs, no browser needed)
   * archive thread (MAP tracker G2/H5): every intraday version of ti.json, smilebeta.json and ledger.json is copied,
     gzipped and time-stamped to data/test/archive/YYYYMMDD/, plus code.json (sha256 of the production and test code,
@@ -162,6 +162,13 @@ def archiver():
                 if os.path.exists(src) and not os.path.exists(dst):
                     with open(src, "rb") as fi, gzip.open(dst, "wb") as fo:
                         shutil.copyfileobj(fi, fo)
+            # 2026-12-13 MAP lateness log (Stage 2 risk 3): how old live.json is, every minute 09:30-16:20 ET
+            try:
+                import health_report
+                from pathlib import Path as _P
+                health_report.log_lateness(_P(DATA) / "live.json", n.replace(tzinfo=None))
+            except Exception as e:
+                print("lateness log error:", e, flush=True)
             # nightly scorer (scoring v1) at 17:20 ET, once a day
             if mm >= 17 * 60 + 20 and scored_day != day:
                 scored_day = day
@@ -180,11 +187,6 @@ def archiver():
                     print("scored %d day(s)" % len(days), flush=True)
                 except Exception as e:
                     print("score error:", e, flush=True)
-                try:   # 2026-12-12 goal board: every candidate on Mithil's goals (reaction zone, pin, close), from the replay read-outs
-                    import goal_board
-                    goal_board.main([])
-                except Exception as e:
-                    print("goal board error:", e, flush=True)
         except Exception as e:
             print("archive error:", e, flush=True)
         time.sleep(60)

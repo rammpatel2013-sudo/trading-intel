@@ -159,3 +159,20 @@ class FuturesL1s(Base):
 
 
 FLOW_TABLES = (FlowUndDaily, FlowChart15s, OdFlowDaily, Bars1m, Bars15m, FuturesL1s)
+
+
+class PriceSourceAge(Base):
+    """Delay log of every live price source (2026-12-12, 0110, D18): per minute x source x name, how many calls
+    answered, and the median / max age of what they answered (our clock minus the source's own timestamp, seconds).
+    Written ONLY by scripts/cvxmap/price_feed.py. Mithil 12/12: "need to know ... how delay quote is"."""
+
+    __tablename__ = "price_source_age"
+
+    ts: Mapped[datetime] = mapped_column(DateTime, primary_key=True)          # naive Eastern minute
+    source: Mapped[str] = mapped_column(String(16), primary_key=True)         # schwab / cvforge / od
+    symbol: Mapped[str] = mapped_column(String(16), primary_key=True)
+    n_ok: Mapped[int | None] = mapped_column(Integer)
+    n_err: Mapped[int | None] = mapped_column(Integer)
+    age_med: Mapped[float | None] = mapped_column(Float)
+    age_max: Mapped[float | None] = mapped_column(Float)
+    ingested_at: Mapped[datetime | None] = mapped_column(DateTime)            # eastern_now()

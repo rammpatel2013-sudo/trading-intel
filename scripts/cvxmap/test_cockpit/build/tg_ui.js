@@ -11,20 +11,28 @@ function setTG(id,v){ TG[id]=v; tgApply(); tgSave(); clearCaches(); post("note",
    (Smile path = SG shadow + E2 smooth beta, D4 real 5-min charm, the vanna / charm zero line, the New defs card);
    OFF = production maths exactly. Each candidate is still scored on its own in the background (TG_CFGS read-outs,
    goal_board.py), whether or not the switch is on. */
+/* 2026-12-13 (Mithil 14:23 "on test cockpit we should change and replaced with new with ? toggle to switch to old or
+   original"; 15:15 "var clock, remove that button in test and make it on by default"): the test MAP is the STANDARD by
+   default = every agreed candidate (Smile path, real 5-min charm, zero line, New defs card) + the var clock (curve from
+   trading_intel/greeks/defs.py via house_consts.js). The one switch is now "Original": ON = the main cockpit's MAP
+   exactly (all candidates off, var clock off). Saved per browser; a new browser starts on the standard. */
 function testOn(){ return Object.entries(TG_TEST_SET).every(([k,v])=>TG[k]===v); }
 function setTest(on){ for(const [id] of TG_DEF) TG[id]=false; if(on) Object.assign(TG,TG_TEST_SET); tgApply(); tgSave(); clearCaches();
+  st.clockVar=!!on&&!!HOUSE.VAR_CLOCK_ON.test; save("clockVar",st.clockVar?"1":"0"); save("tgMode",on?"std":"orig");
   st.zeroR=!!on; save("tgZeroR",on?"1":"0"); try{ tgZeroSync(); }catch(e){}
   st.sdOn=!!on; save("tgSdOn",on?"1":"0"); try{ tgSdSync(); TG_SD.at=0; tgSdTick(); }catch(e){}
-  post("note",Object.assign({type:"test_switch",value:!!on},ctx())); render(); draw(); }
+  post("note",Object.assign({type:"test_switch",value:!!on,mode:on?"standard":"original"},ctx())); render(); draw(); }
+if(load("tgMode","std")==="std"&&!testOn()) setTest(true); else if(load("tgMode","std")==="std") { st.clockVar=!!HOUSE.VAR_CLOCK_ON.test; }
 function allOff(){ setTest(false); }
 function stats(){ const p=[];
-  if(testOn()) p.push("ON: Smile path (shadow + smooth β) · real 5-min charm · vanna / charm zero line · New defs card");
+  if(testOn()) p.push("STANDARD: Smile path (shadow + smooth β) · real 5-min charm · var clock · vanna / charm zero line · New defs card");
+  else p.push("ORIGINAL: the main cockpit's MAP exactly");
   p.push("every candidate is scored in the background every 15 min, switch on or off");
   return p.join(" · "); }
 function draw(){ const on=testOn();
   bar.innerHTML=`<div class="tg1"><b class="tgt">TEST COCKPIT</b>
-    <button class="tgb tgmain${on?" on":""}" id="tgMain" title="ON = all goal candidates together: Smile path (shadow + smooth β), real 5-min charm, the vanna / charm zero line and the New defs card. OFF = production maths exactly.">TEST <b>${on?"ON":"OFF"}</b></button>
-    <span>${on?"test maths on":"production maths (switch off)"}</span>
+    <button class="tgb tgmain${on?"":" on"}" id="tgMain" title="Original OFF (default) = the STANDARD map: Smile path (shadow + smooth β), real 5-min charm, the var clock, the vanna / charm zero line and the New defs card. Original ON = the main cockpit's MAP exactly.">Original <b>${on?"OFF":"ON"}</b></button>
+    <span>${on?"standard maths":"original maths (= main cockpit)"}</span>
     <a class="tgprod" href="test/board.html" target="_blank">Goal board</a> <a class="tgprod" href="${prodURL}">Open production page (8899)</a>
     <span class="tgnote"><input id="tgRead" type="text" maxlength="400" placeholder="My read now (saved with the time and the switch)"><button id="tgReadBtn">Save read</button><span id="tgReadOk"></span></span></div>
     <div class="tg3" id="tgStats">${stats()}</div>`;
@@ -47,7 +55,7 @@ async function readout(){ if(busy||!st.live||!st.live.SPX) return; const c=liveC
   finally{ busy=false; } }
 setInterval(readout,20000); setTimeout(readout,5000);
 try{ tgZeroSync(); }catch(e){}   // 2026-11-13 Zero line button
-try{ tgFsInit(); }catch(e){}   // 2026-12-01 Fast spot v2
+try{ tgPxInit(); }catch(e){}   // 2026-12-12 D18 header price (replaced Fast spot)
 try{ tgGbInit(); }catch(e){}   // 2026-12-02 GB1 building strike
 try{ tgBrInit(); }catch(e){}   // 2026-12-07 BR book read
 try{ tgSdInit(); }catch(e){}   // 2026-12-12 SD new definitions

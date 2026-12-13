@@ -65,10 +65,10 @@ def etf_overnight(session: Session, d: date) -> dict[str, Any]:
     for sym in SYMBOLS:
         pr = session.execute(text("SELECT close FROM equity_bars WHERE symbol = :s AND date = :p"),
                              {"s": sym, "p": p}).scalar()
-        rows = session.execute(text(
-            "SELECT high, low, close FROM bars_1m WHERE symbol = :s AND source = :src AND ts >= :lo AND ts < :hi "
-            "AND high IS NOT NULL AND low IS NOT NULL AND close IS NOT NULL ORDER BY ts"),
-            {"s": sym, "src": SOURCE, "lo": lo, "hi": hi}).all()
+        from trading_intel.market.prices import minute_bars   # 2026-12-13: house source order (Schwab first)
+
+        rows = [(b["high"], b["low"], b["close"]) for b in minute_bars(session, sym, lo, hi)
+                if b["high"] is not None and b["low"] is not None and b["close"] is not None]
         r = drift(float(pr) if pr is not None else None, [(float(a), float(b), float(c)) for a, b, c in rows])
         if r:
             out[sym] = r

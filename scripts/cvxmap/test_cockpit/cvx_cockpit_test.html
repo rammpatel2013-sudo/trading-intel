@@ -1216,6 +1216,7 @@ body.phone #navPhone{display:inline-flex;align-items:center;justify-content:cent
 <body>
 <style>
 .app{grid-template-rows:auto auto auto 1fr}   /* TEST: the bar is the first row */
+#vclockBtn{display:none!important}   /* TEST 2026-12-13 (Mithil 15:15): var clock always on in test - button hidden (the page code still finds it) */
 .tgbar{background:#ffcc00;color:#000;padding:6px 10px;font:600 14px system-ui,sans-serif;border-bottom:3px solid #000;display:grid;gap:4px}
 body.hmin #tgBar{display:none!important}   /* TEST 2026-12-03 (Mithil 10:13 "collapse that yellow on top and this all selector"): the top arrow also hides the yellow bar */
 body.hmin main.tab .phead>*:not(h2):not(#liveBtn){display:none!important}   /* ... and every chart's option rows + hints (title stays; arrow again = all back) */
@@ -1330,7 +1331,7 @@ body.phone #tabDtrade .dtgrid{grid-template-columns:1fr}
       <button data-sym="QQQ" aria-pressed="false">QQQ</button>
       <span id="focSyms"></span><button id="focBtn" type="button" title="Focus names: up to 4 stocks a day, live like the index (0-7 DTE from ConvexValue). Save a name during the session and it goes live within about a minute; after the 16:00 close the box edits the next trading day.">+</button>
     </div>
-    <div class="spot"><b id="spot">–</b><span id="tgFsHdr"></span><span class="chg" id="chg"></span></div>
+    <div class="spot"><b id="spot">–</b><span id="tgPxChip"></span><span class="chg" id="chg"></span></div>
     <div class="vpace n" id="vpace" hidden role="button" tabindex="0" aria-expanded="false" title="How busy is today vs a normal day (SPX options tape + ES futures). Click for the numbers."><b id="vpLab">–</b><span class="vpx" id="vpTxt"></span><span class="vptag" id="vpTag" hidden></span><div class="vppop" id="vpPop" hidden></div></div>
     <div class="vsw n" id="vsw" hidden role="button" tabindex="0" aria-expanded="false" title="Does this morning's flow lean still hold? Three live switches: SPX range today, VIX9D ÷ VIX, and how fast the cheap crash puts are being bid. Click for the numbers."><b id="swLab">–</b><span class="swp" id="swR">Range –</span><span class="swp" id="sw9">9D/VIX –</span><span class="swp" id="swW">Wings –</span><div class="vppop" id="swPop" hidden></div></div>
     <div class="xcalc" id="xcalc" title="SPX ↔ SPY level: type a level (above 2000 = SPX, else SPY), converted with the live SPX / SPY ratio. Hover for the strikes and their activity; click a strike to jump to it.">
@@ -1395,11 +1396,11 @@ body.phone #tabDtrade .dtgrid{grid-template-columns:1fr}
         <button class="btn" id="seqBtn" aria-pressed="true" title="Sequence bubbles: grey = simple, coloured = reversal at a premium line / expected-move edge + short gamma + flow flip; scored after 30 min">Seq</button><button class="btn" id="seqSndBtn" aria-pressed="false" title="Beep + flashing tab title on a new live sequence bubble (off by default)">&#128277; off</button>
         <button class="btn doc" id="docBtn" aria-pressed="true" title="Draw AM levels from the morning report (D)">AM levels</button>
         <button class="btn" id="amSrcBtn" title="Which morning levels to draw: Report → Ours → Both. If the morning report is missing today, our own levels step in on their own.">Src: Report</button>
-        <button class="btn" id="tgSdBtn" aria-pressed="false" title="TEST New definitions (off by default): the house engine's gamma flip and vanna zero for each book you pick (0DTE, Week, Month, All) - nearest crossing inside 3 expected moves. The map itself is unchanged.">New defs</button><button class="btn" id="tgBrBtn" aria-pressed="false" title="TEST Book read (off by default): the one contract carrying the dealers' short gamma, where the signed book flips (vs VolSignals), gamma at the 50 / 200-day and other levels, the afternoon calm check and the Fed-day card. Display only.">Book read</button><button class="btn" id="tgGbBtn" aria-pressed="false" title="TEST GB1 Building strike (off by default): orange = the 0DTE strike where new contracts piled up in the last 5 minutes, bold amber = zero gamma, and a card under the map splitting each change into new contracts vs re-pricing. Display only.">Building</button><button class="btn" id="tgFsBtn" aria-pressed="false" title="TEST Fast spot (off by default): the price every 2 s (SPX = CVForge index quote, SPY / QQQ = optionsdata.ai) as a mint line on the Flow map + header chip; amber when the map price is behind. Display only - the map is still calculated at the chain price.">Fast spot</button><button class="btn" id="tgFpBtn" aria-pressed="false" title="TEST Flow panel (off by default): F1 dealer gamma at spot through the day (OI + today's measured trades), F2 option volume imbalance 0DTE vs next expiry, F3 price terrain badge (HVN / LVN / NEW over the last 3 sessions). Display only.">Flow panel</button><div class="seg" role="group" aria-label="Layout" id="focusSeg"><button data-v="map" aria-pressed="true" title="Map only, full height (M)">Map</button><button data-v="both" aria-pressed="false" title="Map and strike panel">Both</button><button data-v="strike" aria-pressed="false" title="Strike panel large, map as a strip (S)">Strike</button></div>
+        <button class="btn" id="tgSdBtn" aria-pressed="false" title="TEST New definitions (off by default): the house engine's gamma flip and vanna zero for each book you pick (0DTE, Week, Month, All) - nearest crossing inside 3 expected moves. The map itself is unchanged.">New defs</button><button class="btn" id="tgBrBtn" aria-pressed="false" title="TEST Book read (off by default): the one contract carrying the dealers' short gamma, where the signed book flips (vs VolSignals), gamma at the 50 / 200-day and other levels, the afternoon calm check and the Fed-day card. Display only.">Book read</button><button class="btn" id="tgGbBtn" aria-pressed="false" title="TEST GB1 Building strike (off by default): orange = the 0DTE strike where new contracts piled up in the last 5 minutes, bold amber = zero gamma, and a card under the map splitting each change into new contracts vs re-pricing. Display only.">Building</button><button class="btn" id="tgFpBtn" aria-pressed="false" title="TEST Flow panel (off by default): F1 dealer gamma at spot through the day (OI + today's measured trades), F2 option volume imbalance 0DTE vs next expiry, F3 price terrain badge (HVN / LVN / NEW over the last 3 sessions). Display only.">Flow panel</button><div class="seg" role="group" aria-label="Layout" id="focusSeg"><button data-v="map" aria-pressed="true" title="Map only, full height (M)">Map</button><button data-v="both" aria-pressed="false" title="Map and strike panel">Both</button><button data-v="strike" aria-pressed="false" title="Strike panel large, map as a strip (S)">Strike</button></div>
         <button class="btn" id="maxBtn" title="Hide every panel, map only">Expand</button>
         <span class="hint" style="flex-basis:100%;margin-top:-2px">Drag a box over the map to zoom into it · scroll = zoom time · Shift+scroll = zoom strikes · Shift+drag = pan · + / − keys · double-click or F = back to live · Ctrl+scroll or Ctrl +/− = zoom the whole page</span>
       </div>
-      <div class="body" id="mapBody"><canvas id="mapC"></canvas><canvas id="tgFsO" style="pointer-events:none"></canvas><canvas id="tgGbO" style="pointer-events:none"></canvas><canvas id="mapO"></canvas>
+      <div class="body" id="mapBody"><canvas id="mapC"></canvas><canvas id="tgGbO" style="pointer-events:none"></canvas><canvas id="mapO"></canvas>
         <div class="empty" id="mapEmpty"><b>No minute log yet</b><span>The map fills from the minute log, written once a minute.<br>Leave this page open and it also builds from the live feed.</span></div>
       </div>
       <div id="tgGbCard" hidden></div>
@@ -1942,9 +1943,9 @@ body.phone #tabDtrade .dtgrid{grid-template-columns:1fr}
           <dt>Live cone</dt><dd>Thin white cone that follows price and live IV.</dd>
           <dt>Speed</dt><dd>Pink dotted lines where gamma changes fastest with price: the edges where a pin starts to let go. Test view.</dd>
           <dt>Smile</dt><dd>Lets each strike&rsquo;s IV move with price when computing gamma and charm, by the amount actually measured: re-measured every night from our own data (same-day options in 15-minute steps, longer expiries day to day). In practice IV at a fixed strike falls as SPX rises and rises as SPX falls. Test view, scored nightly against the plain map.</dd>
-          <dt>Var clock</dt><dd>Lets the projection spend time like the market does (busy open and close, quiet lunch). Test view.</dd>
+          <dt>Var clock</dt><dd>Lets the projection spend time like the market does (busy open and close, quiet lunch). <b>Test cockpit: always on</b> (button removed); the Original switch turns it off with the rest. Curve: house definitions file (one place).</dd>
           <dt>Gap</dt><dd>Strip above the map comparing the opening gap with the overnight straddle, plus violet lines at prior close &plusmn; the overnight straddle. Says how much of the priced move the day has used.</dd>
-          <dt>TEST switch (yellow bar)</dt><dd>One switch. <b>OFF</b> = exactly the production maths. <b>ON</b> = every candidate still being tested, together: <b>Smile path</b> (shadow greeks + smooth beta: IV moves with price by our measured beta), <b>real 5-minute charm</b>, the <b>vanna / charm zero line</b> on the right map, and the <b>New defs</b> card. You do not need to keep the page open: every 15 minutes of every session is replayed after the close through this same page, and each candidate is scored on its own against production on your three goals &mdash; reaction zone held %, close forecast miss at 14:00 / 15:00, pin miss at 15:00. <b>Goal board</b> (link on the bar) shows WIN / LOSE / WAITING per candidate; a WIN needs 10+ sessions incl. a non-Friday and a big day, nothing worse (points within 1, held % within 5) and one score 5+ better. Nightly line on Telegram.</dd><dt>New defs (TEST, button next to Book read)</dt><dd>The new house definitions running live next to the map, for the books you tap: <b>0DTE</b> (today&rsquo;s expiry), <b>Week</b> (to this week&rsquo;s last trading day; on that day it is the same as 0DTE, shown once), <b>Month</b> (to the monthly expiry), <b>All</b> (every expiry; up to 60 days from optionsdata.ai every minute at &plusmn;10% strikes, beyond that last night&rsquo;s full chain). Each book has its own <b>window</b> = 3 expected moves to its end, overnight included. <b>Gamma flip</b> = where the book&rsquo;s gamma changes sign, nearest to price inside the window; <b>EM away</b> = how many expected moves from price; <b>edge, not trusted</b> = we do not hold strikes far enough past it; <b>fine check</b> = the exact crossing when it differs by 1+ point; <b>FLIP ZONE</b> = two crossings within 1%. <b>Vanna zero</b> = the same for vanna. <b>Max gamma level</b> = the biggest gamma price in the window, not a pin. Contracts are weighted by OI + today&rsquo;s volume (&ldquo;activity&rdquo;, a proxy - not what dealers really hold); calls count +, puts &minus;. The map above is unchanged; the nightly old-vs-new score is on flip_compare.html. Display only.</dd>
+          <dt>Header price (TEST, always on)</dt><dd>The big price at the top uses the house price names. <b>Live price</b> (mint) = the freshest quote under 2 minutes old from Schwab (CVForge index quote or optionsdata.ai only when Schwab is late or down), checked every 2 seconds. When there is no live price (SPX and NDX after 16:00 or before 09:30) it shows the <b>Calculated live price</b> (amber) = last close &times; how far ES / NQ futures moved since that close. Then <b>Today&rsquo;s close</b>, then <b>Last close</b>. The chip says which name, which source and how many seconds old. Grey <b>Last pull price</b> = the price in the last minute&rsquo;s option chain pull: the map and every number on it are calculated at that price, not at the header price. The % is vs Last close. Every live price is also saved to the database each minute (bars_1m, source price_feed) with each source&rsquo;s delay (price_source_age); day open / RTH / night / pre-market / day high-low are saved after the close (compass_daily).</dd><dt>Original switch (yellow bar)</dt><dd>The test map is the <b>standard</b> by default: Smile path (shadow greeks + smooth β), real 5-minute charm, the <b>var clock</b> (always on here: the projection to the close spends time like the market does, busy open and close, quiet lunch; the curve is the one in the house definitions file, so a change is made in one place), the vanna / charm zero line and the New defs card. <b>Original ON</b> = the main cockpit&rsquo;s MAP exactly (all of that off). The goal board scores standard vs original every night on the goal rules (reaction zone held, pin, close). Each candidate is still scored on its own in the background.</dd><dt>New defs (TEST, button next to Book read)</dt><dd>The new house definitions running live next to the map, for the books you tap: <b>0DTE</b> (today&rsquo;s expiry), <b>Week</b> (to this week&rsquo;s last trading day; on that day it is the same as 0DTE, shown once), <b>Month</b> (to the monthly expiry), <b>All</b> (every expiry; up to 60 days from optionsdata.ai every minute at &plusmn;10% strikes, beyond that last night&rsquo;s full chain). Each book has its own <b>window</b> = 3 expected moves to its end, overnight included. <b>Gamma flip</b> = where the book&rsquo;s gamma changes sign, nearest to price inside the window; <b>EM away</b> = how many expected moves from price; <b>edge, not trusted</b> = we do not hold strikes far enough past it; <b>fine check</b> = the exact crossing when it differs by 1+ point; <b>FLIP ZONE</b> = two crossings within 1%. <b>Vanna zero</b> = the same for vanna. <b>Max gamma level</b> = the biggest gamma price in the window, not a pin. Contracts are weighted by OI + today&rsquo;s volume (&ldquo;activity&rdquo;, a proxy - not what dealers really hold); calls count +, puts &minus;. The map above is unchanged; the nightly old-vs-new score is on flip_compare.html. Display only.</dd>
           <dt>Book read (TEST, button next to Building)</dt><dd>One card under the map, built each morning from our <b>signed</b> position book. <b>Yellow pill</b> = the one contract dealers are most short and its share of their net short gamma (over 100% = everything else nets long; price near that strike matters more than usual). <b>Flip</b> = where the whole book (all expiries except tomorrow&rsquo;s) changes from short to long gamma, with the gap to VolSignals&rsquo; level when we have one (within 10 points = good). <b>Bar strip</b> = dealer gamma across price: red = their hedging speeds moves up, green = it slows them; dashed lines = 50 / 200-day averages, the flip (yellow), the biggest line and the biggest long strike; white = last close. Hover a line for its number. <b>Calm</b> (green pill) = after 1 pm today&rsquo;s options turned dealers from short to long gamma (customers sold them at the money) &mdash; expect a narrow afternoon; the score line says how often that held. <b>Fed</b> rows appear 5 sessions before a Fed day: what options price for the day vs how each 2026 Fed day moved (bar = move &divide; priced). Display only.</dd>
           <dt>Breakdown by strike</dt><dd>Middle panel: dealer position at each strike (puts left, calls right). The dot = start of the day, so dot-to-bar = what today changed. The text below reads the map in plain words.</dd>
           <dt>Premium / AM</dt><dd>Draw the Premium page&rsquo;s lines, or the morning levels, on the maps.</dd>
@@ -3260,7 +3261,6 @@ function renderMap(se,book){
   ctx.restore();
   docMapLabels(ctx,docL,padL+4,padT+10,h-padB);
   docMapLabels(ctx,docL,w-padR-6,padT+10,h-padB,true);
-  try{ tgFsPaint(); }catch(e){ console.error(e); }   // TEST FS
   try{ tgGbPaint(); }catch(e){ console.error(e); }   // TEST GB1
   try{ tgBrCard(); }catch(e){ console.error(e); }   // TEST BR
   try{ tgSdCard(); }catch(e){ console.error(e); }   // TEST SD
@@ -4327,6 +4327,7 @@ function renderHeader(d,book,se){
   const pc=st.prevClose&&st.prevClose[st.sym];
   if(book&&book.src){ const vs=pc>0?pct(S/pc-1)+" vs yesterday's close · ":""; ce.textContent=vs+book.src; ce.className="chg "+(pc>0&&S>=pc?"up":"dn"); }
   else { ce.textContent=chg!=null?pct(chg)+(d&&d.pct?" vs open":" vs first log"):""; ce.className="chg "+(chg>=0?"up":"dn"); }
+  try{ tgPxHdr(S,book); }catch(e){ console.error(e); }   // TEST PX
   const c=liveClock(), mtc=minsToClose(c);
   document.getElementById("clk").textContent=`${c.h}:${String(c.m).padStart(2,"0")}`;
   document.getElementById("ttc").textContent = mtc>0?`${Math.floor(mtc/60)}h ${Math.round(mtc%60)}m to the close`:"after the close";
@@ -5663,6 +5664,30 @@ function mapView(){ if(!st.zoomOn) return null; const d=st.live&&st.live[st.sym]
   const dp=W<=25?step/10:W<=50?step/5:step/4, t0=st.zoomT==="2h"?Math.max(MAP_OPEN,Math.floor((now-120)/2)*2):MAP_OPEN;
   return {p0:c-W,p1:c+W,dp,t0,step:W<=50?1:2,half:W}; }
 const PHI = x => Math.exp(-x*x/2)*0.398942280401433;
+/* house_consts.js - GENERATED from trading_intel/greeks/defs.py (D19) by scripts/cvxmap/gen_house_consts.py.
+   Do not edit: change defs.py and re-run the generator. */
+const HOUSE={
+ "CHARM_UNIT_DAILY_DAYS": 1.0,
+ "CHARM_UNIT_INTRADAY_MIN": 5.0,
+ "LAST_SMOOTH_FROM_MIN": 945,
+ "LAST_SMOOTH_TO_MIN": 950,
+ "MIN_PER_YEAR": 525600.0,
+ "VANNA_UNIT_VOL_PTS": 1.0,
+ "VAR_CLOCK": {
+  "close_amp": 1.0,
+  "close_tau": 45.0,
+  "open_amp": 1.5,
+  "open_min": 570,
+  "open_tau": 30.0,
+  "session_min": 390
+ },
+ "VAR_CLOCK_ON": {
+  "main": false,
+  "test": true
+ }
+};
+function houseVarW(m){ const v=HOUSE.VAR_CLOCK; if(m<v.open_min) return 1; const x=Math.max(0,Math.min(v.session_min,m-v.open_min)); return 1+v.open_amp*Math.exp(-x/v.open_tau)+v.close_amp*Math.exp(-(v.session_min-x)/v.close_tau); }
+
 /* ============================================================ TEST COCKPIT (2026-11-08)
    Copy of the production cockpit (commit 824a06c, sha256 d1486e1d…). Every change from the MAP master tracker
    (claude/map-master-tracker-20261108.md) sits behind its own toggle. ALL toggles OFF = the production maths exactly
@@ -5797,8 +5822,8 @@ function greekColTG(kind, rows, S, ty, cm){ // greekCol with the C2 / D1 / D4 / 
    Close / 1DTE / Friday prediction: zero line nearest spot on the profile at the target (target close − 10 min);
      equal distance → the lower price; no zero line on the grid → null (a miss, never dropped).
    The scorer (score_test.py) only joins these frozen records to later prices. */
-const TG_SCORE_V="score-v1"; const TG_PAGE_V="test-e1e5503e31fc";
-const TG_CFGS=[["off",{}],["smp",{sg:true,e2:true}],["d4",{d4:true}],["test",{sg:true,e2:true,d4:true}]];   // 2026-12-12: off = production; smp = Smile path; d4 = real 5-min charm; test = the TEST switch (all on)
+const TG_SCORE_V="score-v1"; const TG_PAGE_V="test-2d70ab3407b1";
+const TG_CFGS=[["off",{}],["smp",{sg:true,e2:true}],["d4",{d4:true}],["test",{sg:true,e2:true,d4:true}],["std",{sg:true,e2:true,d4:true,vc:true}]];   // 2026-12-12: off = production (= "Original"); smp = Smile path; d4 = real 5-min charm; test = all candidates; 2026-12-13 std = the STANDARD map (all candidates + var clock)
 const TG_TEST_SET={sg:true,e2:true,d4:true};   // what the one TEST switch turns on (plus the zero line and the New defs card)
 function tgGrid(S,pct,dp){ const out=[]; for(let p=Math.round(S*(1-pct)/dp)*dp;p<=S*(1+pct)+1e-9;p+=dp) out.push(+p.toFixed(4)); return out; }
 function tgP95(col){ const a=col.map(Math.abs).sort((x,y)=>x-y); return Math.max(1e-12,a[Math.floor(a.length*0.95)]||1e-12); }
@@ -5837,7 +5862,7 @@ function tgReadoutOne(d,day,now){ // current toggles + st.smileOn; basis/ledger 
   const R=tgP95(colNow), i0=Math.max(0,Math.min(P.length-1,Math.round((S-P[0])/dp))), zN=tgZeros(P,colNow,R), ex=tgExtremes(P,colNow,R);
   const inWin=x=>Math.abs(x-S)<=0.01*S;
   const gS=colNow[i0]+(colNow[Math.min(P.length-1,i0+1)]-colNow[i0])*((S-P[i0])/dp);
-  const tC=MAP_T1-10, tyC=Math.max(TG_GEND-tC,1)/525600, colC=P.map(p=>greekCol("gamma",live,p,tyC)+(near.length?greekColWeek("gamma",near,p,tC,day):0)), zC=tgZeros(P,colC,tgP95(colC));
+  const tC=MAP_T1-10, tyC=st.clockVar?Math.max(tyNow*vcRem(tC)/Math.max(vcRem(Math.max(now,MAP_OPEN)),1e-9),1/525600):Math.max(TG_GEND-tC,1)/525600,   /* 2026-12-13: var clock as the map's projection */ colC=P.map(p=>greekCol("gamma",live,p,tyC)+(near.length?greekColWeek("gamma",near,p,tC,day):0)), zC=tgZeros(P,colC,tgP95(colC));
   /* 2026-12-12 ZR (Mithil: vanna flip / zero = transition zone): the vanna and charm zero lines this minute, same book (All),
      same basis, same 10%-of-p95 band rule as the gamma zero; scored as reaction zones by goal_board.py. */
   const zl=kind=>{ const col=P.map(p=>greekCol(kind,live,p,tyNow)+(near.length?greekColWeek(kind,near,p,now,day):0)); return tgZeros(P,col,tgP95(col)).filter(z=>inWin(z.z)); };
@@ -5850,11 +5875,11 @@ function tgReadoutOne(d,day,now){ // current toggles + st.smileOn; basis/ledger 
   return out; }
 function tgReadoutCfg(cfg,sm){ // atomic: set this config, compute, restore everything (safe to interleave with renders)
   const d=st.live&&st.live.SPX; if(!d||!d.rows||!(d.spot>0)) return null;
-  const keepTG=Object.assign({},TG), keep={sym:st.sym,smileOn:st.smileOn,basis:st.basis,mapLed:st.mapLed}; const c=liveClock(), now=c.h*60+c.m, day=wkDayISO();
-  try{ st.sym="SPX"; st.basis="oiv"; st.mapLed=false; for(const k in TG) TG[k]=(k in TG_SEL)?"":false; Object.assign(TG,cfg); tgApply(); tgClockSync(); st.smileOn=sm;
+  const keepTG=Object.assign({},TG), keep={sym:st.sym,smileOn:st.smileOn,basis:st.basis,mapLed:st.mapLed,clockVar:st.clockVar}; const c=liveClock(), now=c.h*60+c.m, day=wkDayISO();
+  try{ st.sym="SPX"; st.basis="oiv"; st.mapLed=false; for(const k in TG) TG[k]=(k in TG_SEL)?"":false; const c2=Object.assign({},cfg); st.clockVar=!!c2.vc; delete c2.vc; Object.assign(TG,c2); tgApply(); tgClockSync(); st.smileOn=sm;
     return tgReadoutOne(d,day,now); }
   catch(e){ return {err:String(e).slice(0,200)}; }
-  finally{ for(const k in TG) TG[k]=keepTG[k]; tgApply(); st.sym=keep.sym; st.smileOn=keep.smileOn; st.basis=keep.basis; st.mapLed=keep.mapLed; tgClockSync(); } }
+  finally{ for(const k in TG) TG[k]=keepTG[k]; tgApply(); st.sym=keep.sym; st.smileOn=keep.smileOn; st.basis=keep.basis; st.mapLed=keep.mapLed; st.clockVar=keep.clockVar; tgClockSync(); } }
 function tgReadoutMeta(){ const d=st.live&&st.live.SPX; if(!d||!d.rows||!(d.spot>0)) return null; const c=liveClock(), now=c.h*60+c.m, day=wkDayISO();
   const nb=st.ti&&st.ti.near_book&&st.ti.near_book.SPX, close=tgSessionClose(), mtc=Math.max(close-now,1), terms={};
   for(const t of (d.term||[])) if(t&&t.dte!=null) terms[t.dte]=t.straddle;
@@ -6277,57 +6302,40 @@ function tgOpStrip(){ const box=document.getElementById("tgOp"), cv=document.get
     `<br><span style="color:#9FB2CC">Top: green = dealers BUY as time passes, red = SELL (last 20 min cut: blows up at expiry). Bottom: orange = outside traders' net delta, blue = dealers forced by the move (model). Book = the Expiries button.</span>`;
   TG_OP.last={es:L.es,g:gNow,bars:B}; }
 
-/* TEST FS - Fast spot (2026-12-01, v2; rebuild of the lost 11/30 build). Display only: no map number changes.
-   Mithil 11/30 "fast refresh spot price on map but use chain spot for calculation"; 12/01 "dont see any imp value to
-   switch except spot price". Flow tab, button "Fast spot", OFF by default (off = nothing fetched, nothing drawn).
-   Source: data/test/spot.json from scripts/cvxmap/spot_feed.py every 2 s (SPX = CVForge index quote, SPY / QQQ =
-   optionsdata.ai; each backs the other up). On:
-     - mint dashed line + right-edge tag at the fast price on the Flow map, with the last 10 minutes of 2-s ticks
-     - header chip "⚡ 7,403.21 · 1s" and, when the map's chain price is > 3 SPX pts (0.30 SPY / QQQ) away from it,
-       an amber "map 4.1 below" note
-     - grey "fast spot stale" when spot.json is > 20 s old, from another day, or that symbol has no fresh source
-   Drawn on its own canvas (tgFsO, under mapO so hover still works); renderMap repaints it after every redraw. */
-st.fsOn=load("tgFsOn","0")==="1";
-const TG_FS={d:null,tail:null,at:0,busy:false};
-function tgFsFresh(){ const d=TG_FS.d; if(!d) return null; const o=d[st.sym]; if(!o||o.px==null) return null;
-  const age=Date.now()/1000-d.t, today=liveClock().date;
-  return {px:o.px,src:o.src,age:Math.max(0,age+(o.age||0)),ok:age<20&&o.src!=="stale"&&(!today||d.day===today)}; }
-function tgFsGapLim(){ return st.sym==="SPX"?3:0.30; }
-function tgFsHeader(){ const el=document.getElementById("tgFsHdr"); if(!el) return;
-  if(!st.fsOn){ el.textContent=""; return; }
-  const f=tgFsFresh(); if(!f){ el.innerHTML=` <span style="color:#8a94a3">⚡ waiting</span>`; return; }
-  const live=st.live&&st.live[st.sym], cs=live&&live.spot;
-  let g=""; if(f.ok&&cs>0){ const dv=cs-f.px; if(Math.abs(dv)>tgFsGapLim()) g=` <span style="color:#ffb347;font-weight:700">map ${fmtN(Math.abs(dv),2)} ${dv<0?"below":"above"}</span>`; }
-  el.innerHTML=f.ok?` <span style="color:#3ff0c0;font-weight:800">⚡ ${fmtN(f.px,2)}</span> <span style="color:#c9d4e3">· ${Math.round(f.age)}s</span>${g}`
-                   :` <span style="color:#8a94a3">⚡ fast spot stale</span>`; }
-function tgFsPaint(){
-  const cv=document.getElementById("tgFsO"); if(!cv) return;
-  const {ctx,w,h}=fitCanvas(cv); ctx.clearRect(0,0,w,h); tgFsHeader();
-  if(!st.fsOn||!geo||st.tab&&st.tab!=="flow") return;
-  const f=tgFsFresh(); if(!f) return;
-  const yMin=geo.padT, yMax=geo.h-geo.padB, x0=geo.padL, x1=geo.w-geo.padR, y=geo.Yk(f.px);
-  const col=f.ok?"#3ff0c0":"#8a94a3";
-  ctx.save(); ctx.beginPath(); ctx.rect(x0,yMin,x1-x0,yMax-yMin); ctx.clip();
-  const tl=TG_FS.tail&&TG_FS.tail.tail&&TG_FS.tail.tail[st.sym];
-  if(f.ok&&tl&&tl.length>1){ ctx.strokeStyle=col; ctx.lineWidth=2; ctx.globalAlpha=0.9;
-    polyline(ctx,tl.filter(p=>p[0]>=geo.t0&&p[0]<=geo.t1).map(p=>[geo.X(p[0]),geo.Yk(p[1])])); ctx.globalAlpha=1; }
-  if(y>=yMin&&y<=yMax){ ctx.setLineDash([6,4]); ctx.lineWidth=1.5; ctx.strokeStyle=col; ctx.beginPath(); ctx.moveTo(x0,y); ctx.lineTo(x1,y); ctx.stroke(); ctx.setLineDash([]);
-    const last=tl&&tl.length?tl[tl.length-1]:null, xd=last&&last[0]<=geo.t1?geo.X(last[0]):x1-4;
-    ctx.fillStyle=col; ctx.beginPath(); ctx.arc(Math.min(xd,x1-4),y,4,0,Math.PI*2); ctx.fill(); }
-  ctx.restore();
-  if(y>=yMin&&y<=yMax){ const txt="⚡"+fmtN(f.px,st.sym==="SPX"?1:2); ctx.font="bold 12px system-ui"; const tw=ctx.measureText(txt).width+8;
-    ctx.fillStyle="#0b0f14"; ctx.fillRect(x1+1,y-9,Math.min(tw,geo.padR+20),18); ctx.fillStyle=col; ctx.fillText(txt,x1+5,y+4); }
-  else { ctx.font="bold 12px system-ui"; ctx.fillStyle=col; ctx.fillText(`⚡${fmtN(f.px,2)} ${y<yMin?"↑ above view":"↓ below view"}`,x0+6,y<yMin?yMin+14:yMax-6); }
+/* TEST PX - header price by the D18 names (2026-12-12; replaces Fast spot). Display only: no map number changes.
+   Mithil 12/12 16:18: "main price header should use live price and calculated live price if no live price after
+   market ... for calculation and math we need to use last pull price but for visual on desktop we need live price.
+   need to know also where is which price come from and how delay quote is". Always on (it is the house rule, not a
+   candidate), so the one TEST switch is not needed for it.
+   Source: data/price.json from scripts/cvxmap/price_feed.py every 2 s (the one price owner; it also saves every
+   minute to the database). Header order: Live price -> Calculated live price -> Today's close -> Last close.
+   Header shows: the price, a chip "<name> · <source> · <age> s", the change vs Last close, and in grey the map's own
+   price as "Last pull price" with its age (the price the maths use). price.json older than 20 s or from another
+   day -> the header keeps the Last pull price and the chip says "price feed stale". */
+const TG_PX={d:null,busy:false,S:null,bookSrc:"",init:false};
+const PX_SRC={schwab:"Schwab",cvforge:"CVForge (FMP)",od:"optionsdata.ai",close:"close"};
+function pxF(v,d=2){ return v==null||!isFinite(v)?"–":Number(v).toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d}); }
+function tgPxSym(){ const d=TG_PX.d; if(!d||!d.syms) return null; const o=d.syms[st.sym]; if(!o||!o.header||o.header.px==null) return null;
+  const fileAge=Date.now()/1000-d.t, today=liveClock().date;
+  return {o,fileAge,ok:fileAge<20&&(!today||d.day===today)}; }
+function tgPxPullAge(){ const ts=st.live&&st.live.ts; if(!ts) return null; const t=Date.parse(ts); return isFinite(t)?Math.max(0,(Date.now()-t)/1000):null; }
+function tgPxHdr(S,book){ if(S!==undefined){ TG_PX.S=S; TG_PX.bookSrc=book&&book.src?book.src:""; } tgPxPaint(); }
+function tgPxPaint(){
+  const sp=document.getElementById("spot"), chip=document.getElementById("tgPxChip"), ce=document.getElementById("chg"); if(!sp||!chip) return;
+  const f=tgPxSym(), S=TG_PX.S, pa=tgPxPullAge();
+  const pull=S?`<span style="color:#8a94a3">· Last pull price ${pxF(S)}${pa!=null?" ("+Math.round(pa)+" s)":""} = map maths</span>`:"";
+  if(!f||!f.ok){ chip.innerHTML=` <span style="color:#8a94a3">price feed ${f?"stale":"waiting"} · header = Last pull price</span>`; return; }
+  const h=f.o.header, lc=f.o.last_close;
+  sp.textContent=pxF(h.px);
+  const live=h.name==="live", col=live?"#3ff0c0":h.name==="calculated_live"?"#ffcf5a":"#c9d4e3";
+  const age=h.age!=null?` · ${Math.round(h.age+f.fileAge)} s`:"";
+  chip.innerHTML=` <span style="color:${col};font-weight:800">${h.label||h.name}</span> <span style="color:#c9d4e3">· ${PX_SRC[h.src]||h.src||""}${age}</span> ${pull}`;
+  if(ce&&lc>0){ const c=h.px/lc-1; ce.textContent=`${c>=0?"+":""}${(100*c).toFixed(2)}% vs Last close${TG_PX.bookSrc?" · "+TG_PX.bookSrc:""}`; ce.className="chg "+(c>=0?"up":"dn"); }
 }
-function tgFsTick(){ if(!st.fsOn||TG_FS.busy) return; TG_FS.busy=true;
-  Promise.all([fetch("test/spot.json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).catch(()=>null),
-               Date.now()-TG_FS.at>9000?fetch("test/spot_tail.json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).catch(()=>null):Promise.resolve(undefined)])
-    .then(([d,t])=>{ if(d) TG_FS.d=d; if(t!==undefined){ TG_FS.at=Date.now(); if(t) TG_FS.tail=t; } tgFsPaint(); })
-    .finally(()=>{ TG_FS.busy=false; }); }
-function tgFsSync(){ const b=document.getElementById("tgFsBtn"); if(b) b.setAttribute("aria-pressed",st.fsOn); }
-function tgFsInit(){ const b=document.getElementById("tgFsBtn"); if(!b||b._fs) return; b._fs=1;
-  b.addEventListener("click",()=>{ st.fsOn=!st.fsOn; save("tgFsOn",st.fsOn?"1":"0"); tgFsSync(); if(st.fsOn){ TG_FS.at=0; tgFsTick(); } tgFsPaint(); });
-  tgFsSync(); setInterval(tgFsTick,2000); if(st.fsOn) tgFsTick(); }
+function tgPxTick(){ if(TG_PX.busy) return; TG_PX.busy=true;
+  fetch("price.json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).catch(()=>null)
+    .then(d=>{ if(d) TG_PX.d=d; tgPxPaint(); }).finally(()=>{ TG_PX.busy=false; }); }
+function tgPxInit(){ if(TG_PX.init) return; TG_PX.init=true; setInterval(tgPxTick,2000); tgPxTick(); }
 
 /* TEST DT - Day trade tab (2026-12-02). Mithil 12/02: "select best or top 5 early am before market open and then focus
    on them only" / "better to create that as a tab ... and live price". Display only.
@@ -6335,19 +6343,20 @@ function tgFsInit(){ const b=document.getElementById("tgFsBtn"); if(!b||b._fs) r
      daytrade.json  scripts/daytrade_live.py, every minute from the 09:29 pick: the 5 names, why each was picked, today's
                     1-minute closes, 30-min opening range, yesterday's high / low / close, day high / low, volume pace,
                     weekly call / put wall + hold / test read, today's events
-     spot.json      scripts/cvxmap/spot_feed.py every 2 s: .dt[SYM] = optionsdata.ai price (~1 s old) + spot_tail.json
-                    (last 10 min of 2-s ticks). Stale (> 20 s) -> the card falls back to the last 1-minute close.
+     price.json     scripts/cvxmap/price_feed.py every 2 s (2026-12-12, D18; was spot.json from the retired Fast spot):
+                    .syms[SYM].live = the Live price {px, src, age, fresh}. Not fresh / file > 20 s old -> the card
+                    falls back to the last 1-minute close.
    One card per name: live price + change vs yesterday's close, where price sits (vs 30-min range, yesterday's range),
-   and a 09:30-16:00 chart: 1-minute path, fast tail, OR hi / lo, PDH / PDL, call / put wall, event markers. */
-const TG_DT={d:null,s:null,tail:null,at:0,sAt:0,tAt:0,busy:false};
+   and a 09:30-16:00 chart: 1-minute path, OR hi / lo, PDH / PDL, call / put wall, event markers, Live price dot. */
+const TG_DT={d:null,s:null,at:0,sAt:0,busy:false};
 const DT_LONG=new Set(["or30_bo","pdh_bo","hod","fail_bd"]), DT_SHORT=new Set(["or30_bd","pdl_bd","lod","fail_bo"]);
 const DT_NAME={or30_bo:"above 30-min range",or30_bd:"below 30-min range",pdh_bo:"above yesterday's high",pdl_bd:"below yesterday's low",
   hod:"new day high",lod:"new day low",fail_bo:"breakout failed",fail_bd:"breakdown failed",wall_hold:"wall holding",wall_test:"wall tested"};
 function dtMin(iso){ const m=/T(\d\d):(\d\d)/.exec(iso||""); return m?(+m[1])*60+(+m[2]):null; }
 function dtF(v,d=2){ return v==null||!isFinite(v)?"–":Number(v).toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d}); }
 function dtLive(sym){ const s=TG_DT.s, n=TG_DT.d&&TG_DT.d.names.find(x=>x.symbol===sym);
-  const o=s&&s.dt&&s.dt[sym], age=s?Date.now()/1000-s.t+((o&&o.age)||0):1e9;
-  if(o&&o.px&&o.src!=="stale"&&age<20&&s.day===TG_DT.d.day) return {px:o.px,age,fast:true};
+  const o=s&&s.syms&&s.syms[sym]&&s.syms[sym].live, fa=s?Date.now()/1000-s.t:1e9, age=fa+((o&&o.age)||0);
+  if(o&&o.px&&o.fresh&&fa<20&&s.day===TG_DT.d.day) return {px:o.px,age,fast:true,src:o.src};
   return n&&n.price?{px:n.price,age:null,fast:false}:null; }
 function dtWhere(n,px){ const t=[]; const o=n.or30;
   if(o&&px!=null) t.push(px>o[0]?["above OR","#3fd07f"]:px<o[1]?["below OR","#ff6b6b"]:["inside OR","#c9d4e3"]);
@@ -6369,7 +6378,7 @@ function dtShell(){ const root=document.getElementById("tgDtRoot"); if(!root) re
   return root; }
 function dtChart(cv,n,live){ const {ctx,w,h}=fitCanvas(cv); ctx.clearRect(0,0,w,h);
   const pl=8,pr=74,pt=10,pb=20, x0=pl, x1=w-pr, t0=570, t1=960, X=t=>x0+(t-t0)/(t1-t0)*(x1-x0);
-  const bars=n.bars||[], tail=(TG_DT.tail&&TG_DT.tail.tail&&TG_DT.tail.tail[n.symbol])||[];
+  const bars=n.bars||[];
   const px=[...bars.map(b=>b[1]),...(live?[live.px]:[])]; if(!px.length){ ctx.fillStyle="#8a94a3"; ctx.font="14px system-ui"; ctx.fillText("no prices yet",x0+6,h/2); return; }
   let lo=Math.min(...px), hi=Math.max(...px); const ref=px[px.length-1], near=v=>v&&Math.abs(v/ref-1)<0.03;
   const lv=[]; const o=n.or30;
@@ -6385,35 +6394,33 @@ function dtChart(cv,n,live){ const {ctx,w,h}=fitCanvas(cv); ctx.clearRect(0,0,w,
   const tags=[];
   for(const [v,lb,c,dash] of lv){ if(!(v>lo&&v<hi)) continue; ctx.setLineDash(dash); ctx.strokeStyle=c; ctx.lineWidth=1.2; ctx.beginPath(); ctx.moveTo(x0,Y(v)); ctx.lineTo(x1,Y(v)); ctx.stroke(); ctx.setLineDash([]); tags.push([Y(v),lb+" "+dtF(v),c]); }
   ctx.strokeStyle="#c9d4e3"; ctx.lineWidth=1.6; polyline(ctx,bars.map(b=>[X(b[0]),Y(b[1])]));
-  if(live&&live.fast&&tail.length>1){ ctx.strokeStyle="#3ff0c0"; ctx.lineWidth=2; polyline(ctx,tail.map(p=>[X(p[0]),Y(p[1])])); }
   for(const e of (TG_DT.d.events||[])){ if(e.symbol!==n.symbol||e.price==null) continue; const m=dtMin(e.ts); if(m==null) continue;
     const x=X(m), y=Y(e.price), up=DT_LONG.has(e.kind), dn=DT_SHORT.has(e.kind); if(!up&&!dn) continue;
     ctx.fillStyle=e.kind.startsWith("fail")?"#ffb347":up?"#3fd07f":"#ff6b6b"; ctx.beginPath();
     if(up){ ctx.moveTo(x,y+3); ctx.lineTo(x-5,y+11); ctx.lineTo(x+5,y+11); } else { ctx.moveTo(x,y-3); ctx.lineTo(x-5,y-11); ctx.lineTo(x+5,y-11); } ctx.fill(); }
-  if(live){ const lastT=live.fast&&tail.length?tail[tail.length-1][0]:(bars.length?bars[bars.length-1][0]:570);
+  if(live){ const lastT=bars.length?bars[bars.length-1][0]:570;
     ctx.fillStyle=live.fast?"#3ff0c0":"#c9d4e3"; ctx.beginPath(); ctx.arc(Math.min(X(lastT),x1-3),Y(live.px),4,0,Math.PI*2); ctx.fill();
     tags.push([Y(live.px),dtF(live.px),live.fast?"#3ff0c0":"#c9d4e3",1]); }
   tags.sort((a,b)=>a[0]-b[0]); let last=-99; ctx.font="bold 11px system-ui";
   for(const t of tags){ let y=Math.max(t[0],last+12); last=y; ctx.fillStyle="#0b0f14"; ctx.fillRect(x1+2,y-7,pr-3,13); ctx.fillStyle=t[2]; ctx.fillText(t[1],x1+5,y+4); } }
 function tgDtRender(){ const root=dtShell(); if(!root||!TG_DT.d) return; const d=TG_DT.d;
   const hd=document.getElementById("dtHead"); const s=TG_DT.s, sAge=s?Date.now()/1000-s.t:null;
-  if(hd) hd.innerHTML=`<b>Day trade</b> <span>top ${d.names.length} picked at the 09:29 start · levels updated ${String(d.ts).slice(11,16)} ET · live ${sAge!=null&&sAge<20&&s.day===d.day?`<b style="color:#3ff0c0">⚡ ${Math.round(sAge)}s</b>`:'<span style="color:#8a94a3">1-min (fast price off)</span>'}</span>`;
+  if(hd) hd.innerHTML=`<b>Day trade</b> <span>top ${d.names.length} picked at the 09:29 start · levels updated ${String(d.ts).slice(11,16)} ET · price ${sAge!=null&&sAge<20&&s.day===d.day?`<b style="color:#3ff0c0">Live price ${Math.round(sAge)} s</b>`:'<span style="color:#8a94a3">last 1-min close (price feed off)</span>'}</span>`;
   for(const n of d.names){ const L=dtLive(n.symbol), px=L&&L.px;
     const e1=document.getElementById("dtPx_"+n.symbol); if(e1){ e1.textContent=dtF(px); e1.style.color=L&&L.fast?"#3ff0c0":"#f2f5f8"; }
     const e2=document.getElementById("dtChg_"+n.symbol); if(e2&&px&&n.prev_close){ const c=px/n.prev_close-1; e2.textContent=(c>=0?"+":"")+(100*c).toFixed(2)+"%"; e2.style.color=c>=0?"#3fd07f":"#ff6b6b"; }
-    const e3=document.getElementById("dtAge_"+n.symbol); if(e3) e3.textContent=L?(L.fast?`⚡ ${Math.round(L.age)}s`:"1-min"):"";
+    const e3=document.getElementById("dtAge_"+n.symbol); if(e3) e3.textContent=L?(L.fast?`Live · ${({schwab:"Schwab",cvforge:"CVForge",od:"optionsdata.ai"})[L.src]||L.src||""} ${Math.round(L.age)} s`:"1-min"):"";
     const e4=document.getElementById("dtTags_"+n.symbol); if(e4) e4.innerHTML=dtWhere(n,px)+(n.relvol!=null?`<span class="dtchip">vol x${dtF(n.relvol,1)}</span>`:"")+`<span class="dtwall">${dtWall(n)}</span>`;
     const cv=document.getElementById("dtC_"+n.symbol); if(cv) try{ dtChart(cv,n,L); }catch(err){ console.error(err); } }
   const ul=document.getElementById("dtEv"); if(ul) ul.innerHTML=(d.events||[]).slice(-25).reverse().map(e=>`<li><span class="dtt">${String(e.ts).slice(11,16)}</span> <b>${e.symbol}</b> <span style="color:${DT_LONG.has(e.kind)?"#3fd07f":DT_SHORT.has(e.kind)?"#ff6b6b":"#ffb347"}">${DT_NAME[e.kind]||e.kind}</span> ${dtF(e.price)} <span class="dtsub">${(e.detail||"").replace(/</g,"&lt;")}</span></li>`).join("")||'<li class="dtsub">none yet</li>'; }
 function tgDtTick(){ if(st.tab!=="dtrade"||TG_DT.busy) return; TG_DT.busy=true; const now=Date.now();
   const j=u=>fetch(u,{cache:"no-cache"}).then(r=>r.ok?r.json():null).catch(()=>null);
-  Promise.all([now-TG_DT.at>15000?j("test/daytrade.json"):Promise.resolve(undefined), j("test/spot.json"),
-               now-TG_DT.tAt>8000?j("test/spot_tail.json"):Promise.resolve(undefined)])
-    .then(([d,s,t])=>{ if(d!==undefined){ TG_DT.at=now; if(d&&(!TG_DT.d||d.day>=TG_DT.d.day)) TG_DT.d=d; } if(s) TG_DT.s=s; if(t!==undefined){ TG_DT.tAt=now; if(t) TG_DT.tail=t; } tgDtRender(); })
+  Promise.all([now-TG_DT.at>15000?j("test/daytrade.json"):Promise.resolve(undefined), j("price.json")])
+    .then(([d,s])=>{ if(d!==undefined){ TG_DT.at=now; if(d&&(!TG_DT.d||d.day>=TG_DT.d.day)) TG_DT.d=d; } if(s) TG_DT.s=s; tgDtRender(); })
     .finally(()=>{ TG_DT.busy=false; }); }
 function tgDtInit(){ if(TG_DT.init) return; TG_DT.init=1; setInterval(tgDtTick,2000);
   window.addEventListener("resize",()=>{ if(st.tab==="dtrade") tgDtRender(); }); }
-function tgDtShow(){ TG_DT.at=0; TG_DT.tAt=0; tgDtTick(); tgDtRender(); }
+function tgDtShow(){ TG_DT.at=0; tgDtTick(); tgDtRender(); }
 
 /* TEST GB1 - Building strike (2026-12-02, rule gb1-v0). Display only: no map number changes.
    Mithil 12/02: TholviGex-style "max change GEX" + build / unwind on our cockpit, plus a zero-gamma line he can see.
@@ -6647,7 +6654,7 @@ function greekCol(kind, rows, S, ty, cm){ // one price point: sum over strikes
    w(t) = 1 + 1.5·e^(−x/30) + e^(−(390−x)/45), x = minutes after 9:30. Future columns of the map use the share of
    the day's variance still to come instead of the share of clock time; charm is scaled by the rate now vs the
    average rate left. Off = calendar clock (unchanged). */
-const VCW=(()=>{ const w=[]; for(let m=0;m<=960;m++){ const x=Math.max(0,Math.min(390,m-570)); w.push(m<570?1:1+1.5*Math.exp(-x/30)+Math.exp(-(390-x)/45)); }
+const VCW=(()=>{ const w=[]; for(let m=0;m<=960;m++){ w.push(houseVarW(m)); }   /* TEST 2026-12-13: curve from defs.py D19 */
   const R=new Array(962).fill(0); for(let m=959;m>=0;m--) R[m]=R[m+1]+w[m]; return {w,R}; })();
 function vcRem(t){ const m=Math.max(0,Math.min(959,Math.round(t))); return VCW.R[m]; }
 function vcRate(t){ const m=Math.max(0,Math.min(959,Math.round(t))); const left=Math.max(MAP_T1-m,1); return VCW.w[m]*left/Math.max(vcRem(m),1e-9); }
@@ -11686,20 +11693,28 @@ function setTG(id,v){ TG[id]=v; tgApply(); tgSave(); clearCaches(); post("note",
    (Smile path = SG shadow + E2 smooth beta, D4 real 5-min charm, the vanna / charm zero line, the New defs card);
    OFF = production maths exactly. Each candidate is still scored on its own in the background (TG_CFGS read-outs,
    goal_board.py), whether or not the switch is on. */
+/* 2026-12-13 (Mithil 14:23 "on test cockpit we should change and replaced with new with ? toggle to switch to old or
+   original"; 15:15 "var clock, remove that button in test and make it on by default"): the test MAP is the STANDARD by
+   default = every agreed candidate (Smile path, real 5-min charm, zero line, New defs card) + the var clock (curve from
+   trading_intel/greeks/defs.py via house_consts.js). The one switch is now "Original": ON = the main cockpit's MAP
+   exactly (all candidates off, var clock off). Saved per browser; a new browser starts on the standard. */
 function testOn(){ return Object.entries(TG_TEST_SET).every(([k,v])=>TG[k]===v); }
 function setTest(on){ for(const [id] of TG_DEF) TG[id]=false; if(on) Object.assign(TG,TG_TEST_SET); tgApply(); tgSave(); clearCaches();
+  st.clockVar=!!on&&!!HOUSE.VAR_CLOCK_ON.test; save("clockVar",st.clockVar?"1":"0"); save("tgMode",on?"std":"orig");
   st.zeroR=!!on; save("tgZeroR",on?"1":"0"); try{ tgZeroSync(); }catch(e){}
   st.sdOn=!!on; save("tgSdOn",on?"1":"0"); try{ tgSdSync(); TG_SD.at=0; tgSdTick(); }catch(e){}
-  post("note",Object.assign({type:"test_switch",value:!!on},ctx())); render(); draw(); }
+  post("note",Object.assign({type:"test_switch",value:!!on,mode:on?"standard":"original"},ctx())); render(); draw(); }
+if(load("tgMode","std")==="std"&&!testOn()) setTest(true); else if(load("tgMode","std")==="std") { st.clockVar=!!HOUSE.VAR_CLOCK_ON.test; }
 function allOff(){ setTest(false); }
 function stats(){ const p=[];
-  if(testOn()) p.push("ON: Smile path (shadow + smooth β) · real 5-min charm · vanna / charm zero line · New defs card");
+  if(testOn()) p.push("STANDARD: Smile path (shadow + smooth β) · real 5-min charm · var clock · vanna / charm zero line · New defs card");
+  else p.push("ORIGINAL: the main cockpit's MAP exactly");
   p.push("every candidate is scored in the background every 15 min, switch on or off");
   return p.join(" · "); }
 function draw(){ const on=testOn();
   bar.innerHTML=`<div class="tg1"><b class="tgt">TEST COCKPIT</b>
-    <button class="tgb tgmain${on?" on":""}" id="tgMain" title="ON = all goal candidates together: Smile path (shadow + smooth β), real 5-min charm, the vanna / charm zero line and the New defs card. OFF = production maths exactly.">TEST <b>${on?"ON":"OFF"}</b></button>
-    <span>${on?"test maths on":"production maths (switch off)"}</span>
+    <button class="tgb tgmain${on?"":" on"}" id="tgMain" title="Original OFF (default) = the STANDARD map: Smile path (shadow + smooth β), real 5-min charm, the var clock, the vanna / charm zero line and the New defs card. Original ON = the main cockpit's MAP exactly.">Original <b>${on?"OFF":"ON"}</b></button>
+    <span>${on?"standard maths":"original maths (= main cockpit)"}</span>
     <a class="tgprod" href="test/board.html" target="_blank">Goal board</a> <a class="tgprod" href="${prodURL}">Open production page (8899)</a>
     <span class="tgnote"><input id="tgRead" type="text" maxlength="400" placeholder="My read now (saved with the time and the switch)"><button id="tgReadBtn">Save read</button><span id="tgReadOk"></span></span></div>
     <div class="tg3" id="tgStats">${stats()}</div>`;
@@ -11722,7 +11737,7 @@ async function readout(){ if(busy||!st.live||!st.live.SPX) return; const c=liveC
   finally{ busy=false; } }
 setInterval(readout,20000); setTimeout(readout,5000);
 try{ tgZeroSync(); }catch(e){}   // 2026-11-13 Zero line button
-try{ tgFsInit(); }catch(e){}   // 2026-12-01 Fast spot v2
+try{ tgPxInit(); }catch(e){}   // 2026-12-12 D18 header price (replaced Fast spot)
 try{ tgGbInit(); }catch(e){}   // 2026-12-02 GB1 building strike
 try{ tgBrInit(); }catch(e){}   // 2026-12-07 BR book read
 try{ tgSdInit(); }catch(e){}   // 2026-12-12 SD new definitions

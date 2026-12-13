@@ -75,8 +75,7 @@ def spot_on(session: Session, d: date) -> float | None:
 
 _CLOSE_SQL = (
     "SELECT close FROM quotes_daily WHERE symbol = 'SPX' AND date = :d AND close IS NOT NULL",
-    "SELECT close FROM bars_1m WHERE symbol = 'SPX' AND ts >= :d AND ts < :d1 AND close IS NOT NULL "
-    "AND ts <= :dc ORDER BY ts DESC LIMIT 1",
+    "BARS",   # 2026-12-13: last SPX 1-min bar of d up to the close, from prices.minute_bars (house source order)
     "SELECT spot FROM oi_chain_daily WHERE symbol = 'SPX' AND ts >= :d AND ts < :d1 AND spot IS NOT NULL "
     "ORDER BY ts DESC LIMIT 1",
     "SELECT close FROM equity_bars WHERE symbol IN ('SPX', '^SPX', '^GSPC') AND date = :d AND close IS NOT NULL",
@@ -93,7 +92,14 @@ def close_on(session: Session, d: date) -> float | None:
     args = {"d": d, "d1": d + timedelta(days=1), "dc": datetime.combine(d, time(16, 0, 59))}
     for q in _CLOSE_SQL:
         try:
-            v = session.execute(text(q), args).scalar()
+            if q == "BARS":
+                from trading_intel.market.prices import minute_bars
+
+                bb = minute_bars(session, "SPX", datetime.combine(d, time(0)), args["dc"], inclusive_end=True)
+                bb = [b for b in bb if b["close"] is not None]
+                v = bb[-1]["close"] if bb else None
+            else:
+                v = session.execute(text(q), args).scalar()
         except Exception:
             session.rollback()
             continue

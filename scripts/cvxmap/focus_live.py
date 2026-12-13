@@ -229,17 +229,15 @@ def day_open(sym, today):
     """The 09:30 open from bars_1m (the chain bank's 1-minute bars), for a name added after the open - otherwise
     its first live spot would be shown as "the open". None when not there yet (first spot is used, as before)."""
     try:
-        from sqlalchemy import select
-        from trading_intel.memory.models_flow import Bars1m
+        from trading_intel.market.prices import minute_bars   # 2026-12-13: house source order
         if "sf" not in _DB:
             from trading_intel.config import get_settings
             from trading_intel.memory.db import make_session_factory
             _DB["sf"] = make_session_factory(get_settings())
         t0 = datetime.datetime.combine(today, datetime.time(9, 30))
         with _DB["sf"]() as s:
-            v = s.execute(select(Bars1m.open).where(Bars1m.symbol == sym, Bars1m.ts >= t0,
-                                                    Bars1m.ts < t0 + datetime.timedelta(minutes=5))
-                          .order_by(Bars1m.ts).limit(1)).scalar_one_or_none()
+            bb = minute_bars(s, sym, t0, t0 + datetime.timedelta(minutes=5))
+            v = bb[0]["open"] if bb else None
         return float(v) if v else None
     except Exception as exc:
         log("open %s: %s" % (sym, str(exc)[:100]))

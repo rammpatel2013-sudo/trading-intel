@@ -15,8 +15,11 @@ stalled) is written with "stale": true and is not scored.
 
     python replay_readouts.py --date 2026-12-11          one day
     python replay_readouts.py --missing                  every archived day without a replay file (backfill)
-    python replay_readouts.py --watch                    container mode: after each session close (16:25 ET) replay the day
-                                                         and any archived day still missing (backfill); 0 vendor calls
+    python replay_readouts.py --watch                    container mode: every night at 23:30 ET (CPU idle) replay the day
+                                                         and any archived day still missing (backfill), then the goal
+                                                         board + Telegram line, then health_report.nightly (page levels
+                                                         to sd_levels, lateness line, Friday backup-map report); 0
+                                                         vendor calls
 Needs: playwright + Chromium (the official playwright image), the test server reachable at --page.
 """
 import argparse, datetime as dt, gzip, json, os, re, sys, time
@@ -158,13 +161,16 @@ def _et_now():
         return dt.datetime.utcnow() - dt.timedelta(hours=5)
 
 
+RUN_AT = (23, 30)   # 2026-12-12 (Mithil: the NAS limit is CPU): replays run when the box is idle, after cvx replay / letters
+
+
 def watch(page_url: str):
-    """Container loop: once a day after 16:25 ET replay today (and any missing day), then the goal board."""
+    """Container loop: once a day after 23:30 ET replay today (and any missing day), then build the goal board."""
     done = None
     while True:
         n = _et_now()
         day = n.strftime("%Y%m%d")
-        if n.hour * 60 + n.minute >= 16 * 60 + 25 and done != day:
+        if n.hour * 60 + n.minute >= RUN_AT[0] * 60 + RUN_AT[1] and done != day:
             done = day
             todo = [d for d in archived_days() if not (OUTD / f"readouts_{d}.jsonl").is_file() or d == day]
             for d in todo:
@@ -172,7 +178,16 @@ def watch(page_url: str):
                     print(dt.datetime.now().isoformat(timespec="seconds"), "replay", d, replay_day(d, page_url), flush=True)
                 except Exception as e:
                     print("replay error", d, e, flush=True)
-            # the goal board runs in the test server (serve_cvx_test.py archiver, 17:20 ET) - it needs the repo's python deps
+            try:   # the trading-intel image carries the repo + playwright, so the board is built right here
+                import goal_board
+                goal_board.main([])
+            except Exception as e:
+                print("goal_board error", e, flush=True)
+            try:   # 2026-12-13 MAP health: page levels -> sd_levels, lateness line, Friday backup-map report
+                import health_report
+                print("health", health_report.nightly(day), flush=True)
+            except Exception as e:
+                print("health_report error", e, flush=True)
         time.sleep(60)
 
 

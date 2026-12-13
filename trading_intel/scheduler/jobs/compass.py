@@ -94,21 +94,17 @@ def collect(session: Session, settings: Settings, day: date) -> dict:
 
 # ── auction ────────────────────────────────────────────────────────────
 def _bars_day(session: Session, day: date, symbols: list[str] | None = None) -> pd.DataFrame:
-    from trading_intel.memory.models_flow import Bars1m
+    from trading_intel.market.prices import minute_bars   # 2026-12-13: one bar per minute (house source order)
 
     t0, t1 = datetime.combine(day, RTH[0]), datetime.combine(day, RTH[1])
-    q = select(Bars1m.symbol, Bars1m.ts, Bars1m.open, Bars1m.high, Bars1m.low, Bars1m.close, Bars1m.volume,
-               Bars1m.source).where(Bars1m.ts >= t0, Bars1m.ts < t1)
-    if symbols:
-        q = q.where(Bars1m.symbol.in_(symbols))
-    df = pd.DataFrame(session.execute(q).all(),
+    bars = minute_bars(session, symbols or None, t0, t1)
+    df = pd.DataFrame([{"symbol": b["symbol"], "ts": b["ts"], "open": b["open"], "high": b["high"], "low": b["low"],
+                        "close": b["close"], "volume": b["volume"], "source": b["src"]} for b in bars],
                       columns=["symbol", "ts", "open", "high", "low", "close", "volume", "source"])
     if df.empty:
         return df
     df["ts"] = pd.to_datetime(df["ts"])
-    # one source per minute (fmp first; the bars are the same vendor feed in both writers)
-    df = df.sort_values(["symbol", "ts", "source"]).drop_duplicates(["symbol", "ts"])
-    return df
+    return df.sort_values(["symbol", "ts"])
 
 
 AUC_TEXT = ("day_type", "open_vs_value", "close_vs_value", "poor_high", "poor_low")
@@ -132,7 +128,8 @@ def run_auction(session: Session, day: date) -> dict:
         a = C.auction(g, prior.get(sym))
         if not a:
             continue
-        rows.append({"symbol": sym, "date": day, "auc_minutes": a.get("n_minutes"),
+        rows.append({"symbol": sym, "date": day, "auc_minutes": a.get("n_minutes"), "auc_method": a.get("method"),
+                     "tpo_poc": _f(a.get("tpo_poc")), "tpo_vah": _f(a.get("tpo_vah")), "tpo_val": _f(a.get("tpo_val")),
                      **{k: a[k] for k in AUC_TEXT}, **{col: _f(a[k]) for k, col in AUCTION_COLS.items()}})
     n = upsert(session, CompassDaily, rows, ["symbol", "date"])
     return {"names": n}

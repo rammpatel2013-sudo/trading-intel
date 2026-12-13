@@ -35,7 +35,6 @@ BS_COPIES = {
     "trading_intel/equity/trade_card.py",
     "trading_intel/greeks/black_scholes.py",
     "trading_intel/greeks/delta_flip.py",
-    "trading_intel/greeks/flip_point.py",
     "trading_intel/market/clean_book.py",
     "trading_intel/market/clean_iv.py",
     "trading_intel/market/close_paper.py",

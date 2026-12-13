@@ -33,9 +33,19 @@ def _gamma(spot: np.ndarray | float, k: np.ndarray, t: np.ndarray, iv: np.ndarra
     return np.exp(-0.5 * d1 * d1) / (math.sqrt(2 * math.pi) * s * sd)
 
 
+def _t_close(expiry: date, asof: date) -> float:
+    """House clock (defs D1, 2026-12-13): minutes from the chain day's close to the contract's settlement (16:00,
+    13:00 on a half day). Was whole days (floor half a day) - same for ordinary days, wrong on half days."""
+    from trading_intel.greeks.defs import years_to_settlement
+    from trading_intel.timeutils import session_close
+
+    t = years_to_settlement(expiry, datetime.combine(asof, session_close(asof)), "PM")
+    return t if t is not None else 0.5 / 365.0
+
+
 def _arrays(rows: Sequence[dict], asof: date) -> dict[str, np.ndarray]:
     k = np.array([float(r["strike"]) for r in rows])
-    t = np.array([max((r["expiry"] - asof).days, 0.5) / 365.0 for r in rows])
+    t = np.array([_t_close(r["expiry"], asof) for r in rows])
     iv = np.array([float(r["iv"]) if r.get("iv") and 0.01 < float(r["iv"]) < 3 else np.nan for r in rows])
     q = np.array([float(r.get("oi") or 0) + float(r.get("volume") or 0) for r in rows])
     sign = np.array([1.0 if r["cp"] == "C" else -1.0 for r in rows])
@@ -206,7 +216,7 @@ def term(rows: Sequence[dict], spot: float, asof: date, n: int = 10) -> list[dic
         a = atm(ex, spot)
         if not a or not a.get("iv"):
             continue
-        t = max((e - asof).days, 0.5) / 365.0
+        t = _t_close(e, asof)
         fwd = None
         if prev is not None and t > prev[0]:
             var = (a["iv"] ** 2 * t - prev[1] ** 2 * prev[0]) / (t - prev[0])

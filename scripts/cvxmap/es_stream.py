@@ -53,6 +53,11 @@ from trading_intel.timeutils import eastern_now, is_trading_session  # noqa: E40
 
 KEYS = ["/ES", "/NQ"]
 SYMS = [ss.our_symbol(k) for k in KEYS]
+# 2026-12-13 (one build, Stage 1): stock / ETF 1-minute bars WITH volume on the same Schwab socket (CHART_EQUITY),
+# saved to bars_1m source 'schwab' - the first source in the house bar order (prices.minute_bars). Optional: if Schwab
+# refuses it, ES / NQ carry on. Names: SCHWAB_EQ_BARS (comma list), default the index ETFs. Today's earlier minutes
+# (pre-market included) come from one /pricehistory call per name at start-up and after a reconnect.
+EQ_KEYS = [k.strip().upper() for k in os.environ.get("SCHWAB_EQ_BARS", "SPY,QQQ,IWM,DIA").split(",") if k.strip()]
 STOP_AT = dtime(17, 0)
 WRITE_S = 5.0
 OUT = os.path.join(DASH, "es_live.json")
@@ -230,6 +235,13 @@ class Collector:
                 self.bars[r["symbol"]][r["ts"]] = r
             self.pend_bars.extend(rows)
             log(f"history {k}: {len(rows)} bars")
+        for k in EQ_KEYS:          # optional: a failure here never stops ES / NQ
+            try:
+                rows = ss.equity_history_1m(http, token, k)
+                self.pend_bars.extend(rows)
+                log(f"history {k}: {len(rows)} bars (stock)")
+            except Exception as exc:  # noqa: BLE001
+                log(f"history {k} (stock) failed: {type(exc).__name__}: {str(exc)[:120]}")
 
     async def on_events(self, evs: list[dict]) -> bool:
         now = eastern_now()
@@ -240,6 +252,11 @@ class Collector:
             elif e["kind"] == "bar" and e["row"]["symbol"] in self.bars:
                 self.bars[e["row"]["symbol"]][e["row"]["ts"]] = e["row"]
                 self.pend_bars.append(e["row"])
+            elif e["kind"] == "eqbar":
+                self.pend_bars.append(e["row"])
+                self.n_eq_bars = getattr(self, "n_eq_bars", 0) + 1
+            elif e["kind"] == "optional_refused":
+                log(f"Schwab refused {e['service']} (code {e['code']}) - stock bars off, ES / NQ unaffected")
         self._flush(sec)
         if time.monotonic() - self.last_write >= WRITE_S:
             self.status = "live"
@@ -321,7 +338,7 @@ def run(once: bool = False) -> int:
                 col.status = "connecting"
                 col.write(eastern_now())
                 log("stream: connecting")
-                asyncio.run(ss.stream(si, token, KEYS, gate))
+                asyncio.run(ss.stream(si, token, KEYS, gate, eq_keys=EQ_KEYS))
                 if once or eastern_now().time() >= STOP_AT:
                     break
                 delay = 5.0
@@ -342,7 +359,7 @@ def run(once: bool = False) -> int:
                 time.sleep(delay)
                 delay = min(delay * 2, 120.0)
     col.close("closed (17:00)" if not once else "test run")
-    log(f"es_stream: done, {col.n_secs} seconds written this run")
+    log(f"es_stream: done, {col.n_secs} seconds written this run, {getattr(col, 'n_eq_bars', 0)} stock bars streamed")
     if once:
         js = json.load(open(OUT, encoding="utf-8"))
         for s, b in js["symbols"].items():

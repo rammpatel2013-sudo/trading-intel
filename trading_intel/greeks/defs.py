@@ -20,6 +20,8 @@ Loaders that need the DB (the live rate) live at the bottom and are the ONE plac
     D10 book_expiries             0dte / next / week (to Friday) / month (to the monthly expiry) / all
     D12 expected_move             S x IV_H x sqrt(N / 252), N = trading sessions incl. overnight
     D14-D17 vomma / speed / zomma / max |GEX| level (not a pin)
+    D19 units + time of day       charm per 5 min intraday / per day stored, vanna per vol pt, last smooth column
+                                  15:45-15:50, var clock curve (ON in the test cockpit, OFF on main) - 2026-12-13
 
 Positioning label (Mithil 12/12): OI + volume = "activity" - a house proxy, NOT observed dealer inventory.
 Sign convention: calls +, puts - (an assumption; the map says "modeled gamma").
@@ -578,6 +580,51 @@ def load_rate_curve(session, asof: date) -> RateCurve:
         return LAST_RESORT
     old = newest is None or (asof - newest).days > 5
     return RateCurve(tuple(pts), "FRED " + ",".join(s for s, _ in CURVE_SERIES), newest, old)
+
+
+# ===================================================================== D19 units + time of day (2026-12-13)
+# Mithil 12/13 15:12: "make sure we create a standard definition so once we change our mind we can change at one
+# place only"; 15:15 "var clock, remove that button in test and make it on by default". The cockpit pages get these
+# through scripts/cvxmap/house_consts.js, generated from this block by scripts/cvxmap/gen_house_consts.py (a test
+# fails when the file is stale). No other file may write these numbers (tests/greeks/test_house_consts.py).
+CHARM_UNIT_INTRADAY_MIN = 5.0        # every intraday charm number: dealer delta per 5 minutes (the MAP's unit)
+CHARM_UNIT_DAILY_DAYS = 1.0          # stored daily totals only (CHEX per calendar day)
+VANNA_UNIT_VOL_PTS = 1.0             # vanna: delta change per 1 IV point
+LAST_SMOOTH_COLUMN = (time(15, 45), time(15, 50))   # "into the close" read: not the 16:00 edge
+VAR_CLOCK = {"open_min": 570, "session_min": 390, "open_amp": 1.5, "open_tau": 30.0, "close_amp": 1.0,
+             "close_tau": 45.0}
+VAR_CLOCK_ON = {"test": True, "main": False}
+
+
+def var_clock_weight(minute_of_day: float) -> float:
+    """D19. How busy the market is at this minute vs lunch (= 1): w = 1 + 1.5 e^(-x/30) + e^(-(390-x)/45), x =
+    minutes after 09:30 (clamped to the session). Outside the session 1."""
+    v = VAR_CLOCK
+    m = float(minute_of_day)
+    if m < v["open_min"]:
+        return 1.0
+    x = max(0.0, min(v["session_min"], m - v["open_min"]))
+    return 1.0 + v["open_amp"] * math.exp(-x / v["open_tau"]) + v["close_amp"] * math.exp(
+        -(v["session_min"] - x) / v["close_tau"])
+
+
+def charm_per_unit(charm_per_year, unit: str = "intraday"):
+    """D19. Per-year charm (D4) -> the house unit: 'intraday' = per 5 minutes, 'daily' = per calendar day."""
+    c = np.asarray(charm_per_year, float)
+    if unit == "intraday":
+        return c * CHARM_UNIT_INTRADAY_MIN / MIN_PER_YEAR
+    if unit == "daily":
+        return c * CHARM_UNIT_DAILY_DAYS / 365.0
+    raise ValueError(f"unknown charm unit {unit!r}")
+
+
+def house_consts() -> dict:
+    """D19 constants for the pages (scripts/cvxmap/house_consts.js)."""
+    a, b = LAST_SMOOTH_COLUMN
+    return {"CHARM_UNIT_INTRADAY_MIN": CHARM_UNIT_INTRADAY_MIN, "CHARM_UNIT_DAILY_DAYS": CHARM_UNIT_DAILY_DAYS,
+            "VANNA_UNIT_VOL_PTS": VANNA_UNIT_VOL_PTS, "LAST_SMOOTH_FROM_MIN": a.hour * 60 + a.minute,
+            "LAST_SMOOTH_TO_MIN": b.hour * 60 + b.minute, "VAR_CLOCK": dict(VAR_CLOCK),
+            "VAR_CLOCK_ON": dict(VAR_CLOCK_ON), "MIN_PER_YEAR": MIN_PER_YEAR}
 
 
 __all__ = [n for n in dir() if not n.startswith("_") and n not in ("annotations", "math", "np")]

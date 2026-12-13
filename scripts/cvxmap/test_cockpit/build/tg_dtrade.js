@@ -4,19 +4,20 @@
      daytrade.json  scripts/daytrade_live.py, every minute from the 09:29 pick: the 5 names, why each was picked, today's
                     1-minute closes, 30-min opening range, yesterday's high / low / close, day high / low, volume pace,
                     weekly call / put wall + hold / test read, today's events
-     spot.json      scripts/cvxmap/spot_feed.py every 2 s: .dt[SYM] = optionsdata.ai price (~1 s old) + spot_tail.json
-                    (last 10 min of 2-s ticks). Stale (> 20 s) -> the card falls back to the last 1-minute close.
+     price.json     scripts/cvxmap/price_feed.py every 2 s (2026-12-12, D18; was spot.json from the retired Fast spot):
+                    .syms[SYM].live = the Live price {px, src, age, fresh}. Not fresh / file > 20 s old -> the card
+                    falls back to the last 1-minute close.
    One card per name: live price + change vs yesterday's close, where price sits (vs 30-min range, yesterday's range),
-   and a 09:30-16:00 chart: 1-minute path, fast tail, OR hi / lo, PDH / PDL, call / put wall, event markers. */
-const TG_DT={d:null,s:null,tail:null,at:0,sAt:0,tAt:0,busy:false};
+   and a 09:30-16:00 chart: 1-minute path, OR hi / lo, PDH / PDL, call / put wall, event markers, Live price dot. */
+const TG_DT={d:null,s:null,at:0,sAt:0,busy:false};
 const DT_LONG=new Set(["or30_bo","pdh_bo","hod","fail_bd"]), DT_SHORT=new Set(["or30_bd","pdl_bd","lod","fail_bo"]);
 const DT_NAME={or30_bo:"above 30-min range",or30_bd:"below 30-min range",pdh_bo:"above yesterday's high",pdl_bd:"below yesterday's low",
   hod:"new day high",lod:"new day low",fail_bo:"breakout failed",fail_bd:"breakdown failed",wall_hold:"wall holding",wall_test:"wall tested"};
 function dtMin(iso){ const m=/T(\d\d):(\d\d)/.exec(iso||""); return m?(+m[1])*60+(+m[2]):null; }
 function dtF(v,d=2){ return v==null||!isFinite(v)?"–":Number(v).toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d}); }
 function dtLive(sym){ const s=TG_DT.s, n=TG_DT.d&&TG_DT.d.names.find(x=>x.symbol===sym);
-  const o=s&&s.dt&&s.dt[sym], age=s?Date.now()/1000-s.t+((o&&o.age)||0):1e9;
-  if(o&&o.px&&o.src!=="stale"&&age<20&&s.day===TG_DT.d.day) return {px:o.px,age,fast:true};
+  const o=s&&s.syms&&s.syms[sym]&&s.syms[sym].live, fa=s?Date.now()/1000-s.t:1e9, age=fa+((o&&o.age)||0);
+  if(o&&o.px&&o.fresh&&fa<20&&s.day===TG_DT.d.day) return {px:o.px,age,fast:true,src:o.src};
   return n&&n.price?{px:n.price,age:null,fast:false}:null; }
 function dtWhere(n,px){ const t=[]; const o=n.or30;
   if(o&&px!=null) t.push(px>o[0]?["above OR","#3fd07f"]:px<o[1]?["below OR","#ff6b6b"]:["inside OR","#c9d4e3"]);
@@ -38,7 +39,7 @@ function dtShell(){ const root=document.getElementById("tgDtRoot"); if(!root) re
   return root; }
 function dtChart(cv,n,live){ const {ctx,w,h}=fitCanvas(cv); ctx.clearRect(0,0,w,h);
   const pl=8,pr=74,pt=10,pb=20, x0=pl, x1=w-pr, t0=570, t1=960, X=t=>x0+(t-t0)/(t1-t0)*(x1-x0);
-  const bars=n.bars||[], tail=(TG_DT.tail&&TG_DT.tail.tail&&TG_DT.tail.tail[n.symbol])||[];
+  const bars=n.bars||[];
   const px=[...bars.map(b=>b[1]),...(live?[live.px]:[])]; if(!px.length){ ctx.fillStyle="#8a94a3"; ctx.font="14px system-ui"; ctx.fillText("no prices yet",x0+6,h/2); return; }
   let lo=Math.min(...px), hi=Math.max(...px); const ref=px[px.length-1], near=v=>v&&Math.abs(v/ref-1)<0.03;
   const lv=[]; const o=n.or30;
@@ -54,32 +55,30 @@ function dtChart(cv,n,live){ const {ctx,w,h}=fitCanvas(cv); ctx.clearRect(0,0,w,
   const tags=[];
   for(const [v,lb,c,dash] of lv){ if(!(v>lo&&v<hi)) continue; ctx.setLineDash(dash); ctx.strokeStyle=c; ctx.lineWidth=1.2; ctx.beginPath(); ctx.moveTo(x0,Y(v)); ctx.lineTo(x1,Y(v)); ctx.stroke(); ctx.setLineDash([]); tags.push([Y(v),lb+" "+dtF(v),c]); }
   ctx.strokeStyle="#c9d4e3"; ctx.lineWidth=1.6; polyline(ctx,bars.map(b=>[X(b[0]),Y(b[1])]));
-  if(live&&live.fast&&tail.length>1){ ctx.strokeStyle="#3ff0c0"; ctx.lineWidth=2; polyline(ctx,tail.map(p=>[X(p[0]),Y(p[1])])); }
   for(const e of (TG_DT.d.events||[])){ if(e.symbol!==n.symbol||e.price==null) continue; const m=dtMin(e.ts); if(m==null) continue;
     const x=X(m), y=Y(e.price), up=DT_LONG.has(e.kind), dn=DT_SHORT.has(e.kind); if(!up&&!dn) continue;
     ctx.fillStyle=e.kind.startsWith("fail")?"#ffb347":up?"#3fd07f":"#ff6b6b"; ctx.beginPath();
     if(up){ ctx.moveTo(x,y+3); ctx.lineTo(x-5,y+11); ctx.lineTo(x+5,y+11); } else { ctx.moveTo(x,y-3); ctx.lineTo(x-5,y-11); ctx.lineTo(x+5,y-11); } ctx.fill(); }
-  if(live){ const lastT=live.fast&&tail.length?tail[tail.length-1][0]:(bars.length?bars[bars.length-1][0]:570);
+  if(live){ const lastT=bars.length?bars[bars.length-1][0]:570;
     ctx.fillStyle=live.fast?"#3ff0c0":"#c9d4e3"; ctx.beginPath(); ctx.arc(Math.min(X(lastT),x1-3),Y(live.px),4,0,Math.PI*2); ctx.fill();
     tags.push([Y(live.px),dtF(live.px),live.fast?"#3ff0c0":"#c9d4e3",1]); }
   tags.sort((a,b)=>a[0]-b[0]); let last=-99; ctx.font="bold 11px system-ui";
   for(const t of tags){ let y=Math.max(t[0],last+12); last=y; ctx.fillStyle="#0b0f14"; ctx.fillRect(x1+2,y-7,pr-3,13); ctx.fillStyle=t[2]; ctx.fillText(t[1],x1+5,y+4); } }
 function tgDtRender(){ const root=dtShell(); if(!root||!TG_DT.d) return; const d=TG_DT.d;
   const hd=document.getElementById("dtHead"); const s=TG_DT.s, sAge=s?Date.now()/1000-s.t:null;
-  if(hd) hd.innerHTML=`<b>Day trade</b> <span>top ${d.names.length} picked at the 09:29 start · levels updated ${String(d.ts).slice(11,16)} ET · live ${sAge!=null&&sAge<20&&s.day===d.day?`<b style="color:#3ff0c0">⚡ ${Math.round(sAge)}s</b>`:'<span style="color:#8a94a3">1-min (fast price off)</span>'}</span>`;
+  if(hd) hd.innerHTML=`<b>Day trade</b> <span>top ${d.names.length} picked at the 09:29 start · levels updated ${String(d.ts).slice(11,16)} ET · price ${sAge!=null&&sAge<20&&s.day===d.day?`<b style="color:#3ff0c0">Live price ${Math.round(sAge)} s</b>`:'<span style="color:#8a94a3">last 1-min close (price feed off)</span>'}</span>`;
   for(const n of d.names){ const L=dtLive(n.symbol), px=L&&L.px;
     const e1=document.getElementById("dtPx_"+n.symbol); if(e1){ e1.textContent=dtF(px); e1.style.color=L&&L.fast?"#3ff0c0":"#f2f5f8"; }
     const e2=document.getElementById("dtChg_"+n.symbol); if(e2&&px&&n.prev_close){ const c=px/n.prev_close-1; e2.textContent=(c>=0?"+":"")+(100*c).toFixed(2)+"%"; e2.style.color=c>=0?"#3fd07f":"#ff6b6b"; }
-    const e3=document.getElementById("dtAge_"+n.symbol); if(e3) e3.textContent=L?(L.fast?`⚡ ${Math.round(L.age)}s`:"1-min"):"";
+    const e3=document.getElementById("dtAge_"+n.symbol); if(e3) e3.textContent=L?(L.fast?`Live · ${({schwab:"Schwab",cvforge:"CVForge",od:"optionsdata.ai"})[L.src]||L.src||""} ${Math.round(L.age)} s`:"1-min"):"";
     const e4=document.getElementById("dtTags_"+n.symbol); if(e4) e4.innerHTML=dtWhere(n,px)+(n.relvol!=null?`<span class="dtchip">vol x${dtF(n.relvol,1)}</span>`:"")+`<span class="dtwall">${dtWall(n)}</span>`;
     const cv=document.getElementById("dtC_"+n.symbol); if(cv) try{ dtChart(cv,n,L); }catch(err){ console.error(err); } }
   const ul=document.getElementById("dtEv"); if(ul) ul.innerHTML=(d.events||[]).slice(-25).reverse().map(e=>`<li><span class="dtt">${String(e.ts).slice(11,16)}</span> <b>${e.symbol}</b> <span style="color:${DT_LONG.has(e.kind)?"#3fd07f":DT_SHORT.has(e.kind)?"#ff6b6b":"#ffb347"}">${DT_NAME[e.kind]||e.kind}</span> ${dtF(e.price)} <span class="dtsub">${(e.detail||"").replace(/</g,"&lt;")}</span></li>`).join("")||'<li class="dtsub">none yet</li>'; }
 function tgDtTick(){ if(st.tab!=="dtrade"||TG_DT.busy) return; TG_DT.busy=true; const now=Date.now();
   const j=u=>fetch(u,{cache:"no-cache"}).then(r=>r.ok?r.json():null).catch(()=>null);
-  Promise.all([now-TG_DT.at>15000?j("test/daytrade.json"):Promise.resolve(undefined), j("test/spot.json"),
-               now-TG_DT.tAt>8000?j("test/spot_tail.json"):Promise.resolve(undefined)])
-    .then(([d,s,t])=>{ if(d!==undefined){ TG_DT.at=now; if(d&&(!TG_DT.d||d.day>=TG_DT.d.day)) TG_DT.d=d; } if(s) TG_DT.s=s; if(t!==undefined){ TG_DT.tAt=now; if(t) TG_DT.tail=t; } tgDtRender(); })
+  Promise.all([now-TG_DT.at>15000?j("test/daytrade.json"):Promise.resolve(undefined), j("price.json")])
+    .then(([d,s])=>{ if(d!==undefined){ TG_DT.at=now; if(d&&(!TG_DT.d||d.day>=TG_DT.d.day)) TG_DT.d=d; } if(s) TG_DT.s=s; tgDtRender(); })
     .finally(()=>{ TG_DT.busy=false; }); }
 function tgDtInit(){ if(TG_DT.init) return; TG_DT.init=1; setInterval(tgDtTick,2000);
   window.addEventListener("resize",()=>{ if(st.tab==="dtrade") tgDtRender(); }); }
-function tgDtShow(){ TG_DT.at=0; TG_DT.tAt=0; tgDtTick(); tgDtRender(); }
+function tgDtShow(){ TG_DT.at=0; tgDtTick(); tgDtRender(); }

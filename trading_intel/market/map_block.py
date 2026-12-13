@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime, timedelta
 from typing import Any, Iterable, Sequence
 
 import numpy as np
@@ -72,13 +72,18 @@ class Book:
         return self.strike.size == 0
 
 
-def build_book(rows: Iterable[ChainRow], *, dte_max: int | None, label: str = "") -> Book:
+def build_book(rows: Iterable[ChainRow], *, dte_max: int | None, label: str = "", asof: datetime | None = None) -> Book:
     """Vectorise the chain rows for one DTE window, dropping unusable contracts.
 
     A row is usable when it has a strike, an OI, and a positive IV — gamma is
     always recomputed from Black-Scholes here so that the IV-shift and the
     spot-shift use one consistent model (the stored vendor gamma is a point
     value at the vendor's own spot and can't be shocked).
+
+    2026-12-13: ``asof`` (ET, naive) = the house clock (defs D1): minutes from ``asof`` to each contract's 16:00
+    settlement (13:00 on a half day) instead of whole days with a 1-hour floor (old-vs-standard test: the old clock
+    moved the same-day flip by a median 6 / max 61 SPX pts). ``dte`` is counted from ``asof``'s date. Settled
+    contracts drop out. Without ``asof`` the old whole-day clock is kept (callers move one by one).
     """
     ks: list[float] = []
     sg: list[float] = []
@@ -106,11 +111,19 @@ def build_book(rows: Iterable[ChainRow], *, dte_max: int | None, label: str = ""
         d = int(dte) if dte is not None else 0
         if dte_max is not None and d > dte_max:
             continue
+        if asof is not None:
+            from trading_intel.greeks.defs import years_to_settlement
+
+            tt = years_to_settlement(asof.date() + timedelta(days=d), asof, "PM")
+            if tt is None:
+                continue
+        else:
+            tt = max(d / 365.0, _MIN_T)
         ks.append(k)
         sg.append(1.0 if str(cp).upper().startswith("C") else -1.0)
         oi_.append(o)
         iv_.append(v)
-        t_.append(max(d / 365.0, _MIN_T))
+        t_.append(tt)
         for src, dest in ((gxoi, gx_), (gbuy, gb_), (gsell, gs_)):
             try:
                 dest.append(abs(float(src)) if src is not None else float("nan"))

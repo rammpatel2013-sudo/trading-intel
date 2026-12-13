@@ -7,6 +7,20 @@ A copy of the production Convex cockpit where every change in the MAP master tra
 - **Test page:** http://192.168.1.211:8898/cvx_cockpit_test.html
 - **Production page (unchanged):** http://192.168.1.211:8899/cvx_cockpit.html
 
+## 2026-12-13: STANDARD map by default + "Original" switch, var clock always on, MAP health (one build)
+Mithil 12/13 14:23 "on test cockpit we should change and replaced with new with ? toggle to switch to old or original";
+15:15 "var clock, remove that button in test and make it on by default".
+- The test map opens on the **standard**: Smile path (SG + E2), real 5-min charm (D4), the var clock, the vanna / charm
+  zero line and the New defs card. The yellow-bar switch is now **Original**: ON = the main cockpit's MAP exactly
+  (everything above off, var clock off). Saved per browser (`cockpit.tgMode` = std / orig); a new browser starts on std.
+- The Var clock button is hidden on the test page (CSS); its curve comes from `trading_intel/greeks/defs.py` (D19) via
+  `scripts/cvxmap/house_consts.js` (generated; `python scripts/cvxmap/gen_house_consts.py`). Main page unchanged.
+- Read-outs gain config `std` (= standard incl. var clock; the close projection uses the var clock like the map).
+- `health_report.py` (run by cvxmap-testbot after the 23:30 replay): page levels (books `pg_orig` / `pg_std`) to
+  `sd_levels`; the lateness line (the test server logs live.json age every minute 09:30-16:20 to
+  `data/test/health/lateness_YYYYMMDD.ndjson`; minutes over 90 s, worst and when); on Fridays the backup-map report
+  (Convex MAP vs the optionsdata.ai house map, gamma zero gap per day) -> `data/test/health/weekly_YYYYMMDD.json` + Telegram.
+
 ## 2026-12-12: one switch, background scoring, goal board (Mithil 14:03-14:17)
 - **One switch.** The yellow bar has ONE button, **TEST ON / OFF**. OFF = production maths exactly (parity 36/36 on 12/11 15:00
   data). ON = every candidate still being tested, together: Smile path (SG shadow + E2 smooth beta), D4 real 5-minute charm,
@@ -17,17 +31,30 @@ A copy of the production Convex cockpit where every change in the MAP master tra
   by the New defs books), B4a bad-book check (replaced by the data-coverage checks), F2 / FX levels from raw + display labels,
   Delta map, Strike lines, the VIX strike map test (the shipped VIX map tab replaces it), the Ladder (and its cvxmap-ladder
   feed), the Short strikes button. Also delta_score.py / v9_score.py and their tests.
-- **Untouched until Mithil reviews each one:** Book read, Color strip, Day trade tab, Flow panel, GB1 Building, Orbs+, Profile,
-  Fast spot (display only, not scored).
+- **Untouched until Mithil reviews each one:** Book read, Color strip, Day trade tab, Flow panel, GB1 Building, Orbs+, Profile
+  (display only, not scored). Fast spot was retired the same evening (see "Header price" below).
 - **Background read-outs:** `replay_readouts.py` (container `cvxmap-testbot`, official Playwright image) replays the archived
-  15-minute live.json + the ti.json / smilebeta.json saved at or before each slot through THIS page in headless Chromium after
-  each close (16:25 ET) and back-fills every archived day. Output `data/test/replay/readouts_YYYYMMDD.jsonl`. About 10 minutes
+  15-minute live.json + the ti.json / smilebeta.json saved at or before each slot through THIS page in headless Chromium every
+  night at 23:30 ET and back-fills every archived day. Output `data/test/replay/readouts_YYYYMMDD.jsonl`. About 10 minutes
   a day; 0 vendor calls. The page still posts live read-outs when someone has it open (unchanged), but the goal board uses the
   replay files only, so every day counts the same.
-- **Goal board:** `goal_board.py` (rules goal-v1) runs in cvxmap-test at 17:20 ET after score_test: per candidate vs production
+- **Goal board:** `goal_board.py` (rules goal-v1) runs in cvxmap-testbot right after the 23:30 ET replays (moved from 16:25 / 17:20 on 12/12: the NAS limit is CPU): per candidate vs production
   (Smile ON): reaction held % (S2 rules, 20+ resolved touches), close miss from 14:00 and 15:00, pin miss at 15:00; New defs from
   flip_compare's own files and verdict. WIN = 10+ sessions incl. a non-Friday and a big day, nothing worse (points within 1, held %
   within 5), one score 5+ better. Page `test/board.html` (link on the bar), `data/test/scores/goal_board.json`, one Telegram line.
+
+## Header price by the D18 names (tg_price.js), added 2026-12-12 (evening) - replaced Fast spot
+
+Mithil 16:18 "main price header should use live price and calculated live price if no live price after market ... for
+calculation and math we need to use last pull price but for visual on desktop we need live price"; 16:34 "i dont think we
+need that fast spot anymore". Always on, display only (no map number changes, not scored):
+- **Feed:** `data/price.json` from `scripts/cvxmap/price_feed.py` (container `cvxmap-price`, started by `run_cvxmap_test.sh
+  start` for now). Schwab quotes every 2 s 04:00-20:00 (one call, every name), CVForge / optionsdata.ai only when Schwab is
+  late. Also writes the database: `bars_1m` source `price_feed`, `price_source_age` (delay log), `compass_daily` px_*.
+- **Header:** Live price -> Calculated live price (last close x ES / NQ move) -> Today's close -> Last close, with a chip
+  naming the price, its source and age, and the map's own **Last pull price** in grey. % is vs Last close.
+- **Day trade tab** reads its Live price from the same file (was spot.json).
+- Names and rules: `trading_intel/market/prices.py`, project doc `claude/price-names-d14-20261212.md`.
 
 ## How production stays safe
 - Production files (`cvx_cockpit.html`, `cvx_live.py`, `am_feed.py`, `market_cal.py`, `serve_cvx.py`, `cvx_collect.py`, `scripts/nas/run_cvxmap.sh`) are locked in `LOCK.json`. `check_lock.py` verifies them, and so does the ship bat before and after its commit. The test server also records the check every day in `data/test/archive/YYYYMMDD/code_*.json`.
@@ -89,7 +116,7 @@ Mithil 11/13 22:59: "use this range as an inner strike to sell credit spread and
 
 ## GB1 Building strike (rule gb1-v0), added 2026-12-02 (night)
 Mithil 12/02 after TholviGex screenshots: "max change GEX" + build / unwind on our cockpit, and a zero-gamma line he can see. Replay 12/01-12/02 (project doc `claude/gexchg-test-20261202.md`): the strike where new 0DTE contracts pile up was reached more often and held more often than other strikes at the same distance; most of a volume book's "unwinding" is price moving away, not closing.
-- **Button** "Building" on the Map tab (next to Fast spot), **OFF by default**, display only, SPX only: orange trail = building strike (most new contracts in 5 min, within +-25 pts), dashed line + tag now; bold amber = zero gamma (naive OI book, get_cockpit_live maths); card under the map with 1/5/15/30-min bars split new contracts vs re-pricing, a plain-English read line and the nightly score.
+- **Button** "Building" on the Map tab (next to Flow panel; Fast spot retired 2026-12-12), **OFF by default**, display only, SPX only: orange trail = building strike (most new contracts in 5 min, within +-25 pts), dashed line + tag now; bold amber = zero gamma (naive OI book, get_cockpit_live maths); card under the map with 1/5/15/30-min bars split new contracts vs re-pricing, a plain-English read line and the nightly score.
 - **Feed**: `gexchg.py`, a thread in `serve_cvx_test.py`, reads `live.json` every 20 s 09:30-16:01 ET -> `data/test/gexchg_live.json` + `gexchg_YYYYMMDD.ndjson`. History lives in memory: a container restart mid-day restarts the trails (the 5-min window needs 5 minutes).
 - **Score** (17:25 ET) -> `data/test/scores/gb1_scoreboard.json`: reach within 15 min (3-15 pts) and hold after the touch (<= 5 pts past) vs every other strike 3-25 pts away. Day passes = reach >= 10 pts and hold >= 8 pts better. Alerts only if 7 of the first 10 scored days pass.
 - Tests: `tests/cvxmap/test_gexchg.py`.

@@ -46,7 +46,6 @@ from trading_intel.etf_flows import share_check as sc
 from trading_intel.flow import bank
 from trading_intel.memory.models import LetfSharesSnapshot, QuoteDaily
 from trading_intel.memory.models_close_flow import LetfCloseFlow
-from trading_intel.memory.models_flow import Bars1m
 from trading_intel.timeutils import eastern_now, is_trading_session
 
 log = structlog.get_logger(__name__)
@@ -97,14 +96,10 @@ def bar_at(session: Session, sym: str, day: date, before: time) -> tuple[float, 
     """Last 1-minute bar of ``day`` that starts before ``before`` -> (close, ts)."""
     lo = datetime.combine(day, time(0, 0))
     hi = datetime.combine(day, before)
-    q = (
-        select(Bars1m.close, Bars1m.ts)
-        .where(Bars1m.symbol == sym, Bars1m.ts >= lo, Bars1m.ts < hi, Bars1m.close.is_not(None))
-        .order_by(Bars1m.ts.desc())
-        .limit(1)
-    )
-    r = session.execute(q).first()
-    return (float(r[0]), r[1]) if r else None
+    from trading_intel.market.prices import minute_bars   # 2026-12-13: house source order
+
+    bb = minute_bars(session, sym, lo, hi)
+    return (float(bb[-1]["close"]), bb[-1]["ts"]) if bb else None
 
 
 def has_day(session: Session, sym: str, day: date) -> bool:
@@ -121,16 +116,19 @@ def official_close(session: Session, sym: str, day: date) -> float | None:
 # ── 2b. fund-size check (2026-12-07: TSLL banked at ~12x its real size) ──────────────────────────────
 def normal_dollar_volume(session: Session, symbols: Sequence[str], day: date) -> dict[str, float | None]:
     """Median daily $ volume per fund over the full sessions of the last 21 calendar days before ``day``."""
-    d = func.date(Bars1m.ts)
-    q = (
-        select(Bars1m.symbol, d, func.sum(Bars1m.close * Bars1m.volume), func.count())
-        .where(Bars1m.symbol.in_(list(symbols)), Bars1m.ts >= datetime.combine(day - timedelta(days=21), time(0)),
-               Bars1m.ts < datetime.combine(day, time(0)), Bars1m.volume.is_not(None))
-        .group_by(Bars1m.symbol, d)
-    )
+    from trading_intel.market.prices import minute_bars   # 2026-12-13: one bar per minute (no double counting)
+
+    agg: dict[tuple, list[float]] = {}
+    for b in minute_bars(session, list(symbols), datetime.combine(day - timedelta(days=21), time(0)),
+                         datetime.combine(day, time(0))):
+        if b["volume"] is None or b["close"] is None:
+            continue
+        a = agg.setdefault((b["symbol"], b["ts"].date()), [0.0, 0])
+        a[0] += float(b["close"]) * float(b["volume"])
+        a[1] += 1
     per: dict[str, list[tuple[float, int]]] = {}
-    for sym, _, usd, n in session.execute(q).all():
-        per.setdefault(sym, []).append((float(usd or 0.0), int(n)))
+    for (sym, _), (usd, n) in sorted(agg.items()):
+        per.setdefault(sym, []).append((usd, int(n)))
     return {s: sc.normal_dollar_volume(per.get(s, [])) for s in symbols}
 
 

@@ -75,11 +75,11 @@ def save_series(session: Session, od, day: date) -> dict:  # noqa: ANN001
 
 def _path(session: Session, cv, sym: str, day: date) -> list[tuple[datetime, float, float, float]]:  # noqa: ANN001
     """[(ts, high, low, close)] 1-minute bars for the day: bars_1m first, else one FMP call."""
-    from trading_intel.memory.models_flow import Bars1m
 
     t0, t1 = datetime.combine(day, time(9, 30)), datetime.combine(day, time(16, 0))
-    rows = session.execute(select(Bars1m.ts, Bars1m.high, Bars1m.low, Bars1m.close).where(
-        Bars1m.symbol == sym, Bars1m.ts >= t0, Bars1m.ts <= t1).order_by(Bars1m.ts)).all()
+    from trading_intel.market.prices import minute_bars   # 2026-12-13: one bar per minute (house source order)
+
+    rows = [(b["ts"], b["high"], b["low"], b["close"]) for b in minute_bars(session, sym, t0, t1, inclusive_end=True)]
     if len(rows) >= 300 or cv is None:
         return [(r[0], float(r[1] or r[3]), float(r[2] or r[3]), float(r[3])) for r in rows if r[3]]
     from trading_intel.clients.symbols import vendor_symbol

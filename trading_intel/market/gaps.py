@@ -124,13 +124,7 @@ BARS_SQL = text("""
 SELECT symbol, date, high, low, close, volume FROM equity_bars
  WHERE symbol IN :syms AND date < :d AND date > :d0 ORDER BY date""").bindparams(bindparam("syms", expanding=True))
 
-PM_SQL = text("""
-SELECT symbol, ts, close, volume FROM bars_1m
- WHERE symbol IN :syms AND source IN (:src, 'schwab_quote') AND ts >= :lo AND ts < :hi ORDER BY ts""").bindparams(
-    bindparam("syms", expanding=True))
-# 2026-12-03: CVForge /mas minute bars had no same-day pre-market for single stocks (09:20 page showed the prior
-# night's 19:59 prices). gap_intel now stores one Schwab pre-market quote per name with no bar today
-# (source 'schwab_quote', ts = quote minute); the gap uses whichever is newest.
+# PM_SQL retired 2026-12-13: pre-market bars come from prices.minute_bars (one bar per minute, Schwab first).
 
 FLOW_SQL = text("""
 SELECT root, net_dollar_delta, call_notional, total_notional FROM tas_daily_flow
@@ -152,9 +146,11 @@ def gaps(session: Session, day: date, symbols: list[str] | None = None, *, min_g
         if c:
             daily[s].append((_d(d), h or c, lw or c, c, v or 0))
     pm: dict[str, list] = defaultdict(list)
-    for s, _ts, c, v in session.execute(PM_SQL, {"syms": syms, "src": ov.SOURCE, "lo": lo, "hi": hi}):
-        if c:
-            pm[s].append((float(c), float(v or 0)))
+    from trading_intel.market.prices import minute_bars   # 2026-12-13: house source order (Schwab first)
+
+    for b in minute_bars(session, list(syms), lo, hi):
+        if b["close"]:
+            pm[b["symbol"]].append((float(b["close"]), float(b["volume"] or 0)))
     flow = {}
     for r, net, call, tot in session.execute(FLOW_SQL, {"syms": syms, "d": prev}):
         flow[r] = {"net": float(net or 0), "call_share": round(100 * float(call or 0) / float(tot), 0) if tot else None}

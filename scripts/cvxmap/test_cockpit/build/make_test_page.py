@@ -30,7 +30,8 @@ file's "zones", per-minute VIX option volume bars, and a whales-vs-crowd pane (l
 2026-12-12 (Mithil 14:03-14:17): ONE "TEST" switch replaces the toggle bar. Kept candidates: Smile path (SG + E2), D4 real
 charm, the vanna / charm zero line, New defs. REMOVED: D1, C2, F2/FX (section 11), B4a, V9, B30 (23), Delta map (14),
 Strike lines (15 SL), Short strikes button (18; rail_score keeps scoring it nightly), VIX strike map (19), Ladder (28).
-The 8 display buttons (Book read, Color, Day trade, Flow panel, GB1, Orbs+, Profile, Fast spot) are unchanged.
+The 7 display buttons (Book read, Color, Day trade, Flow panel, GB1, Orbs+, Profile) are unchanged; Fast spot was
+replaced 2026-12-12 by the always-on D18 header price (tg_price.js).
 """
 import sys, hashlib, os, json
 src, out = sys.argv[1], sys.argv[2]
@@ -47,12 +48,13 @@ PF = open(os.path.join(HERE, "tg_profile.js"), encoding="utf-8").read()   # 2026
 CO = open(os.path.join(HERE, "tg_color.js"), encoding="utf-8").read()   # 2026-11-13 (overnight) #87 Color strip
 FP = open(os.path.join(HERE, "tg_flowpanel.js"), encoding="utf-8").read()   # 2026-11-19 Flow panel F1-F3
 OP = open(os.path.join(HERE, "tg_orbsplus.js"), encoding="utf-8").read()   # 2026-11-21 Orbs+ (replay features live)
-FS = open(os.path.join(HERE, "tg_spot.js"), encoding="utf-8").read()   # 2026-12-01 Fast spot v2 (display only)
+PX = open(os.path.join(HERE, "tg_price.js"), encoding="utf-8").read()   # 2026-12-12 D18 header price (replaced Fast spot)
 DT = open(os.path.join(HERE, "tg_dtrade.js"), encoding="utf-8").read()   # 2026-12-02 Day trade tab (top 5, live price)
 GB = open(os.path.join(HERE, "tg_gb1.js"), encoding="utf-8").read()   # 2026-12-02 GB1 building strike + zero gamma (display only)
 BR = open(os.path.join(HERE, "tg_bookread.js"), encoding="utf-8").read()   # 2026-12-07 BR book read card (display only)
 SD = open(os.path.join(HERE, "tg_sd.js"), encoding="utf-8").read()   # 2026-12-12 SD new definitions card (display only)
-MOD = MOD.replace("__TG_PAGE_V__", "test-" + hashlib.sha256((MOD + UI + LN + PF + CO + FP + OP + FS + DT + GB + BR + SD).encode("utf-8")).hexdigest()[:12])
+HOUSE = open(os.path.join(HERE, "..", "..", "house_consts.js"), encoding="utf-8").read()   # 2026-12-13 D19 constants (generated from defs.py)
+MOD = MOD.replace("__TG_PAGE_V__", "test-" + hashlib.sha256((HOUSE + MOD + UI + LN + PF + CO + FP + OP + PX + DT + GB + BR + SD).encode("utf-8")).hexdigest()[:12])
 H = P
 def rep(old, new, count=1):
     global H
@@ -62,6 +64,7 @@ def rep(old, new, count=1):
 
 CSS = """<style>
 .app{grid-template-rows:auto auto auto 1fr}   /* TEST: the bar is the first row */
+#vclockBtn{display:none!important}   /* TEST 2026-12-13 (Mithil 15:15): var clock always on in test - button hidden (the page code still finds it) */
 .tgbar{background:#ffcc00;color:#000;padding:6px 10px;font:600 14px system-ui,sans-serif;border-bottom:3px solid #000;display:grid;gap:4px}
 body.hmin #tgBar{display:none!important}   /* TEST 2026-12-03 (Mithil 10:13 "collapse that yellow on top and this all selector"): the top arrow also hides the yellow bar */
 body.hmin main.tab .phead>*:not(h2):not(#liveBtn){display:none!important}   /* ... and every chart's option rows + hints (title stays; arrow again = all back) */
@@ -115,7 +118,7 @@ rep("let MAP_T1 = 16*60; const MAP_T0 = 8*60, MAP_STEP = 2, MAP_SUB = 2, MAP_OPE
     "let MAP_T1 = 16*60; const MAP_T0 = 8*60, MAP_STEP = 2, MAP_SUB = 2, MAP_OPEN = 9*60+30;   // TEST: MAP_T1 is let (A5)")
 # 3. module after PHI
 anchor = "const PHI = x => Math.exp(-x*x/2)*0.398942280401433;\n"
-rep(anchor, anchor + MOD + "\n" + LN + "\n" + PF + "\n" + CO + "\n" + FP + "\n" + OP + "\n" + FS + "\n" + DT + "\n" + GB + "\n" + BR + "\n" + SD + "\n")
+rep(anchor, anchor + HOUSE + "\n" + MOD + "\n" + LN + "\n" + PF + "\n" + CO + "\n" + FP + "\n" + OP + "\n" + PX + "\n" + DT + "\n" + GB + "\n" + BR + "\n" + SD + "\n")
 # 4. E2 inside smileBeta
 rep("function smileBeta(k,S,dte){ if(!SB) return null; ",
     "function smileBeta(k,S,dte){ if(!SB) return null; if(TG.e2){ const bs=tgBetaSmooth(k,S,dte); if(bs!=null) return bs; } ")
@@ -168,18 +171,16 @@ rep('function renderFlow2(se,d,book){\n', 'function renderFlow2(se,d,book){\n  t
 rep('      `<button class="sxbtn" id="orReset" ', '      tgOpBtns()+`<button class="sxbtn" id="orReset" ')
 rep('<div class="orread" id="orRead"></div>`;', '<div class="tgop" id="tgOp" hidden><div id="tgOpHead"></div><canvas id="tgOpC"></canvas></div><div class="orread" id="orRead"></div>`;')
 rep('orDrawMain(document.getElementById("orMainC")); orDrawLadder', 'orDrawMain(document.getElementById("orMainC")); try{ tgOpDraw(document.getElementById("orMainC")); }catch(e){ console.error(e); } orDrawLadder')
-# 24. (2026-12-01) FAST SPOT v2 (tg_spot.js): fast price line + header chip on the Flow map from data/test/spot.json
-#     (spot_feed.py: SPX CVForge index quote, SPY / QQQ optionsdata.ai). Flow tab button, OFF by default, display only;
-#     the map maths keep the chain spot.
-rep('<button class="btn" id="tgFpBtn" ', '<button class="btn" id="tgFsBtn" aria-pressed="false" title="TEST Fast spot (off by default): the price every 2 s (SPX = CVForge index quote, SPY / QQQ = optionsdata.ai) as a mint line on the Flow map + header chip; amber when the map price is behind. Display only - the map is still calculated at the chain price.">Fast spot</button><button class="btn" id="tgFpBtn" ')
-rep('<div class="body" id="mapBody"><canvas id="mapC"></canvas><canvas id="mapO"></canvas>',
-    '<div class="body" id="mapBody"><canvas id="mapC"></canvas><canvas id="tgFsO" style="pointer-events:none"></canvas><canvas id="mapO"></canvas>')
+# 24. (2026-12-12) HEADER PRICE by the D18 names (tg_price.js; replaced Fast spot v2 of 12/01, Mithil 16:34 "i dont
+#     think we need that fast spot anymore"). From data/price.json (price_feed.py, every 2 s): Live price -> Calculated
+#     live price -> Today's close -> Last close, with name / source / age chip and the map's Last pull price in grey.
+#     Display only: the map maths keep the chain price (Last pull price). Always on.
 rep('<div class="spot"><b id="spot">–</b><span class="chg" id="chg"></span></div>',
-    '<div class="spot"><b id="spot">–</b><span id="tgFsHdr"></span><span class="chg" id="chg"></span></div>')
-rep('  docMapLabels(ctx,docL,w-padR-6,padT+10,h-padB,true);\n',
-    '  docMapLabels(ctx,docL,w-padR-6,padT+10,h-padB,true);\n  try{ tgFsPaint(); }catch(e){ console.error(e); }   // TEST FS\n')   # 2026-12-12: re-anchored (SL / SM removed)
+    '<div class="spot"><b id="spot">–</b><span id="tgPxChip"></span><span class="chg" id="chg"></span></div>')
+rep('  const c=liveClock(), mtc=minsToClose(c);\n  document.getElementById("clk").textContent',
+    '  try{ tgPxHdr(S,book); }catch(e){ console.error(e); }   // TEST PX\n  const c=liveClock(), mtc=minsToClose(c);\n  document.getElementById("clk").textContent')
 # 25. (2026-12-02) DAY TRADE tab (tg_dtrade.js): the top 5 picked at 09:29 by scripts/daytrade_live.py
-#     (data/test/daytrade.json, every minute) with the live price from spot_feed.py (spot.json .dt, every 2 s).
+#     (data/test/daytrade.json, every minute) with the Live price from price_feed.py (price.json, every 2 s; was spot.json).
 #     Own page in the Map & levels group, display only; production tabs untouched.
 rep('">Focus</button>', '">Focus</button>\n        <button data-tab="dtrade" aria-pressed="false" title="TEST Day trade: the top 5 names picked at 09:29 (your focus picks first, then last night\'s best setups) - live price, 30-min opening range, yesterday\'s high / low, call / put wall read and today\'s break events">Day trade</button>')
 rep('<main id="tabFocus" class="tab" hidden>', '<main id="tabDtrade" class="tab" hidden><div id="tgDtRoot"></div></main>\n  <main id="tabFocus" class="tab" hidden>')
@@ -191,10 +192,12 @@ rep('  else if(st.tab==="focus"){ try{ renderFocusTab(se,d); }catch(e){ console.
 # 26. (2026-12-02) GB1 BUILDING STRIKE (tg_gb1.js): Map tab button "Building", OFF by default, display only. Orange trail =
 #     0DTE strike with the most new contracts (5 min), bold amber = zero gamma, card under the map (new vs re-pricing).
 #     Feed: data/test/gexchg_live.json from gexchg.py (thread in serve_cvx_test.py, reads live.json; 0 vendor calls).
-rep('<button class="btn" id="tgFsBtn" ', '<button class="btn" id="tgGbBtn" aria-pressed="false" title="TEST GB1 Building strike (off by default): orange = the 0DTE strike where new contracts piled up in the last 5 minutes, bold amber = zero gamma, and a card under the map splitting each change into new contracts vs re-pricing. Display only.">Building</button><button class="btn" id="tgFsBtn" ')
-rep('<canvas id="tgFsO" style="pointer-events:none"></canvas>', '<canvas id="tgFsO" style="pointer-events:none"></canvas><canvas id="tgGbO" style="pointer-events:none"></canvas>')
+rep('<button class="btn" id="tgFpBtn" ', '<button class="btn" id="tgGbBtn" aria-pressed="false" title="TEST GB1 Building strike (off by default): orange = the 0DTE strike where new contracts piled up in the last 5 minutes, bold amber = zero gamma, and a card under the map splitting each change into new contracts vs re-pricing. Display only.">Building</button><button class="btn" id="tgFpBtn" ')   # 2026-12-12: re-anchored (Fast spot removed)
+rep('<div class="body" id="mapBody"><canvas id="mapC"></canvas><canvas id="mapO"></canvas>',
+    '<div class="body" id="mapBody"><canvas id="mapC"></canvas><canvas id="tgGbO" style="pointer-events:none"></canvas><canvas id="mapO"></canvas>')
 rep('      <div class="tip" id="mapTip"></div>\n', '      <div id="tgGbCard" hidden></div>\n      <div class="tip" id="mapTip"></div>\n')
-rep('  try{ tgFsPaint(); }catch(e){ console.error(e); }   // TEST FS\n', '  try{ tgFsPaint(); }catch(e){ console.error(e); }   // TEST FS\n  try{ tgGbPaint(); }catch(e){ console.error(e); }   // TEST GB1\n')
+rep('  docMapLabels(ctx,docL,w-padR-6,padT+10,h-padB,true);\n',
+    '  docMapLabels(ctx,docL,w-padR-6,padT+10,h-padB,true);\n  try{ tgGbPaint(); }catch(e){ console.error(e); }   // TEST GB1\n')
 # 27. (2026-12-03) COMPACT: the top-bar arrow (hdrMin, production 12/02) on the test page also hides the yellow test bar
 #     and the option rows of every chart (CSS above, body.hmin). Title text says so. Display only.
 rep('hb.title=on?"Show the full top bar":"Shrink the top bar";', 'hb.title=on?"Show the yellow bar, top bar and chart options":"Hide the yellow bar, top bar and chart options (more room for the charts)";   /* TEST compact */')
@@ -215,7 +218,15 @@ rep('  try{ tgBrCard(); }catch(e){ console.error(e); }   // TEST BR\n', '  try{ 
 rep('<dt>Book read (TEST, button next to Building)</dt><dd>', '<dt>New defs (TEST, button next to Book read)</dt><dd>The new house definitions running live next to the map, for the books you tap: <b>0DTE</b> (today&rsquo;s expiry), <b>Week</b> (to this week&rsquo;s last trading day; on that day it is the same as 0DTE, shown once), <b>Month</b> (to the monthly expiry), <b>All</b> (every expiry; up to 60 days from optionsdata.ai every minute at &plusmn;10% strikes, beyond that last night&rsquo;s full chain). Each book has its own <b>window</b> = 3 expected moves to its end, overnight included. <b>Gamma flip</b> = where the book&rsquo;s gamma changes sign, nearest to price inside the window; <b>EM away</b> = how many expected moves from price; <b>edge, not trusted</b> = we do not hold strikes far enough past it; <b>fine check</b> = the exact crossing when it differs by 1+ point; <b>FLIP ZONE</b> = two crossings within 1%. <b>Vanna zero</b> = the same for vanna. <b>Max gamma level</b> = the biggest gamma price in the window, not a pin. Contracts are weighted by OI + today&rsquo;s volume (&ldquo;activity&rdquo;, a proxy - not what dealers really hold); calls count +, puts &minus;. The map above is unchanged; the nightly old-vs-new score is on flip_compare.html. Display only.</dd>\n          <dt>Book read (TEST, button next to Building)</dt><dd>')
 # 31. (2026-12-12) ONE TEST SWITCH + background scoring (Mithil 14:03 "just keep one toggle on and off" / "background
 #     testing than visual"): Help entry for the yellow bar. The switch itself is drawn by tg_ui.js.
-rep('<dt>New defs (TEST, button next to Book read)</dt><dd>', '<dt>TEST switch (yellow bar)</dt><dd>One switch. <b>OFF</b> = exactly the production maths. <b>ON</b> = every candidate still being tested, together: <b>Smile path</b> (shadow greeks + smooth beta: IV moves with price by our measured beta), <b>real 5-minute charm</b>, the <b>vanna / charm zero line</b> on the right map, and the <b>New defs</b> card. You do not need to keep the page open: every 15 minutes of every session is replayed after the close through this same page, and each candidate is scored on its own against production on your three goals &mdash; reaction zone held %, close forecast miss at 14:00 / 15:00, pin miss at 15:00. <b>Goal board</b> (link on the bar) shows WIN / LOSE / WAITING per candidate; a WIN needs 10+ sessions incl. a non-Friday and a big day, nothing worse (points within 1, held % within 5) and one score 5+ better. Nightly line on Telegram.</dd><dt>New defs (TEST, button next to Book read)</dt><dd>')
+rep('<dt>New defs (TEST, button next to Book read)</dt><dd>', '<dt>Original switch (yellow bar)</dt><dd>The test map is the <b>standard</b> by default: Smile path (shadow greeks + smooth β), real 5-minute charm, the <b>var clock</b> (always on here: the projection to the close spends time like the market does, busy open and close, quiet lunch; the curve is the one in the house definitions file, so a change is made in one place), the vanna / charm zero line and the New defs card. <b>Original ON</b> = the main cockpit&rsquo;s MAP exactly (all of that off). The goal board scores standard vs original every night on the goal rules (reaction zone held, pin, close). Each candidate is still scored on its own in the background.</dd><dt>New defs (TEST, button next to Book read)</dt><dd>')
+# 32. (2026-12-12) Help entry for the D18 header price (section 24).
+rep('<dt>Original switch (yellow bar)</dt><dd>', '<dt>Header price (TEST, always on)</dt><dd>The big price at the top uses the house price names. <b>Live price</b> (mint) = the freshest quote under 2 minutes old from Schwab (CVForge index quote or optionsdata.ai only when Schwab is late or down), checked every 2 seconds. When there is no live price (SPX and NDX after 16:00 or before 09:30) it shows the <b>Calculated live price</b> (amber) = last close &times; how far ES / NQ futures moved since that close. Then <b>Today&rsquo;s close</b>, then <b>Last close</b>. The chip says which name, which source and how many seconds old. Grey <b>Last pull price</b> = the price in the last minute&rsquo;s option chain pull: the map and every number on it are calculated at that price, not at the header price. The % is vs Last close. Every live price is also saved to the database each minute (bars_1m, source price_feed) with each source&rsquo;s delay (price_source_age); day open / RTH / night / pre-market / day high-low are saved after the close (compass_daily).</dd><dt>Original switch (yellow bar)</dt><dd>')
+# 33. (2026-12-13) VAR CLOCK from the house definitions (Mithil 15:12 / 15:15): the page's own curve is replaced by
+#     houseVarW (house_consts.js, generated from trading_intel/greeks/defs.py D19). Always on in test (tg_ui.js).
+rep("const VCW=(()=>{ const w=[]; for(let m=0;m<=960;m++){ const x=Math.max(0,Math.min(390,m-570)); w.push(m<570?1:1+1.5*Math.exp(-x/30)+Math.exp(-(390-x)/45)); }",
+    "const VCW=(()=>{ const w=[]; for(let m=0;m<=960;m++){ w.push(houseVarW(m)); }   /* TEST 2026-12-13: curve from defs.py D19 */")
+rep("<dt>Var clock</dt><dd>Lets the projection spend time like the market does (busy open and close, quiet lunch). Test view.</dd>",
+    "<dt>Var clock</dt><dd>Lets the projection spend time like the market does (busy open and close, quiet lunch). <b>Test cockpit: always on</b> (button removed); the Original switch turns it off with the rest. Curve: house definitions file (one place).</dd>")
 # 12. UI script before </body>
 rep("\n})();\n</script>\n</body>", "\n" + UI + "\n})();\n</script>\n</body>")
 open(out, "w", encoding="utf-8", newline="\n").write(H)

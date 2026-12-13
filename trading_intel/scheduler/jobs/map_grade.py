@@ -74,11 +74,10 @@ def _minute_path(session: Session, symbol: str, day: date, data_dir: Path) -> tu
     or when the bars are missing. Raw - the caller filters."""
     from datetime import datetime, time
 
-    from trading_intel.memory.models_flow import Bars1m as B
+    from trading_intel.market.prices import minute_bars   # 2026-12-13: one bar per minute (house source order)
 
     t0, t1 = datetime.combine(day, time(9, 31)), datetime.combine(day, time(16, 0))
-    rows = session.execute(select(B.ts, B.close).where(B.symbol == symbol, B.ts >= t0, B.ts <= t1)
-                           .order_by(B.ts)).all()
+    rows = [(b["ts"], b["close"]) for b in minute_bars(session, symbol, t0, t1, inclusive_end=True)]
     seen: dict[int, float] = {}
     for ts, c in rows:
         if c is not None:

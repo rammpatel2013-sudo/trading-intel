@@ -32,13 +32,14 @@ def _ts(ms: Any) -> str | None:
 
 
 def parse_quotes(payload: Any) -> dict[str, dict[str, Any]]:
-    """Schwab quotes JSON -> {symbol: {last, bid, ask, close, ts}}; entries without a last price are dropped."""
+    """Schwab quotes JSON -> {symbol: {last, bid, ask, close, ts}}; entries without a last price are dropped.
+    2026-12-12 (D18 price owner): futures ('/ESH27') kept too, for the calculated live price after the close."""
     out: dict[str, dict[str, Any]] = {}
     if not isinstance(payload, dict):
         return out
     for sym, row in payload.items():
         q = row.get("quote") if isinstance(row, dict) else None
-        if not isinstance(q, dict) or row.get("assetMainType", "EQUITY") not in ("EQUITY", "ETF", "INDEX"):
+        if not isinstance(q, dict) or row.get("assetMainType", "EQUITY") not in ("EQUITY", "ETF", "INDEX", "FUTURE"):
             continue
         last = _num(q.get("lastPrice"))
         if last is None:

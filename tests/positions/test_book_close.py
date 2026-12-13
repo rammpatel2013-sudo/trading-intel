@@ -17,7 +17,8 @@ def session():
     eng = create_engine("sqlite://")
     with eng.begin() as c:
         c.execute(text("CREATE TABLE quotes_daily (symbol TEXT, date DATE, close FLOAT)"))
-        c.execute(text("CREATE TABLE bars_1m (symbol TEXT, ts TIMESTAMP, close FLOAT)"))
+        c.execute(text("CREATE TABLE bars_1m (symbol TEXT, ts TIMESTAMP, open FLOAT, high FLOAT, low FLOAT, close FLOAT, "
+                       "volume FLOAT, source TEXT)"))   # 2026-12-13: read through prices.minute_bars
         c.execute(text("CREATE TABLE oi_chain_daily (symbol TEXT, ts TIMESTAMP, spot FLOAT)"))
         c.execute(text("CREATE TABLE equity_bars (symbol TEXT, date DATE, close FLOAT)"))
         c.execute(text("INSERT INTO quotes_daily VALUES ('SPX', '2026-12-09', 7258.07)"))
@@ -27,8 +28,8 @@ def session():
 
 
 def test_morning_run_before_daily_rows_uses_the_last_minute_bar(session):
-    session.execute(text("INSERT INTO bars_1m VALUES ('SPX', '2026-12-10 15:59:00', 7048.43)"))
-    session.execute(text("INSERT INTO bars_1m VALUES ('SPX', '2026-12-10 16:10:00', 7050.00)"))   # after-hours print: ignored
+    session.execute(text("INSERT INTO bars_1m (symbol, ts, close, source) VALUES ('SPX', '2026-12-10 15:59:00', 7048.43, 'fmp')"))
+    session.execute(text("INSERT INTO bars_1m (symbol, ts, close, source) VALUES ('SPX', '2026-12-10 16:10:00', 7050.00, 'fmp')"))   # after-hours print: ignored
     assert D.close_on(session, D10) == pytest.approx(7048.43)
 
 
@@ -39,5 +40,5 @@ def test_never_an_older_sessions_close(session):
 
 def test_official_close_wins(session):
     session.execute(text("INSERT INTO quotes_daily VALUES ('SPX', '2026-12-10', 7046.57)"))
-    session.execute(text("INSERT INTO bars_1m VALUES ('SPX', '2026-12-10 15:59:00', 7048.43)"))
+    session.execute(text("INSERT INTO bars_1m (symbol, ts, close, source) VALUES ('SPX', '2026-12-10 15:59:00', 7048.43, 'fmp')"))
     assert D.close_on(session, D10) == pytest.approx(7046.57)

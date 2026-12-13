@@ -14,8 +14,14 @@ Size: ~250k rows a day (~60 MB) - see docs/db_dictionary.md. Zero extra Convex c
 Runs inside cvx_live.py (cvxmap-write) on a background thread with a 3-deep queue: a slow or down database
 never slows the minute log or live.json; a full queue drops that minute and logs it. Off switch: CHAIN_MIN_BANK=0.
 Re-runnable: ON CONFLICT DO NOTHING on the greeks_chain natural key.
+2026-12-13 retry file: a minute that is dropped (queue full) or whose write fails is written to
+data/chain_bank_spool/<YYYYMMDD_HHMM>.ndjson.gz instead of being lost; after every good write the worker files the
+oldest spooled minute and deletes its file (ON CONFLICT DO NOTHING makes a repeat harmless).
 """
 import datetime
+import glob
+import gzip
+import json
 import os
 import queue
 import re
@@ -26,7 +32,55 @@ STEP = {"SPX": 5.0, "SPY": 1.0, "QQQ": 1.0}
 HALF_WIN = 20
 _ROOT_RE = re.compile(r"^\.([A-Z]+)\d")
 _Q = queue.Queue(maxsize=3)
-_STATE = {"thread": None, "engine": None, "log": print, "dropped": 0}
+_STATE = {"thread": None, "engine": None, "log": print, "dropped": 0, "spooled": 0}
+SPOOL = os.path.join(os.environ.get("DASH_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "data"),
+                     "chain_bank_spool")
+_DT_KEYS = ("ts", "ingested_at")
+
+
+def spool(rows, spool_dir=None):
+    """Keep a minute that could not be filed (retry file). Returns the file written or None."""
+    if not rows:
+        return None
+    d = spool_dir or SPOOL
+    try:
+        os.makedirs(d, exist_ok=True)
+        ts = rows[0].get("ts")
+        name = os.path.join(d, "%s_%d.ndjson.gz" % (ts.strftime("%Y%m%d_%H%M") if ts else "x", os.getpid()))
+        with gzip.open(name, "at", encoding="utf-8") as fh:
+            for r in rows:
+                fh.write(json.dumps({k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in r.items()}))
+                fh.write("\n")
+        _STATE["spooled"] += 1
+        return name
+    except Exception as exc:
+        _STATE["log"]("chain bank spool failed: %s" % str(exc)[:120])
+        return None
+
+
+def read_spool(path):
+    out = []
+    with gzip.open(path, "rt", encoding="utf-8") as fh:
+        for line in fh:
+            r = json.loads(line)
+            for k in _DT_KEYS:
+                if r.get(k):
+                    r[k] = datetime.datetime.fromisoformat(r[k])
+            if r.get("expiry"):
+                r["expiry"] = datetime.date.fromisoformat(r["expiry"])
+            out.append(r)
+    return out
+
+
+def drain_spool(engine, spool_dir=None, max_files=1):
+    """File the oldest spooled minutes (after a good write). Returns rows filed."""
+    n = 0
+    for path in sorted(glob.glob(os.path.join(spool_dir or SPOOL, "*.ndjson.gz")))[:max_files]:
+        rows = read_spool(path)
+        n += write_rows(engine, rows)
+        os.remove(path)
+        _STATE["log"]("chain bank: filed spooled minute %s (%d rows)" % (os.path.basename(path), len(rows)))
+    return n
 
 
 def enabled():
@@ -129,9 +183,14 @@ def _worker():
             n = write_rows(_engine(), rows)
             if label:
                 _STATE["log"]("chain bank %s: %d rows" % (label, n))
+            try:
+                drain_spool(_engine())
+            except Exception as exc:
+                _STATE["log"]("chain bank spool refill failed: %s" % str(exc)[:120])
         except Exception as exc:
-            _STATE["log"]("chain bank write failed (%s): %s" % (label, str(exc)[:120]))
+            _STATE["log"]("chain bank write failed (%s): %s - kept in the retry file" % (label, str(exc)[:120]))
             _STATE["engine"] = None
+            spool(rows)
         finally:
             _Q.task_done()
 
@@ -162,6 +221,7 @@ def on_idx(dec, rec_ts, exp_date, today, log=print, now=None):
         _Q.put_nowait((rows, "full %s" % ts.strftime("%H:%M") if full else ""))
     except queue.Full:
         _STATE["dropped"] += 1
-        log("chain bank: queue full - minute %s not filed (%d dropped today)" % (ts.strftime("%H:%M"), _STATE["dropped"]))
+        spool(rows)
+        log("chain bank: queue full - minute %s kept in the retry file (%d today)" % (ts.strftime("%H:%M"), _STATE["dropped"]))
         return 0
     return len(rows)

@@ -36,6 +36,11 @@ L1_FIELDS = {"1": "bid", "2": "ask", "3": "last", "4": "bid_size", "5": "ask_siz
              "9": "last_size", "10": "quote_ms", "11": "trade_ms"}
 L1_REQUEST = "0,1,2,3,4,5,8,9,10,11"
 BAR_REQUEST = "0,1,2,3,4,5,6"  # CHART_FUTURES: key, bar time ms, open, high, low, close, volume
+# 2026-12-13 (Mithil: "why we r not finding volume from schwab ... not using it to full extent"): stock / ETF 1-minute
+# bars WITH volume ride the same socket. CHART_EQUITY fields: 0 key, 1 open, 2 high, 3 low, 4 close, 5 volume,
+# 6 sequence, 7 bar time ms, 8 chart day. OPTIONAL: a refused CHART_EQUITY subscription is logged, never stops ES/NQ.
+EQ_BAR_REQUEST = "0,1,2,3,4,5,6,7,8"
+OPTIONAL_SERVICES = {"CHART_EQUITY"}
 
 
 class SchwabStreamError(DataSourceError):
@@ -50,8 +55,8 @@ def et_from_ms(ms: float | int | None) -> datetime | None:
 
 
 def our_symbol(key: str) -> str:
-    """Schwab futures key -> our symbol (DB rule 8): '/ES' -> 'ES', '/ESZ26' -> 'ESZ26'."""
-    return key.lstrip("/").upper()
+    """Schwab key -> our symbol (DB rule 8): '/ES' -> 'ES', '/ESZ26' -> 'ESZ26', '$SPX' -> 'SPX', 'spy' -> 'SPY'."""
+    return key.lstrip("/").lstrip("$").upper()
 
 
 # ── REST ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -95,6 +100,13 @@ def parse_candles(symbol: str, js: Any) -> list[dict]:
     return out
 
 
+def equity_history_1m(http: httpx.Client, token: str, key: str) -> list[dict]:
+    """Today's 1-minute bars for a stock / ETF incl. pre-market (one request; volume included)."""
+    js = _get(http, token, HIST_URL, {"symbol": key, "periodType": "day", "period": 1, "frequencyType": "minute",
+                                      "frequency": 1, "needExtendedHoursData": "true"})
+    return parse_candles(our_symbol(key), js)
+
+
 def price_history_1m(http: httpx.Client, token: str, key: str) -> list[dict]:
     """1-minute bars for a futures key since the last 18:00 open (one request)."""
     js = _get(http, token, HIST_URL, {"symbol": key, "periodType": "day", "period": 1,
@@ -115,10 +127,14 @@ def login_msg(si: dict, token: str) -> str:
                                           "SchwabClientFunctionId": si["schwabClientFunctionId"]})
 
 
-def subs_msgs(si: dict, keys: Iterable[str]) -> list[str]:
+def subs_msgs(si: dict, keys: Iterable[str], eq_keys: Iterable[str] = ()) -> list[str]:
     k = ",".join(keys)
-    return [_req(si, 1, "LEVELONE_FUTURES", "SUBS", {"keys": k, "fields": L1_REQUEST}),
-            _req(si, 2, "CHART_FUTURES", "SUBS", {"keys": k, "fields": BAR_REQUEST})]
+    out = [_req(si, 1, "LEVELONE_FUTURES", "SUBS", {"keys": k, "fields": L1_REQUEST}),
+           _req(si, 2, "CHART_FUTURES", "SUBS", {"keys": k, "fields": BAR_REQUEST})]
+    eq = ",".join(eq_keys)
+    if eq:
+        out.append(_req(si, 3, "CHART_EQUITY", "SUBS", {"keys": eq, "fields": EQ_BAR_REQUEST}))
+    return out
 
 
 def parse_message(raw: str | bytes) -> list[dict]:
@@ -147,13 +163,19 @@ def parse_message(raw: str | bytes) -> list[dict]:
                     out.append({"kind": "bar", "row": {"symbol": our_symbol(key), "ts": ts, "source": "schwab",
                                                        "open": c.get("2"), "high": c.get("3"), "low": c.get("4"),
                                                        "close": c.get("5"), "volume": c.get("6")}})
+            elif svc == "CHART_EQUITY":
+                ts = et_from_ms(c.get("7"))
+                if ts is not None and c.get("4") is not None:
+                    out.append({"kind": "eqbar", "row": {"symbol": our_symbol(key), "ts": ts, "source": "schwab",
+                                                         "open": c.get("1"), "high": c.get("2"), "low": c.get("3"),
+                                                         "close": c.get("4"), "volume": c.get("5")}})
     if m.get("notify"):
         out.append({"kind": "notify"})
     return out
 
 
 async def stream(si: dict, token: str, keys: list[str], on_events: Callable[[list[dict]], Awaitable[bool]],
-                 *, recv_timeout: float = 30.0) -> None:
+                 *, recv_timeout: float = 30.0, eq_keys: Iterable[str] = ()) -> None:
     """Log in, subscribe, and hand every frame's events to ``on_events`` until it returns False.
 
     Raises ``SchwabStreamError`` on a refused login/subscription or a silent socket; the caller reconnects."""
@@ -164,7 +186,7 @@ async def stream(si: dict, token: str, keys: list[str], on_events: Callable[[lis
         for ev in parse_message(await ws.recv()):
             if ev["kind"] == "resp" and ev["command"] == "LOGIN" and ev["code"] != 0:
                 raise SchwabStreamError(f"streamer login refused: code {ev['code']}")
-        for msg in subs_msgs(si, keys):
+        for msg in subs_msgs(si, keys, eq_keys):
             await ws.send(msg)
         log.info("schwab_stream.subscribed", keys=keys)
         while True:
@@ -173,7 +195,12 @@ async def stream(si: dict, token: str, keys: list[str], on_events: Callable[[lis
             except TimeoutError as exc:
                 raise SchwabStreamError(f"no streamer data for {recv_timeout:.0f} s") from exc
             evs = parse_message(raw)
-            bad = [e for e in evs if e["kind"] == "resp" and e["command"] == "SUBS" and e["code"] not in (0, None)]
+            subs = [e for e in evs if e["kind"] == "resp" and e["command"] == "SUBS" and e["code"] not in (0, None)]
+            for e in subs:
+                if e["service"] in OPTIONAL_SERVICES:   # 2026-12-13: an optional extra never stops the feed
+                    log.warning("schwab_stream.optional_refused", service=e["service"], code=e["code"], msg=e["msg"])
+                    evs.append({"kind": "optional_refused", "service": e["service"], "code": e["code"]})
+            bad = [e for e in subs if e["service"] not in OPTIONAL_SERVICES]
             if bad:
                 raise SchwabStreamError(f"subscription refused: {bad[0]['service']} code {bad[0]['code']}")
             if not await on_events(evs):

@@ -116,15 +116,40 @@ def dark_stats(short: Sequence[float], total: Sequence[float], n: int = 20) -> t
 
 
 # ---------------------------------------------------------------- auction (one session of 1-minute bars)
-def value_area(tp: np.ndarray, vol: np.ndarray, share: float = 0.70, bins: int = 60) -> dict | None:
-    if len(tp) < 30 or vol.sum() <= 0:
+def tpo_weights(high: np.ndarray, low: np.ndarray, edges: np.ndarray) -> np.ndarray:
+    """Time at price (TPO, the original Market Profile): every minute adds 1 spread evenly over the price bins its
+    high-low range touches. Used for indexes (no traded volume) and beside the volume profile for traded names."""
+    bins = len(edges) - 1
+    v = np.zeros(bins)
+    a = np.clip(np.searchsorted(edges, low, side="right") - 1, 0, bins - 1)
+    b = np.clip(np.searchsorted(edges, high, side="right") - 1, 0, bins - 1)
+    for i, j in zip(a, b):
+        lo_, hi_ = (i, j) if i <= j else (j, i)
+        v[lo_:hi_ + 1] += 1.0 / (hi_ - lo_ + 1)
+    return v
+
+
+def value_area(tp: np.ndarray, vol: np.ndarray, share: float = 0.70, bins: int = 60, *,
+               high: np.ndarray | None = None, low: np.ndarray | None = None) -> dict | None:
+    """70% value area + POC. Volume profile when there is volume; 2026-12-13 (Mithil: "auction theory should
+    applied to all"): with no volume (indexes) and ``high``/``low`` given, the time-at-price (TPO) profile.
+    The result says which: method 'volume' or 'time'."""
+    if len(tp) < 30:
+        return None
+    use_time = vol.sum() <= 0
+    if use_time and (high is None or low is None):
         return None
     lo, hi = float(np.nanmin(tp)), float(np.nanmax(tp))
+    if use_time:
+        lo, hi = float(np.nanmin(low)), float(np.nanmax(high))
     if not hi > lo:
         return None
     edges = np.linspace(lo, hi, bins + 1)
-    idx = np.clip(np.searchsorted(edges, tp, side="right") - 1, 0, bins - 1)
-    v = np.bincount(idx, weights=vol, minlength=bins)
+    if use_time:
+        v = tpo_weights(np.asarray(high, float), np.asarray(low, float), edges)
+    else:
+        idx = np.clip(np.searchsorted(edges, tp, side="right") - 1, 0, bins - 1)
+        v = np.bincount(idx, weights=vol, minlength=bins)
     poc = int(v.argmax())
     a = b = poc
     got, want = v[poc], v.sum() * share
@@ -138,7 +163,7 @@ def value_area(tp: np.ndarray, vol: np.ndarray, share: float = 0.70, bins: int =
             a -= 1
             got += dn
     return {"poc": float((edges[poc] + edges[poc + 1]) / 2), "vah": float(edges[b + 1]), "val": float(edges[a]),
-            "profile": [round(float(x), 0) for x in v], "lo": lo, "hi": hi}
+            "profile": [round(float(x), 0) for x in v], "lo": lo, "hi": hi, "method": "time" if use_time else "volume"}
 
 
 def _where(x: float, lo: float | None, hi: float | None) -> str | None:
@@ -160,9 +185,11 @@ def auction(bars: pd.DataFrame, prior: dict | None = None) -> dict | None:
         return None
     vol = b["volume"].fillna(0).to_numpy(float)
     tp = ((b["high"] + b["low"] + b["close"]) / 3.0).to_numpy(float)
-    va = value_area(tp, vol)
+    hh, ll = b["high"].to_numpy(float), b["low"].to_numpy(float)
+    va = value_area(tp, vol, high=hh, low=ll)
     if va is None:
         return None
+    tpo = va if va["method"] == "time" else value_area(tp, np.zeros(len(tp)), high=hh, low=ll)
     hi, lo = float(b["high"].max()), float(b["low"].min())
     op, cl = float(b["open"].iloc[0]), float(b["close"].iloc[-1])
     w = vol.sum()
@@ -186,7 +213,9 @@ def auction(bars: pd.DataFrame, prior: dict | None = None) -> dict | None:
            "open_vs_value": _where(op, (prior or {}).get("val"), (prior or {}).get("vah")),
            "poor_high": bool((b["high"] >= hi * (1 - tol)).sum() >= 3),
            "poor_low": bool((b["low"] <= lo * (1 + tol)).sum() >= 3),
-           "n_minutes": int(len(b)), "profile": va["profile"], "p_lo": va["lo"], "p_hi": va["hi"]}
+           "n_minutes": int(len(b)), "profile": va["profile"], "p_lo": va["lo"], "p_hi": va["hi"],
+           "method": va["method"], "tpo_poc": tpo["poc"] if tpo else None, "tpo_vah": tpo["vah"] if tpo else None,
+           "tpo_val": tpo["val"] if tpo else None}
     return out
 
 

@@ -24,7 +24,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 import structlog
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from trading_intel.clients.symbols import map_row
@@ -36,7 +36,7 @@ from trading_intel.etf_board.under import ROT_KEYS  # noqa: F401  (MCP tool read
 from trading_intel.memory.models_equity import EquityBar
 from trading_intel.memory.models_compass import CompassDaily
 from trading_intel.memory.models_etf import BOARD_COLS, FLOAT_COLS
-from trading_intel.memory.models_flow import Bars1m, FlowUndDaily
+from trading_intel.memory.models_flow import FlowUndDaily
 from trading_intel.memory.models_ref import SymbolMap
 from trading_intel.timeutils import eastern_now, is_trading_session
 
@@ -66,16 +66,12 @@ def collect(session: Session, settings: Settings, day: date) -> dict:
     out["daily_bars"] = pipeline.refresh_bars(
         session, default_source(settings), list(ETF_LIST), day
     )
-    have = dict(
-        session.execute(
-            select(Bars1m.symbol, func.count())
-            .where(
-                Bars1m.ts >= datetime.combine(day, time(0)),
-                Bars1m.ts < datetime.combine(day + timedelta(days=1), time(0)),
-            )
-            .group_by(Bars1m.symbol)
-        ).all()
-    )
+    from collections import Counter
+
+    from trading_intel.market.prices import minute_bars   # 2026-12-13: one bar per minute (no double counting)
+
+    have = dict(Counter(b["symbol"] for b in minute_bars(
+        session, list(ETF_LIST), datetime.combine(day, time(0)), datetime.combine(day + timedelta(days=1), time(0)))))
     cv = CVForgeClient(settings)
     got, bad = 0, []
     for s in ETF_LIST:
@@ -133,27 +129,12 @@ def _daily(session: Session, syms: list[str], day: date) -> dict[str, list[tuple
 
 
 def _minutes(session: Session, syms: list[str], day: date) -> dict[str, list[tuple]]:
-    q = (
-        select(
-            Bars1m.symbol,
-            Bars1m.ts,
-            Bars1m.open,
-            Bars1m.high,
-            Bars1m.low,
-            Bars1m.close,
-            Bars1m.volume,
-        )
-        .where(
-            Bars1m.symbol.in_(syms),
-            Bars1m.ts >= datetime.combine(day, RTH[0]),
-            Bars1m.ts < datetime.combine(day, RTH[1]),
-            Bars1m.source == "fmp",
-        )
-        .order_by(Bars1m.ts)
-    )
+    """2026-12-13: one bar per minute from prices.minute_bars (house source order; was fmp only)."""
+    from trading_intel.market.prices import minute_bars
+
     out: dict[str, list[tuple]] = defaultdict(list)
-    for s, _ts, o, h, lo, c, v in session.execute(q).all():
-        out[s].append((o, h, lo, c, v or 0))
+    for b in minute_bars(session, syms, datetime.combine(day, RTH[0]), datetime.combine(day, RTH[1])):
+        out[b["symbol"]].append((b["open"], b["high"], b["low"], b["close"], b["volume"] or 0))
     return out
 
 
