@@ -194,6 +194,18 @@ def market_json(d: dict) -> dict:
             "signals": {r["sym"]: r["signal"] for r in d["ordered"] if r.get("signal")}}
 
 
+def _etf_tiles(session, day: date) -> None:  # noqa: ANN001
+    """2026-12-14: our own 30-day IV for IBIT / SMH / XLF / XLE / HYG / FXI -> cockpit VIX tab tiles (etf_vol.json)."""
+    from trading_intel.vol import etf_vol_tiles as E
+
+    try:
+        hist = D.load_iv_hist(session, [s for s, _ in E.ETFS], day - timedelta(days=400), day)
+        p = E.write(E.rows_from(hist), day)
+        log.info("cross_asset_vol.etf_tiles", path=str(p))
+    except Exception as exc:  # noqa: BLE001 - the tiles must never stop the board
+        log.warning("cross_asset_vol.etf_tiles_failed", error=str(exc)[:200])
+
+
 def build(session, day: date, *, write: bool = True, out: Path | None = None) -> tuple[Path, dict]:  # noqa: ANN001
     from trading_intel.report_pages.cross_asset_vol import render
     from trading_intel.timeutils import eastern_now
@@ -207,6 +219,7 @@ def build(session, day: date, *, write: bool = True, out: Path | None = None) ->
         jp = ROOT / "reports" / "cross_asset_vol.json"
         jp.parent.mkdir(parents=True, exist_ok=True)
         jp.write_text(json.dumps(market_json(d), default=str, indent=1), encoding="utf-8")
+        _etf_tiles(session, d["day"])
     path = out or ROOT / "reports" / f"cross_asset_vol_{d['day']:%Y%m%d}.html"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(render(d), encoding="utf-8")

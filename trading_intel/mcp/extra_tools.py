@@ -164,8 +164,16 @@ def get_walls(
                                "and expiry is left out of the walls (sensitivity view, not proof of boxes)")
     snap = latest_snapshot(session, sym)
     spot = _num(snap.spot) if snap is not None else None
+    out["spot_source"] = "greeks_snapshot"
+    # 2026-12-14 (cockpit clean-up, Mithil: walls read off a stale 7,113.7 while SPX was 7,072): during the day the
+    # spot-side rule uses the price owner's live price (D18, bars_1m/price_feed) when it is under 15 minutes old.
+    live = _live_spot(session, sym)
+    if live is not None:
+        spot = live
+        out["spot_source"] = "live (D18 price owner)"
     if spot_override is not None:
         spot = float(spot_override)
+        out["spot_source"] = "override"
     out["spot"] = spot
     # A wall is a level price has to GO THROUGH: the call wall sits at/above
     # spot, the put wall at/below. Unconstrained, the 2026-10-22 brief named
@@ -179,6 +187,30 @@ def get_walls(
     out[side_key] = alt_view[side_key]
     out["found"] = True
     return out
+
+
+LIVE_SPOT_MAX_AGE_S = 15 * 60
+
+
+def _live_spot(session: Session, sym: str) -> float | None:
+    """D18 live price when fresh (under 15 min); None otherwise (after hours, feed down, unknown name)."""
+    try:
+        from trading_intel.market import prices
+        from trading_intel.timeutils import eastern_now
+
+        p = prices.price(session, sym, "live")
+    except Exception:  # noqa: BLE001 - a price lookup must never take the walls down
+        return None
+    v, at = p.get("value"), p.get("at")
+    if not v or at is None:
+        return None
+    now = eastern_now().replace(tzinfo=None)
+    at_n = at.replace(tzinfo=None) if hasattr(at, "replace") else at
+    try:
+        age = (now - at_n).total_seconds()
+    except TypeError:
+        return None
+    return float(v) if 0 <= age <= LIVE_SPOT_MAX_AGE_S else None
 
 
 _Raw = wall_def.Raw

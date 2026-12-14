@@ -82,6 +82,55 @@ def mark_picks(rows: list[dict]) -> int:
     return len(best)
 
 
+# 2026-12-14 (cockpit clean-up Part C, Mithil: "my idea is to find stock whale trade not index"): the WHALE tag on a
+# flagged single-stock contract. All four: big for the name, repeated, one clear side on the trade tags, and the
+# next-day open interest says it OPENED ("pending" until that check lands; "closed" / "mixed" = not a whale).
+WHALE_PREM = 250_000.0      # >= $250K premium on the contract
+WHALE_BIG_PXN = 0.15        # ... and big for the name: >= 15% of its normal day's $ premium, or >= 10% of its volume
+WHALE_BIG_PCT = 10.0
+WHALE_SIDE = 0.7            # >= 70% of the signed lots on one side (bought or sold)
+
+
+def whale_tag(r: dict, same_side_lines: int = 1) -> str | None:
+    """'confirmed' | 'pending' | None for one flagged row (table columns). same_side_lines = how many flagged lines the
+    same stock had that session on the same side (calls bought + puts sold count as one side, the bullish one)."""
+    if (r.get("premium_usd") or 0) < WHALE_PREM:
+        return None
+    if (r.get("prem_x_name") or 0) < WHALE_BIG_PXN and (r.get("pct_name") or 0) < WHALE_BIG_PCT:
+        return None
+    b, sl = r.get("buy_lots") or 0, r.get("sell_lots") or 0
+    if not (b + sl) or max(b, sl) < WHALE_SIDE * (b + sl):
+        return None
+    if (r.get("accum_days") or 0) < 1 and (r.get("peak_min_prints") or 0) < 5 and same_side_lines < 2:
+        return None   # repeats: built over days, worked over many prints in a minute, or several lines the same way
+    rd = r.get("oi_read")
+    if rd == "opened":
+        return "confirmed"
+    return "pending" if rd is None else None
+
+
+def whale_lean(r: dict) -> str | None:
+    """bull / bear for the same-side count: calls bought or puts sold = bull."""
+    b, sl = r.get("buy_lots") or 0, r.get("sell_lots") or 0
+    if not (b + sl):
+        return None
+    bought = b >= sl
+    return "bull" if (r.get("cp") == "C") == bought else "bear"
+
+
+def mark_whales(rows: list[dict]) -> int:
+    """Set r["whale"] on every row (None when not a whale). Returns how many confirmed + pending."""
+    count: dict = {}
+    for r in rows:
+        k = (r.get("trade_date"), r.get("symbol"), whale_lean(r))
+        count[k] = count.get(k, 0) + 1
+    n = 0
+    for r in rows:
+        r["whale"] = whale_tag(r, count.get((r.get("trade_date"), r.get("symbol"), whale_lean(r)), 1))
+        n += r["whale"] is not None
+    return n
+
+
 def pick_sql() -> str:
     """The same gates as pick_ok as a SQL predicate on tas_unusual_contract (constants only, no user input)."""
     return (f"(x_oi >= {PICK_X_OI} AND otm_pct >= {PICK_OTM} AND dte BETWEEN {PICK_DTE[0]} AND {PICK_DTE[1]} "

@@ -226,7 +226,7 @@ class Settings(BaseSettings):
 
     # ── EM-break / gamma burn-off + systematic flow (McGraw pattern) ───
     # See docs/em-break-system-plan.md + docs/learning/em-break-gamma-burnoff-digest.md.
-    EARNINGS_LOOKAHEAD_DAYS: int = 30  # earn_cal pull window (days ahead)
+    EARNINGS_LOOKAHEAD_DAYS: int = 75  # earn_cal pull window (days ahead); 2026-12-14 30->75 so the Stock tab shows the next report for most names (Mithil: earnings data missing)
     PRE_EARNINGS_SNAP_DAYS: int = 10  # snapshot the pre-earnings straddle within N days of a print
     PRE_EARNINGS_TARGET_DTE: int = 30  # prefer the ~30-DTE expiry bracketing the earnings date
     EM_BREAK_LOOKBACK_SESSIONS: int = 10  # post-earnings window for over-realization / re-entry

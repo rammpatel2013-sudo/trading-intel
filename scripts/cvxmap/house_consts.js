@@ -3,6 +3,7 @@
 const HOUSE={
  "CHARM_UNIT_DAILY_DAYS": 1.0,
  "CHARM_UNIT_INTRADAY_MIN": 5.0,
+ "CORR_HIGH_IS_RISK": true,
  "LAST_SMOOTH_FROM_MIN": 945,
  "LAST_SMOOTH_TO_MIN": 950,
  "MIN_PER_YEAR": 525600.0,
@@ -16,7 +17,7 @@ const HOUSE={
   "session_min": 390
  },
  "VAR_CLOCK_ON": {
-  "main": false,
+  "main": true,
   "test": true
  }
 };

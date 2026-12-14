@@ -213,3 +213,15 @@ def test_move_row_on_board():  # 2026-11-22: MOVE (Treasury option vol) added to
     row = next(r for r in b["rows"] if r["s"] == "MOVE")
     assert row["grp"] == "Rates" and row["src"] == "close" and row["pct"] >= 99
     assert "MOVE" in X.B_IDX and "MOVE" in X.XV_SYMS
+
+
+def test_fire_svxy_entry_vs_now() -> None:
+    """2026-12-14: each fire carries the SVXY close that day and the % change to SVXY now."""
+    import datetime as _dt
+
+    sig = {"fires": [{"d": "2026-12-02"}, {"d": "2026-03-17"}]}
+    h = {"SVXY": [(_dt.date(2026, 12, 2), 40.0), (_dt.date(2026, 12, 11), 42.0)]}
+    X._fire_svxy(sig, h, {}, _dt.date(2026, 12, 14))
+    assert sig["svxy_now"] == 42.0
+    assert sig["fires"][0]["svxy"] == 40.0 and sig["fires"][0]["svxy_chg"] == 5.0
+    assert sig["fires"][1]["svxy"] is None and sig["fires"][1]["svxy_chg"] is None

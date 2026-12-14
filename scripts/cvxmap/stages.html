@@ -95,6 +95,7 @@ table.heat{border-collapse:collapse;font-size:13px}table.heat td{width:30px;heig
 table.heat td.nm{width:auto;min-width:230px;text-align:left;color:var(--txt);font-weight:600;padding:0 8px;position:sticky;left:0;background:var(--bg);z-index:1;white-space:nowrap}
 table.heat th{font-size:11px;color:var(--dim);font-weight:500;writing-mode:vertical-rl;transform:rotate(180deg);padding:4px 0;height:54px}
 iframe.bc{width:100%;border:0;border-radius:10px;margin-top:14px;background:#F3F4F6;min-height:600px}
+.chgd{display:inline-block;margin-left:4px;padding:0 6px;border-radius:4px;background:#FFD23F;color:#000;font-size:12px;font-weight:700}
 </style>
 </head>
 <body>
@@ -261,7 +262,7 @@ function filtered(rows,kind){
   const f=ST.f, q=f.q.trim().toLowerCase();
   return rows.filter(r=>stageOk(r.stage,f.stage)&&scoreOk(r.sw,f.score)&&(kind==="etfs"||!f.sector||r.sector===f.sector)
     &&(kind!=="etfs"||!ST.cat||r.cat===ST.cat)
-    &&(!f.chg||(f.chg==="up"?(r.sw_chg||0)>0:(r.sw_chg||0)<0))&&(!f.rs||(f.rs==="pos"?(r.mrs||0)>0:(r.mrs||0)<0))
+    &&(!f.chg||(f.chg==="stage"?!!r.stage_was:f.chg==="up"?(r.sw_chg||0)>0:(r.sw_chg||0)<0))&&(!f.rs||(f.rs==="pos"?(r.mrs||0)>0:(r.mrs||0)<0))
     &&(kind!=="stocks"||((!f.group||r.group===f.group)&&(!f.minDv||(r.dv||0)>=+f.minDv)))
     &&(!q||(r.name||"").toLowerCase().includes(q)||(r.sym||"").toLowerCase()===q||(r.sym||"").toLowerCase().startsWith(q)||(r.group||"").toLowerCase().includes(q)||(r.cat||"").toLowerCase()===q));
 }
@@ -273,7 +274,7 @@ function filterBar(kind){
   const f=ST.f, secs=[...new Set(ST.o.stocks.map(s=>s.sector).filter(Boolean))].sort();
   let h=`<div class="filters"><label>Stage</label><select data-f="stage">${[["","All"],["S2","All Stage 2"],["2A","2A fresh uptrend"],["2","2 uptrend"],["2B","2B late uptrend"],["2-","Stage 2 dipping (-)"],["3","3 topping"],["S4","All Stage 4"],["4A","4A fresh downtrend"],["4","4 downtrend"],["4B","4B late downtrend"],["1","1 basing"],["1/3","1/3 base, side unclear"]].map(([v,t])=>opt(v,t,f.stage)).join("")}</select>`+
   `<label>Score</label><select data-f="score">${[["","All"],["6","6+ strong"],["7","7+"],["8","8+"],["9","9+"],["10","10"],["45","4-5 neutral"],["le3","0-3 weak"]].map(([v,t])=>opt(v,t,f.score)).join("")}</select>`+
-  `<label>Score change</label><select data-f="chg">${[["","All"],["up","Up this week"],["down","Down this week"]].map(([v,t])=>opt(v,t,f.chg)).join("")}</select>`+
+  `<label>Score change</label><select data-f="chg">${[["","All"],["up","Up this week"],["down","Down this week"],["stage","Changed stage today"]].map(([v,t])=>opt(v,t,f.chg)).join("")}</select>`+
   `<label>Mansfield RS</label><select data-f="rs">${[["","All"],["pos","Above 0 (beating SPY)"],["neg","Below 0"]].map(([v,t])=>opt(v,t,f.rs)).join("")}</select>`+
   (kind==="etfs"?"":`<label>Sector</label><select data-f="sector">${opt("","All",f.sector)}${secs.map(s=>opt(s,s,f.sector)).join("")}</select>`);
   if(kind==="stocks"){ const gs=ST.o.groups.map(g=>g.name).sort();
@@ -316,7 +317,7 @@ function cellOf(k,r,kind){ const v=r[k];
   if(k==="sym") return `<a data-s="${esc(v)}" data-gid="${r.gid||""}"><b>${esc(v)}</b></a>`;
   if(k==="group") return r.gid?`<a data-g="${r.gid}">${esc(v)}</a>`:esc(v||"–");
   if(k==="name") return `<span style="max-width:260px;display:inline-block;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom">${esc(v)}</span>`;
-  if(k==="stage") return stcell(v); if(k==="sw"||k==="sd") return scell(v);
+  if(k==="stage") return stcell(v)+(r.stage_was?` <span class="chgd" title="Changed stage today: was ${esc(r.stage_was)} at the previous close">was ${esc(r.stage_was)}</span>`:"");   // 2026-12-14 if(k==="sw"||k==="sd") return scell(v);
   if(k==="sw_chg"||k==="sd_chg"||k==="rank_chg") return `<span class="${cls(v)}">${sgn(v)}</span>`;
   if(k==="chg1"||k==="chgw") return `<span class="${cls(v)}">${pct(v)}</span>`;
   if(k==="mrs") return `<span class="${cls(v)}">${fmt(v)}</span>`; if(k==="mrs_chg") return `<span class="${cls(v)}">${v==null?"–":(v>0?"+":"")+fmt(v)}</span>`;

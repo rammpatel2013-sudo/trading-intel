@@ -28,6 +28,8 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 #tip b{color:#fff}
 .more{display:contents}#moreBtn{display:none}
 @media (max-width:700px){.chip,.seg button{font-size:13px;padding:4px 7px}.read{font-size:14px}#moreBtn{display:inline-flex}.more{display:none}body.open .more{display:contents}#stamp{width:100%}}
+/* 2026-12-14 clean-up: OI + signed, Wide and Tide removed (scale = Auto; wheel zooms) */
+#segBasis button[data-v="ois"],#segRng,#cTide{display:none!important}
 </style>
 </head>
 <body>
@@ -59,6 +61,8 @@ const LS=(k,d)=>{ try{ const v=localStorage.getItem("vxp."+k); return v==null?d:
 const SV=(k,v)=>{ try{ localStorage.setItem("vxp."+k,v); }catch(e){} };
 const S={heat:LS("heat","c"), book:LS("book","a"), basis:LS("basis","oiv"), rng:LS("rng","auto"), px:LS("px","f"),
   walls:LS("walls","1")==="1", zones:LS("zones","1")==="1", rest:LS("rest","1")==="1", tide:LS("tide","1")==="1", vol:LS("vol","1")==="1"};
+if(S.basis==="ois") S.basis="oiv"; S.rng="auto"; S.tide=false;   // 2026-12-14 clean-up
+
 let J=null, DAY="", ERR="", GEO=null, HIST=[], HISTDAY="";
 const T0=570, T1=975;                       // 09:30 .. 16:15
 const mins=t=>{ const [h,m]=String(t).split(":").map(Number); return h*60+m; };

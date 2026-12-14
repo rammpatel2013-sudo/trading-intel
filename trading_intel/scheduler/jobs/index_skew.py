@@ -636,6 +636,19 @@ def run(
         sdex=record.get("sdex"),
         score=record.get("vix_tail_hedging_score"),
     )
+    _var_stack(session, bound)
+
+
+def _var_stack(session: Session, bound: structlog.typing.FilteringBoundLogger) -> None:
+    """2026-12-14: rebuild data/var_stack.json (VIX tab variance-stack history) from the row just stored."""
+    from trading_intel.vol import var_stack_history
+
+    try:
+        obj = var_stack_history.run(session)
+    except (OSError, ValueError, ArithmeticError) as exc:  # file / maths problem: the stored row is already safe
+        bound.warning("index_skew.var_stack_failed", error=str(exc)[:200])
+        return
+    bound.info("index_skew.var_stack", days=len(obj["series"]), normal=obj["normal"], stress=obj["stress"])
 
 
 def main() -> None:

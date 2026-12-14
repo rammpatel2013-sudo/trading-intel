@@ -47,6 +47,13 @@ GROUPS = [
     ("appetite", "Are investors taking risk or hiding?", "Risky stocks vs safe ones, and where the S&P 500 sits against its own trend."),
 ]
 
+# 2026-12-14 (house definition D20, greeks/defs.py): high implied correlation = risk. The COR1M / COR3M cards read it.
+try:
+    from trading_intel.greeks.defs import CORR_HIGH_IS_RISK as _CORR_HI
+except ImportError:  # pragma: no cover - older image
+    _CORR_HI = True
+_CH = 1 if _CORR_HI else -1
+
 # Cards in order. src "r:<id>" = Risk tab tile (tested 2010-2026), "z:<id>" = zone card (Fuse panel, from 2014).
 # stress: +1 high = stress, -1 low = stress, 0 both ends unusual (zone cards only; Risk tiles are already oriented).
 # group, src, plain title, short name, what it means (plain), stress, decimals
@@ -79,9 +86,9 @@ CARDS = [
     ("together", "x:where", "Where the stress is, and where it is not", "sectors and industry groups",
      "When the fear is narrow, this shows which parts of the market are taking the hit and which are holding up.",
      0, 0),
-    ("together", "r:cor1m", "Do stocks move together? (next month)", "COR1M", "High = options price stocks moving as one, so stress in a few spreads to all.", 1, 1),
-    ("together", "r:cor1m_chg20", "Is that rising fast?", "COR1M 20-day change", "A sharp rise means stocks are suddenly being priced to move together.", 1, 1),
-    ("together", "z:COR3M", "Do stocks move together? (3 months)", "COR3M", "The same, three months out. When the 1-month is above this, the stress is now.", 1, 1),
+    ("together", "r:cor1m", "Do stocks move together? (next month)", "COR1M", "High = options price stocks moving as one, so stress in a few spreads to all.", _CH, 1),
+    ("together", "r:cor1m_chg20", "Is that rising fast?", "COR1M 20-day change", "A sharp rise means stocks are suddenly being priced to move together.", _CH, 1),
+    ("together", "z:COR3M", "Do stocks move together? (3 months)", "COR3M", "The same, three months out. When the 1-month is above this, the stress is now.", _CH, 1),
     ("together", "z:EQ_RATIO", "Single-stock fear vs index fear", "VIXEQ ÷ VIX", "Very high = single stocks are wild but cancel out, so the index looks calm (fragile). Very low = the stress has reached the index.", 0, 2),
     ("together", "z:CSKEW", "Crash-together vs rally-together", "COR90D ÷ COR10D", "High = options price stocks falling together far more than rising together. Puts are bid, upside is not.", 1, 2),
     ("together", "z:DSPX", "How far apart stocks may move", "Cboe DSPX", "High = single stocks are expected to scatter far from each other.", 1, 1),

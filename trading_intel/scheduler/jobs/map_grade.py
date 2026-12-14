@@ -242,6 +242,17 @@ def main() -> None:
             print(run_v2(session, symbol=args.symbol, since=date.fromisoformat(args.v2_since), redo=True))
             return
         run(session, symbol=args.symbol, lookback_days=args.lookback_days)
+    _mf_width()
+
+
+def _mf_width() -> None:
+    """2026-12-14: score the Density cone widths (Straddle vs Model-free) on every new minute log. Never fails the job."""
+    try:
+        from trading_intel.vol import mf_width
+
+        mf_width.run(DATA_DIR)
+    except (OSError, ValueError, ArithmeticError, KeyError, TypeError) as exc:
+        log.warning("map_grade.mf_width_failed", error=str(exc)[:200])
 
 
 if __name__ == "__main__":

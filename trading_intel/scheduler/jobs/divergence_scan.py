@@ -94,7 +94,31 @@ def run(session: Session, out_dir: Path | None = None, day: date | None = None) 
     tmp.replace(folder / "divergence.json")
     if PAGE_SRC.exists():
         shutil.copyfile(PAGE_SRC, folder / "divergence.html")
-    return {"asof": obj["asof"], "universe": obj["universe"], "hits": obj["hits"], **obj["count"]}
+    bt = backtest_step(session, [u["sym"] for u in uni], latest, folder)
+    return {"asof": obj["asof"], "universe": obj["universe"], "hits": obj["hits"], **obj["count"], "backtest": bt}
+
+
+BT_DAYS = 1600  # ~4.4 years of daily bars for the walk-forward backtest (70-week warm-up first)
+
+
+def backtest_step(session: Session, syms: list[str], latest: date, folder: Path) -> dict:
+    """2026-12-14: walk-forward backtest of the same rule -> divergence_bt.json (universe + Mag7). Never fails the scan."""
+    from trading_intel.equity import divergence_bt as bt
+
+    try:
+        names = sorted(set(syms) | set(bt.MAG7))
+        bars = load_bars(session, names, latest - timedelta(days=BT_DAYS), latest)
+        obj = {"asof": latest.isoformat(), "horizons_weeks": list(bt.HORIZONS),
+               "universe": bt.backtest(bars, syms), "mag7": bt.backtest(bars, list(bt.MAG7)),
+               "caveats": ["universe = today's liquid $5-50 list: names that died are missing (survivorship)",
+                           "weekly closes, no fills or costs; bear setups scored as a short",
+                           "many names signal in the same selloff, so the counts overlap"]}
+        tmp = folder / "divergence_bt.tmp"
+        tmp.write_text(json.dumps(obj, separators=(",", ":"), default=str), encoding="utf-8")
+        tmp.replace(folder / "divergence_bt.json")
+        return {"names": obj["universe"]["names"], "mag7": obj["mag7"]["names"]}
+    except Exception as exc:  # noqa: BLE001 - the scan's own file is already written
+        return {"error": str(exc)[:200]}
 
 
 def main() -> int:

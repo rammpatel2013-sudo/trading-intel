@@ -61,7 +61,7 @@ function header(b,sf){
   const btn=(attr,val,txt,on,dis)=>`<button data-${attr}="${val}" aria-pressed="${on}"${dis?" disabled":""}>${txt}</button>`;
   $("top").hidden=false;
   $("top").innerHTML=`<span class="sym">${scl.toUpperCase()}</span><span class="px">${lab(es)}</span>`+
-   `<span class="num neg" title="put gamma">${sgn(put)}</span><span class="num" title="net gamma per 1% move">${sgn(b.net_gex)}</span><span class="num pos" title="call gamma">${sgn(call)}</span>`+
+   `<span class="num neg" title="put gamma"><small style="font-size:11px;color:#9fb0cc;font-weight:400">put γ </small>${sgn(put)}</span><span class="num" title="net gamma per 1% move"><small style="font-size:11px;color:#9fb0cc;font-weight:400">net γ </small>${sgn(b.net_gex)}</span><span class="num pos" title="call gamma"><small style="font-size:11px;color:#9fb0cc;font-weight:400">call γ </small>${sgn(call)}</span>`+
    `<span class="lv">flip <b>${lab(f)}</b> &middot; call wall <b>${lab(b.call_wall)}</b> &middot; put wall <b>${lab(b.put_wall)}</b> &middot; vanna flip <b>${lab(b.vanna_flip)}</b>${f==null?"":(es>f?" &middot; long gamma":" &middot; short gamma")}</span>`+
    `<span class="grp" style="margin-left:auto">`+
    [["0dte","Today"],["week","7d"],["all","All"]].map(([k,t])=>btn("b",k,t,k===book)).join("")+
@@ -99,7 +99,8 @@ function drawMap(b,sf){
   s+="</g>";
   const pts=snaps.map(a=>`${X(tmin(a.t)).toFixed(1)},${Y(a.es).toFixed(1)}`); pts.push(`${X(nowm).toFixed(1)},${Y(es).toFixed(1)}`);
   s+=`<polyline fill="none" stroke="#fff" stroke-width="2" points="${pts.join(" ")}"/>`;
-  for(let m=Math.ceil(t0/30)*30;m<=t1;m+=30) s+=`<line x1="${X(m)}" x2="${X(m)}" y1="${T}" y2="${Ht-B}" stroke="#12203a"/><text x="${X(m)}" y="${Ht-6}" fill="#9fb0cc" font-size="12" text-anchor="middle">${tl(m)}</text>`;
+  const pxPerHr=60*(X(t0+60)-X(t0))/60, lblEvery=pxPerHr>=70?60:120;   // 2026-12-14: grid every 30 min, labels one per hour (they overlapped)
+  for(let m=Math.ceil(t0/30)*30;m<=t1;m+=30) s+=`<line x1="${X(m)}" x2="${X(m)}" y1="${T}" y2="${Ht-B}" stroke="#12203a"/>`+(m%lblEvery===0?`<text x="${X(m)}" y="${Ht-6}" fill="#9fb0cc" font-size="12" text-anchor="middle">${tl(m)}</text>`:"");
   s+=`<line x1="${X(nowm)}" x2="${X(nowm)}" y1="${T}" y2="${Ht-B}" stroke="#fff" stroke-dasharray="3 4" opacity=".45"/>`;
   // price axis in the chosen scale
   const vmin=Math.min(sf.to(pmin),sf.to(pmax)), vmax=Math.max(sf.to(pmin),sf.to(pmax)), raw=(vmax-vmin)/12, pw10=Math.pow(10,Math.floor(Math.log10(raw)));
@@ -118,6 +119,13 @@ function drawMap(b,sf){
   // level lines + gutter labels
   const lines=[[es,"#FFB547",scl.toUpperCase()+" "+n0(+sf.to(es).toFixed(d))],[b.flip,"#5AA9FF","flip "+n0(+sf.to(b.flip||0).toFixed(d))],[b.vanna_flip,"#FF8AD8","vanna flip "+n0(+sf.to(b.vanna_flip||0).toFixed(d))],[b.call_wall,"#e8eef9","call wall "+n0(+sf.to(b.call_wall||0).toFixed(d))],[b.put_wall,"#e8eef9","put wall "+n0(+sf.to(b.put_wall||0).toFixed(d))]];
   let last=-1e9; const vis=lines.filter(l=>l[0]!=null&&l[0]>=pmin&&l[0]<=pmax).sort((a,c)=>c[0]-a[0]);
+  { // 2026-12-14: say where the flip is when it is not on the chart (before: nothing was drawn, it looked broken)
+    let msg=null; const f=b.flip, cv=b.curve||[];
+    if(f!=null&&f>pmax) msg="flip above: "+n0(+sf.to(f).toFixed(d))+" (off chart)";
+    else if(f!=null&&f<pmin) msg="flip below: "+n0(+sf.to(f).toFixed(d))+" (off chart)";
+    else if(f==null&&cv.length){ const neg=cv.every(p=>(p.net||0)<0), pos=cv.every(p=>(p.net||0)>0), lo=n0(+sf.to(cv[0].s).toFixed(d)), hi=n0(+sf.to(cv[cv.length-1].s).toFixed(d));
+      msg=neg?`no flip: dealers short gamma everywhere in range (${lo}–${hi})`:pos?`no flip: dealers long gamma everywhere in range (${lo}–${hi})`:null; }
+    if(msg) s+=`<text x="${x1+8}" y="${f!=null&&f<pmin?Ht-B-8:T+16}" fill="#5AA9FF" font-size="13" font-weight="700" stroke="#000" stroke-width="3" paint-order="stroke">${msg}</text>`; }
   for(const [v,c,t] of vis){let ty=Y(v)+4; if(ty<last+16) ty=last+16; last=ty;
     s+=`<line x1="${x1}" x2="${xg+G}" y1="${Y(v)}" y2="${Y(v)}" stroke="${c}" stroke-width="1.5" stroke-dasharray="${c==="#FFB547"?"":"6 4"}"/><text x="${xg+6}" y="${ty}" fill="${c}" font-size="13" font-weight="700" stroke="#000" stroke-width="3" paint-order="stroke">${t}</text>`;}
   // strike table, rows on the same price axis

@@ -58,7 +58,7 @@ def test_values_match_the_main_map():
     assert abs(D.var_clock_weight(750) - 1.01312) < 1e-4
     assert abs(D.var_clock_weight(959) - 1.97803) < 1e-4
     assert D.var_clock_weight(500) == 1.0
-    assert D.VAR_CLOCK_ON == {"test": True, "main": False}
+    assert D.VAR_CLOCK_ON == {"test": True, "main": True}   # 2026-12-14 clean-up: var clock on in the main cockpit too
 
 
 def test_charm_units():

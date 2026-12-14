@@ -430,6 +430,18 @@ def run(session: Session, settings: Any = None, *, day: date | None = None, clie
     n_db = store.upsert(session, CompassDaily, db_rows, ["symbol", "date"], commit=False, chunk=1000)
     session.commit()
 
+    # ---- 2026-12-14 (cockpit clean-up Part B): "changed stage today" = today's stage differs from the previous
+    # session's stored sa_stage (compass_daily, the same rule). Rows get stage_was; the page shows a chip + filter.
+    if len(dates) > 1:
+        from sqlalchemy import select as _sel
+
+        prev = dict(session.execute(_sel(CompassDaily.symbol, CompassDaily.sa_stage).where(
+            CompassDaily.date == dates[-2], CompassDaily.sa_stage.isnot(None))).all())
+        for r in [*s_rows, *(etf.get("rows") or [])]:
+            was = prev.get(r.get("sym"))
+            if was and r.get("stage") and was != r["stage"]:
+                r["stage_was"] = was
+
     # ---- files
     folder = out_dir or COCKPIT_DATA
     (folder / "stages").mkdir(parents=True, exist_ok=True)

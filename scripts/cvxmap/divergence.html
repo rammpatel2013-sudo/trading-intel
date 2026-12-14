@@ -43,6 +43,8 @@ details{margin-top:8px}summary{cursor:pointer;font-weight:700;font-size:16px}
 details p{color:var(--dim);font-size:15px;margin:6px 0}
 .empty{padding:14px;color:var(--dim)}
 @media(max-width:900px){body{overflow:auto;height:auto}.wrap{grid-template-columns:1fr}.list{max-height:46vh}}
+#bt{padding:8px 14px;border-bottom:1px solid #24324a}.bthd{font-size:15px;margin:2px 0 8px}.bthd .seg button{margin-left:6px;padding:2px 10px;border-radius:12px;border:1px solid #3a4c6a;background:#0d1522;color:#E8EFF8;cursor:pointer}.bthd .seg button[aria-pressed=true]{background:#2a6df4;border-color:#2a6df4}
+.bttab{border-collapse:collapse;font-size:14px;width:100%;max-width:900px}.bttab td,.bttab th{padding:5px 8px;border-bottom:1px solid #1d2a40;text-align:left}.bttab tr.base td{color:#C9D3E0}.bttab small{color:#9DB0CA}.bttab .up{color:#3FD0B0}.bttab .dn{color:#FF6B5A}.btnote{font-size:13px;color:#C9D3E0;margin:6px 0}
 </style>
 </head>
 <body>
@@ -53,8 +55,10 @@ details p{color:var(--dim);font-size:15px;margin:6px 0}
     <button class="chip" id="fA" aria-pressed="false" title="Show only grade A: RSI and both MACD measures disagree with price">Grade A only</button>
     <button class="chip" id="fLate" aria-pressed="false" title="Also show names that already moved more than 25% from the swing point">Show late</button>
     <button class="chip" id="sNear" aria-pressed="false" title="Sort each group by distance to the trigger price (closest first) instead of by dollar volume">Closest to trigger</button>
+    <button class="chip" id="bBt" aria-pressed="false" title="Walk-forward backtest of this exact rule: what happened 4, 8 and 13 weeks after past setups, vs any week">Backtest</button>
   </div>
 </header>
+<section id="bt" hidden></section>
 <div class="wrap">
   <section class="col"><h2>Turning up <small id="nBull"></small></h2><div class="list" id="bull"></div></section>
   <section class="col mid" id="mid"><div class="empty">Pick a stock on the left or right.</div></section>
@@ -178,6 +182,20 @@ function renderMid(){
 function renderAll(){renderList("bull");renderList("bear");renderMid();}
 function wire(id,key){$(id).onclick=()=>{S[key]=!S[key];$(id).setAttribute("aria-pressed",S[key]);renderAll();};}
 wire("fA","onlyA");wire("fLate","late");wire("sNear","near");
+/* 2026-12-14 cockpit clean-up Part C: backtest panel (divergence_bt.json, built with the nightly scan) + Mag7 option */
+let BT=null,BTU="universe";
+function btRender(){const el=$("bt");if(!BT){el.innerHTML='<p class="bthd">Backtest not built yet (divergence_bt.json is written by the nightly scan).</p>';return;}
+  const U=BT[BTU]||{},G=U.groups||{},H=BT.horizons_weeks||[4,8,13],b=U.baseline||{};
+  const cell=s=>!s||!s.n?'<td>–</td>':`<td><b class="${s.avg>0?"up":"dn"}">${s.avg>0?"+":""}${s.avg}%</b> <small>${s.win}% up · n ${s.n}</small></td>`;
+  const row=(k,lab)=>`<tr><td>${lab}</td>${H.map(h=>cell((G[k]||{})[h])).join("")}</tr>`;
+  el.innerHTML=`<div class="bthd"><b>Backtest</b> · walk-forward, the same rule on bars up to each week only · bars to ${BT.asof} · <span class="seg"><button data-u="universe" aria-pressed="${BTU==="universe"}">Liquid $5-50 (${(BT.universe||{}).names||0})</button><button data-u="mag7" aria-pressed="${BTU==="mag7"}">Mag7</button></span></div>
+  <table class="bttab"><tr><th></th>${H.map(h=>`<th>next ${h} weeks</th>`).join("")}</tr>
+  <tr class="base"><td>Any week (baseline, long)</td>${H.map(h=>cell(b[h])).join("")}</tr>
+  ${row("bull|confirmed|any","Turning up · confirmed")}${row("bull|confirmed|A","Turning up · confirmed · grade A")}${row("bull|seen|any","Turning up · when first seen")}
+  ${row("bear|confirmed|any","Turning down · confirmed (as a short)")}${row("bear|confirmed|A","Turning down · confirmed · grade A (short)")}${row("bear|seen|any","Turning down · when first seen (short)")}</table>
+  <p class="btnote">Compare each row with the baseline: a setup only helps if it beats "any week". ${(BT.caveats||[]).join(" · ")}.</p>`;
+  el.querySelectorAll("button[data-u]").forEach(x=>x.onclick=()=>{BTU=x.dataset.u;btRender();});}
+$("bBt").onclick=()=>{const on=$("bt").hidden;$("bt").hidden=!on;$("bBt").setAttribute("aria-pressed",on);if(on){if(BT)btRender();else fetch("divergence_bt.json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).then(j=>{BT=j;btRender();}).catch(()=>{BT=null;btRender();});}};
 fetch("divergence.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw new Error(r.status);return r.json();}).then(o=>{
   S.o=o;
   $("asof").textContent=`bars to ${o.asof}${o.week_partial?" (this week not finished yet)":""} · ${o.universe} liquid stocks $${o.filter.price_min}-${o.filter.price_max} · ${o.hits} setups`;

@@ -91,6 +91,7 @@ def _row_json(r: dict) -> dict:
         "earn_est": r.get("earn_est"), "conf": r.get("confluence"), "inf": r.get("informed"),
         "inf_tags": r.get("informed_tags"), "m1": r.get("move_1d"), "m5": r.get("move_5d"),
         "pick": True if r.get("pick") else None,
+        "wh": r.get("whale"),
     }
 
 
@@ -99,7 +100,8 @@ def day_json(rows: list[dict], day: date) -> dict:
     from trading_intel.flow import unusual_contracts as U
 
     picks = C.mark_picks(rows)
-    return {"day": day.isoformat(), "gen": _now(),
+    whales = C.mark_whales(rows)   # 2026-12-14: stock whale tag (Unusual > Whales)
+    return {"day": day.isoformat(), "gen": _now(), "whales": whales,
             "asof": max((_t(r.get("last_ts")) or "" for r in rows), default="") or None,
             "rule": {"v": U.RULE, "min_lots": U.MIN_LOTS, "x_oi": U.X_OI, "name_pct": U.NAME_SHARE * 100,
                      "no_base_lots": U.NO_BASE_LOTS},

@@ -127,6 +127,7 @@ table.top tr.hit td{background:#2A2205}.top .C{color:var(--longg)}.top .P{color:
   .ar .ctc{font-size:15px;white-space:nowrap;margin-left:6px}
   .ar .money{grid-area:money}.ar .side{grid-area:side;min-width:110px}.ar .money b{font-size:19px}.ar .who .lsym{font-size:20px}
   .pc .pr{font-size:30px}.subnav button{padding:8px 12px 9px;font-size:16px}#hist header{top:45px}}
+.bdg.w{background:#7c4dff;color:#fff}.tile.wh b{color:#B79BFF}
 </style></head><body>
 <nav class="subnav" role="tablist"><button type="button" role="tab" data-t="live" id="tLive"><i class="dot" id="lDot"></i>Live alerts</button><button type="button" role="tab" data-t="hist" id="tHist">Explore history</button></nav>
 <section id="live" hidden>
@@ -134,7 +135,7 @@ table.top tr.hit td{background:#2A2205}.top .C{color:var(--longg)}.top .P{color:
   <div class="tiles" id="lTiles"></div>
   <h2 class="lh2">PICKs today <small>the short list: biggest line per stock, 5&times;+ open interest, 15%+ out of the money, 30&ndash;150 days, $250K+, big for the stock, no earnings near, mostly bought</small></h2>
   <div id="lPicks"></div>
-  <div class="sbar"><h2>Alert stream</h2><div class="chips" id="lChips"><button type="button" data-c="pick">PICKs</button><button type="button" data-c="big">Big $250K+</button><button type="button" data-c="build">BUILD</button><button type="button" data-c="all">All</button></div><span class="asof" id="lCnt"></span></div>
+  <div class="sbar"><h2>Alert stream</h2><div class="chips" id="lChips"><button type="button" data-c="pick">PICKs</button><button type="button" data-c="whale" title="Stock whales: $250K+ and big for the stock, one clear side (70%+ bought or sold), repeated (built over days, worked in many prints, or several lines the same way), and the next-day open interest says it opened (WHALE? = that check not in yet)">Whales</button><button type="button" data-c="big">Big $250K+</button><button type="button" data-c="build">BUILD</button><button type="button" data-c="all">All</button></div><span class="asof" id="lCnt"></span></div>
   <div class="stream" id="lStream"></div>
   <div class="lnote">Newest first. Tap a stock to open it on the Stock tab. Flagged = one contract &ge; 100 lots, &ge; 3&times; its open interest and &ge; 5% of the stock&rsquo;s normal day. Bought / sold from the trade side (ask / bid). Display only, not a signal.</div>
 </section>
@@ -333,7 +334,7 @@ setInterval(async()=>{ if(document.visibilityState!=="visible"||TAB!=="hist") re
 
 /* ===== 2026-12-11 LIVE ALERTS sub-tab: today's flags, newest first ===== */
 let TAB="live", LCHIP=ld("lchip","big"), LJ=null, LSHOW=120, LBUSY=false;
-const LCH={pick:r=>r.pick,big:r=>(+r.prem||0)>=250000,build:r=>r.build,all:()=>true};
+const LCH={pick:r=>r.pick,whale:r=>!!r.wh,big:r=>(+r.prem||0)>=250000,build:r=>r.build,all:()=>true};   // 2026-12-14: whale = stock whale tag (unusual_context.whale_tag)
 function setTab(t,noDraw){ TAB=t; sv("tab",t); $("live").hidden=t!=="live"; $("hist").hidden=t!=="hist";
   $("tLive").setAttribute("aria-selected",String(t==="live")); $("tHist").setAttribute("aria-selected",String(t==="hist"));
   if(t!=="live") markSeen(); if(noDraw) return; if(t==="live") drawLive(); else setMode(["day","range","month","stock"].includes(MODE)?MODE:"day"); }
@@ -350,7 +351,7 @@ function pickCard(r){ return `<div class="pc"><div class="t"><a class="lsym" dat
   <div class="facts"><div><b>${num(r.lots)}</b><span>lots</span></div><div><b>${r.oi?(+r.x_oi).toFixed(1)+"×":"NEW"}</b><span>open interest ${num(r.oi||0)}</span></div><div><b>${r.pct==null?"–":Math.round(r.pct)+"%"}</b><span>of its normal day</span></div>
   <div><b>${esc(otmTxt(r)||"–")}</b><span>of the money</span></div><div><b>${r.dte??"–"}</b><span>days left</span></div><div><b>${r.buy_pct==null?"–":r.buy_pct+"%"}</b><span>bought</span></div></div>
   <div class="ft">Stock <b>$${(+r.spot||0).toFixed(2)}</b>${r.px?` · paid <b>$${(+r.px).toFixed(2)}</b>`:""}${r.iv!=null?` · IV <b>${r.iv}%</b>`:""}${r.trend?` · ${esc(r.trend)}`:""}${r.inv!=null?` · thesis wrong ${r.cp==="C"?"below":"above"} <b>$${r.inv}</b>`:""}</div></div>`; }
-function alertRow(r,isNew){ const big=(+r.prem||0)>=250000, tags=`${isNew?`<span class="bdg n">NEW</span>`:""}${r.pick?`<span class="bdg p">PICK</span>`:""}${r.build?`<span class="bdg b">BUILD</span>`:""}${r.root!==r.s?`<span class="bdg m">ADJ</span>`:""}`;
+function alertRow(r,isNew){ const big=(+r.prem||0)>=250000, tags=`${isNew?`<span class="bdg n">NEW</span>`:""}${r.pick?`<span class="bdg p">PICK</span>`:""}${r.wh?`<span class="bdg w" title="${r.wh==="confirmed"?"Stock whale: open interest rose the next day (opened)":"Stock whale on size, side and repeats; the next-day open-interest check is not in yet"}">${r.wh==="confirmed"?"WHALE":"WHALE?"}</span>`:""}${r.build?`<span class="bdg b">BUILD</span>`:""}${r.root!==r.s?`<span class="bdg m">ADJ</span>`:""}`;
   return `<div class="ar ${r.cp}${r.pick?" pk":""}${isNew?" new":""}"><div class="tm">${esc(r.tf||"–")}</div>
   <div class="who"><a class="lsym" data-s="${esc(r.s)}" title="Open ${esc(r.s)} on the Stock tab">${esc(r.s)}</a><span class="ctc ${r.cp}">${esc(ctTxt(r))}</span><span class="tgi">${tags}</span><span class="sub2">${[otmTxt(r),r.dte!=null?r.dte+" days":"",r.spot?"stock $"+(+r.spot).toFixed(2):""].filter(Boolean).join(" · ")}</span></div>
   <div class="money"><b class="${big?"":"k"}">${usd(r.prem)}</b><span>${num(r.lots)} lots · ${r.oi?(+r.x_oi).toFixed(1)+"× OI":"new line"}</span></div>
@@ -364,8 +365,8 @@ async function drawLive(){ if(LBUSY) return; LBUSY=true;
     const late=isToday&&LJ.gen&&(Date.now()-Date.parse(LJ.gen+"-05:00")>5*60e3)&&new Date().getHours()<17;
     $("lAsof").innerHTML=isToday?`<b>${dayTxt(d0)}</b> · updated <b>${esc(LJ.asof||"–")} ET</b> · refreshes every minute${late?` <span class="warn">no update for 5+ min</span>`:""}`
       :`Last session <b>${dayTxt(d0)}</b> (final). Live flags start 09:31 ET on the next market day.`;
-    const n={all:rows.length,pick:rows.filter(LCH.pick).length,big:rows.filter(LCH.big).length,build:rows.filter(LCH.build).length};
-    $("lTiles").innerHTML=[["all","","Flags "+(isToday?"today":"that day")],["pick","pk","PICKs"],["big","bg","Big $250K+"],["build","bd","BUILD (adding again)"]]
+    const n={all:rows.length,pick:rows.filter(LCH.pick).length,whale:rows.filter(LCH.whale).length,big:rows.filter(LCH.big).length,build:rows.filter(LCH.build).length};
+    $("lTiles").innerHTML=[["all","","Flags "+(isToday?"today":"that day")],["pick","pk","PICKs"],["whale","wh","Stock whales"],["big","bg","Big $250K+"],["build","bd","BUILD (adding again)"]]
       .map(([k,c,l])=>`<button type="button" class="tile ${c}${LCHIP===k?" on":""}" data-c="${k}"><b>${num(n[k])}</b><span>${l}</span></button>`).join("");
     const pk=rows.filter(r=>r.pick).sort((a,b)=>(+b.prem||0)-(+a.prem||0));
     $("lPicks").innerHTML=pk.length?`<div class="pcards">${pk.map(pickCard).join("")}</div>`:`<div class="nopk">No PICK ${isToday?"yet today":"that day"}. Most days have 0&ndash;7. The stream below still shows every flag.</div>`;

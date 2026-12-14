@@ -593,7 +593,14 @@ VANNA_UNIT_VOL_PTS = 1.0             # vanna: delta change per 1 IV point
 LAST_SMOOTH_COLUMN = (time(15, 45), time(15, 50))   # "into the close" read: not the 16:00 edge
 VAR_CLOCK = {"open_min": 570, "session_min": 390, "open_amp": 1.5, "open_tau": 30.0, "close_amp": 1.0,
              "close_tau": 45.0}
-VAR_CLOCK_ON = {"test": True, "main": False}
+VAR_CLOCK_ON = {"test": True, "main": True}   # 2026-12-14 clean-up: main cockpit too (Mithil 12/13 18:48)
+
+
+# ===================================================================== D20 correlation direction (2026-12-14)
+# Mithil 12/14 12:40 (cockpit clean-up): "High corr = risk (red)" everywhere. Implied correlation (COR1M / COR3M) high =
+# stocks moving together = stress; one rule for the VIX regime board (scripts/cvxmap/vixdash.py), the variance stack,
+# the Correlation Fuse and the Risk page.
+CORR_HIGH_IS_RISK = True
 
 
 def var_clock_weight(minute_of_day: float) -> float:
@@ -624,7 +631,7 @@ def house_consts() -> dict:
     return {"CHARM_UNIT_INTRADAY_MIN": CHARM_UNIT_INTRADAY_MIN, "CHARM_UNIT_DAILY_DAYS": CHARM_UNIT_DAILY_DAYS,
             "VANNA_UNIT_VOL_PTS": VANNA_UNIT_VOL_PTS, "LAST_SMOOTH_FROM_MIN": a.hour * 60 + a.minute,
             "LAST_SMOOTH_TO_MIN": b.hour * 60 + b.minute, "VAR_CLOCK": dict(VAR_CLOCK),
-            "VAR_CLOCK_ON": dict(VAR_CLOCK_ON), "MIN_PER_YEAR": MIN_PER_YEAR}
+            "VAR_CLOCK_ON": dict(VAR_CLOCK_ON), "MIN_PER_YEAR": MIN_PER_YEAR, "CORR_HIGH_IS_RISK": CORR_HIGH_IS_RISK}
 
 
 __all__ = [n for n in dir() if not n.startswith("_") and n not in ("annotations", "math", "np")]

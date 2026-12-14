@@ -359,8 +359,26 @@ def board(hist: dict, q: dict, today: datetime.date, vxm: dict | None = None) ->
         etp.append({"s": s, "name": name, "lev": lev, "v": round(v, 2), "src": src, "d1": chg(prev),
                     "d5": chg(_back(ser, 5, fresh)), "d21": chg(_back(ser, 21, fresh)),
                     "spark": _spark(ser, v, fresh)})
+    sig = fade_signal(hist, q, today)
+    _fire_svxy(sig, hist, q, today)
     return {"rows": rows, "etp": etp, "fade": fade_state(hist, q, today), "bt": BT,
-            "sig": fade_signal(hist, q, today), "tells": board_tells(hist, q, today, vxm)}
+            "sig": sig, "tells": board_tells(hist, q, today, vxm)}
+
+
+def _fire_svxy(sig: dict | None, hist: dict, q: dict, today: datetime.date) -> None:
+    """2026-12-14 (cockpit clean-up Part B): SVXY close on each fire day vs SVXY now, so the card can show
+    "entry 41.20 -> now 43.05 (+4.5%)". Display only; the signal itself is unchanged."""
+    if not sig or not sig.get("fires"):
+        return
+    ser = hist.get("SVXY") or []
+    v, _src, _prev, _fresh = _level(ser, q.get("SVXY"), today)
+    closes = {d.isoformat(): c for d, c in ser}
+    if v > 0:
+        sig["svxy_now"] = round(v, 2)
+    for f in sig["fires"]:
+        c = closes.get(str(f.get("d")))
+        f["svxy"] = round(c, 2) if c else None
+        f["svxy_chg"] = round(100.0 * (v / c - 1.0), 1) if c and v > 0 else None
 
 
 def _vf():  # noqa: ANN202 - the strategy module (baked into the image; the repo root on a laptop)

@@ -20,6 +20,8 @@ button,input{font:inherit;color:inherit}
 .note{color:var(--faint);font-size:13px}
 .up{color:var(--good)}.dn{color:var(--bad)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.cflags{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0 0}.cflags .l{color:#9DB0CA;font-size:12px;margin-right:4px}.cflag{background:#24324a;border:1px solid #3a4c6a;color:#E8EFF8;border-radius:12px;padding:1px 9px;font-size:12.5px}
+#scanSel{margin-left:6px;padding:4px 6px;background:#0d1522;color:#E8EFF8;border:1px solid #3a4c6a;border-radius:6px}
 </style>
 </head>
 <body>
@@ -187,10 +189,18 @@ function nextSessions(d0,n){const out=[];let d=new Date(d0+"T12:00:00");while(ou
 const COLS=[["s","Stock"],["px","Price"],["r1","1 day"],["r5","5 days"],["iv","IV %"],["sk","Skew"],["rsi","RSI"],["a200","200-day"],["st","Stage"],["fib","Fib pos"],["cvv","Close vs value"],["dk","Dark pool"],["cs","Calls %$"],["ed","Earnings"],["un","Unusual"],["pk","PICK"],["fwn","Flip watch"]];
 const CHIPS=[["liq","Liquid only (5k+ contracts/day)",x=>x.liq!==false],["fw1","Any flip check",x=>x.fwn>=1],["un","Unusual today",x=>x.un>0],["skh","Puts rich (skew 10+)",x=>x.sk>=10],["skl","Calls rich (skew < 0)",x=>x.sk!=null&&x.sk<0],["rsl","RSI under 30",x=>x.rsi!=null&&x.rsi<30],["rsh","RSI over 70",x=>x.rsi>70],["a200","Above 200-day",x=>x.a200===true],["st2","Stage 2 uptrend",x=>(x.st||"")[0]==="2"],["st4","Stage 4 downtrend",x=>(x.st||"")[0]==="4"],["cva","Closed above value",x=>x.cvv==="above"],["cs","Calls 60%+ of $",x=>x.cs>=60],["ed","Earnings within 14 days",x=>x.ed!=null&&x.ed<=14],["dn5","Down 5%+ in 5 days",x=>x.r5<=-5],["pk","PICK today",x=>x.pk],["ai","Has AI read",x=>x.ai],["fw2","2+ flip checks",x=>x.fwn>=2]];
 let ON=new Set(["liq"]),SORT=["un",-1],SHOW=60;   /* 2026-12-10 v2: every name with options data; opens on liquid only */
-function renderChips(){$("chips").innerHTML=CHIPS.map(([k,l])=>`<button class="btn" data-k="${k}" aria-pressed="${ON.has(k)}">${l}</button>`).join("");}
+/* 2026-12-14 cockpit clean-up Part B: the Compass scanners are screener chips here (compass.json, same nightly hits),
+   and the open stock shows its Compass flags. The Compass page keeps the cross-asset grid. */
+let CMP=null,SCAN="";
+fetch("compass.json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).then(j=>{CMP=j;if(IDX){renderChips();renderScreen();}if(SYM&&DET)strip();}).catch(()=>{});
+const scanHits=()=>{if(!SCAN||!CMP)return null;const sc=(CMP.scanners||[]).find(x=>x.id===SCAN);return sc?new Set(sc.hits||[]):new Set();};
+function renderChips(){$("chips").innerHTML=CHIPS.map(([k,l])=>`<button class="btn" data-k="${k}" aria-pressed="${ON.has(k)}">${l}</button>`).join("")+
+  (CMP&&CMP.scanners?`<select id="scanSel" title="Compass scanners (nightly, ${esc(CMP.date||"")}): keep only today's hits of one scanner"><option value="">Compass scanner: any</option>${CMP.scanners.filter(x=>x.n>0).map(x=>`<option value="${esc(x.id)}"${x.id===SCAN?" selected":""}>${esc(x.cat)} · ${esc(x.title)} (${x.n})</option>`).join("")}</select>`:"");
+  const ss=$("scanSel");if(ss)ss.onchange=()=>{SCAN=ss.value;SHOW=60;renderScreen();};}
 function renderScreen(){
   const q=$("sq").value.trim().toUpperCase();
-  let rows=IDX.screen.filter(x=>[...ON].every(k=>(k==="liq"&&q)||CHIPS.find(c=>c[0]===k)[2](x))&&(!q||x.s.startsWith(q)));   /* a typed ticker finds non-liquid names too */
+  const SH=scanHits();
+  let rows=IDX.screen.filter(x=>[...ON].every(k=>(k==="liq"&&q)||CHIPS.find(c=>c[0]===k)[2](x))&&(!q||x.s.startsWith(q))&&(!SH||SH.has(x.s)));   /* a typed ticker finds non-liquid names too */
   const [k,dir]=SORT;rows.sort((a,b)=>{let A=a[k],B=b[k];if(typeof A==="boolean"){A=+A;B=+B;}if(A==null)return 1;if(B==null)return -1;return (A>B?1:A<B?-1:0)*dir;});
   $("scount").innerHTML=`<b>${rows.length}</b> of ${IDX.screen.length} stocks`;
   $("sHead").innerHTML=COLS.map(([c,l])=>`<th data-c="${c}">${l}${SORT[0]===c?(SORT[1]>0?" ▲":" ▼"):""}</th>`).join("");
@@ -203,7 +213,10 @@ const scr=()=>IDX.screen.find(r=>r.s===SYM)||{};
 function strip(){const x=scr(),fx=x.fp?(x.px/x.fp-1)*100:null,T=(DET&&DET.tech)||{};
   const tile=(l,v)=>`<div class="tile"><span class="l">${l}</span><b>${v}</b></div>`;
   $("strip").innerHTML=`<div class="hero"><span class="nm">${esc(SYM)}</span><span class="px">${fmt(x.px,2)}</span><span class="chg">${pct(x.r1)}<small>1 day</small></span><span class="chg">${pct(x.r5)}<small>5 days</small></span></div>
-  <div class="tiles">${tile("Implied vol",fmt(x.iv)+"%")}${tile("Skew 30-day",fmt(x.sk,1)+" pts")}${tile("Dealer gamma",`<span class="${x.gx>=0?"up":"dn"}">${x.gx>=0?"long":"short"}</span>`)}${tile("Gamma flip",x.fp?fmt(x.fp,0)+` <span class="${fx>=0?"up":"dn"}" style="font-size:13px">${fx>=0?"above":"below"}</span>`:"–")}${tile("RSI 14",fmt(x.rsi))}${tile("Stage",esc(x.st||"–"))}${tile("Earnings",x.ed==null?"–":"in "+x.ed+" days")}${tile("Unusual today",x.un||0)}</div>`;}
+  <div class="tiles">${tile("Implied vol",fmt(x.iv)+"%")}${tile("Skew 30-day",fmt(x.sk,1)+" pts")}${tile("Dealer gamma",`<span class="${x.gx>=0?"up":"dn"}">${x.gx>=0?"long":"short"}</span>`)}${tile("Gamma flip",x.fp?fmt(x.fp,0)+` <span class="${fx>=0?"up":"dn"}" style="font-size:13px">${fx>=0?"above":"below"}</span>`:"–")}${tile("RSI 14",fmt(x.rsi))}${tile("Stage",esc(x.st||"–"))}${tile("Earnings",x.ed==null?"–":"in "+x.ed+" days")}${tile("Unusual today",x.un||0)}</div>`+cmpFlags();}
+function cmpFlags(){const n=CMP&&CMP.names&&CMP.names[SYM];if(!CMP)return"";const fl=((n&&n.flags)||[]).map(f=>{const sc=(CMP.scanners||[]).find(x=>x.id===f);return sc?`<span class="cflag" title="${esc(sc.meaning)}">${esc(sc.title)}</span>`:"";}).join("");
+  const hit=(CMP.scanners||[]).filter(sc=>(sc.hits||[]).includes(SYM)&&!((n&&n.flags)||[]).includes(sc.id)).map(sc=>`<span class="cflag" title="${esc(sc.meaning)}">${esc(sc.title)}</span>`).join("");
+  return (fl||hit)?`<div class="cflags"><span class="l">Compass ${esc(CMP.date||"")}</span>${fl}${hit}</div>`:"";}
 function scaffold(el){let s=el.querySelector("svg");if(!s){s=document.createElementNS("http://www.w3.org/2000/svg","svg");el.appendChild(s);const t=document.createElement("div");t.className="tip";t.hidden=true;el.appendChild(t);
   const pick=e=>{const r=s.getBoundingClientRect();if(s._pick)s._pick(e.clientX-r.left,e.clientY-r.top);};
   s.addEventListener("pointermove",pick);s.addEventListener("pointerdown",pick);s.addEventListener("pointerleave",()=>{CUR=null;CURDATE=null;drawAll();});}return s;}
@@ -308,10 +321,11 @@ function drawTech(){
   if(T.close_vs_value)h+=`<div class="note" style="margin-top:6px">Last session: ${esc(T.day_type||"")} day, opened ${esc(T.open_vs_value||"–")} and closed ${esc(T.close_vs_value)} its value area${T.tc_relvol?` on ${fmt(T.tc_relvol,2)}× normal volume`:""}.</div>`;
   /* momentum */
   const r=rsiS(C).at(-1),m1=ema(C,12),m2=ema(C,26),macd=m1.map((v,i)=>v-m2[i]),sg=ema(macd,9),hist=macd.map((v,i)=>v-sg[i]).slice(-40),hm=Math.max(...hist.map(Math.abs))||1;
+  const rsA=rsiS(C).filter(v=>v!=null), rs40=rsA.slice(-40), r5=rsA.length>5?rsA.at(-6):null, rup=rsA.length>1&&rsA.at(-1)>=rsA.at(-2), rsM=Math.max(5,...rs40.map(v=>Math.abs(v-50)));   // 2026-12-14: RSI card like the MACD card
   const rw=r==null?"–":r<30?"Oversold":r<45?"Weak":r<55?"Neutral":r<70?"Strong":"Overbought",ris=hist.at(-1)>=hist.at(-2);
   const cl=(v,l)=>`<span style="background:${v===1?"var(--good)":v===-1?"var(--bad)":"#8FA4C2"}">${l} ${v===1?"up":v===-1?"down":"flat"}</span>`;
   h+=`<div class="lsec">Momentum</div><div class="mom">
-    <div class="card" title="RSI 14: under 30 oversold, over 70 overbought"><div class="t">RSI 14</div><div class="v">${fmt(r)} <span style="font-size:14px;font-weight:600">${rw}</span></div><div class="trk"><i style="left:${Math.max(0,Math.min(100,r||0))}%"></i></div></div>
+    <div class="card" title="RSI 14, last 40 days: bars above the middle = over 50, below = under 50; brighter past 70 / under 30. Under 30 oversold, over 70 overbought."><div class="t">RSI 14</div><div class="v ${rup?"up":"dn"}">${fmt(r)} <span style="font-size:14px;font-weight:600">${rw}</span></div><div class="w">${rup?"Rising":"Falling"} · ${r5==null?"–":(r-r5>=0?"+":"−")+fmt(Math.abs(r-r5),1)} in 5 days</div><div class="spk">${rs40.map(v=>`<i style="height:${Math.max(2,Math.abs(v-50)/rsM*24)}px;background:${v>=70?"#3FD0B0":v>=50?"#3FD0B099":v<=30?"#FF6B5A":"#FF6B5A99"};align-self:${v>=50?"flex-end":"flex-start"}"></i>`).join("")}</div></div>
     <div class="card" title="MACD histogram, last 40 days"><div class="t">MACD</div><div class="v ${ris?"up":"dn"}">${ris?"Rising":"Falling"}</div><div class="w">${hist.at(-1)>=0?"still above":"below"} its signal line</div><div class="spk">${hist.map(v=>`<i style="height:${Math.max(2,Math.abs(v)/hm*24)}px;background:${v>=0?"var(--good)":"var(--bad)"};align-self:${v>=0?"flex-end":"flex-start"}"></i>`).join("")}</div></div>
     <div class="card" title="EMA clouds (Ripster): 5/12 short, 34/50 mid, weekly 34/50"><div class="t">Trend</div><div class="trend">${cl(T.tc_c512_d,"Short")}${cl(T.tc_c3450_d,"Mid")}${cl(T.tc_c3450_w,"Weekly")}</div>${T.tc_atr14?`<div class="w" style="margin-top:4px">Moves ~${fmt(T.tc_atr14/p*100,1)}% a day</div>`:""}</div></div>`;
   /* stage */

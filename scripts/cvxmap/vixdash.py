@@ -381,6 +381,10 @@ def build_regime(quotes, hist, today):
         m = sum(rets) / len(rets)
         rv_now = math.sqrt(sum((x - m) ** 2 for x in rets) / (len(rets) - 1)) * math.sqrt(252.0) * 100.0
     vix_h = dict(hist.get("VIX", []))
+    try:   # D20 (2026-12-14): one house rule for the correlation direction
+        from trading_intel.greeks.defs import CORR_HIGH_IS_RISK as _corr_hi
+    except Exception:
+        _corr_hi = True
     defs = [
         ("r9d", "VIX9D ÷ VIX", "fast", _series(hist, "VIX9D", "VIX"),
          (qv.get("VIX9D", 0) / qv["VIX"]) if qv.get("VIX") else None, True, True, 3),
@@ -392,8 +396,8 @@ def build_regime(quotes, hist, today):
          (qv["VIX"] / qv["VIX1Y"]) if qv.get("VIX") and qv.get("VIX1Y") else None, True, True, 3),
         ("vvix", "VVIX", "vol of VIX", _series(hist, "VVIX"), qv.get("VVIX"), True, False, 2),
         ("vix", "VIX", "30-day", _series(hist, "VIX"), qv.get("VIX"), True, False, 2),
-        ("cor1m", "COR1M", "implied corr.", _series(hist, "COR1M"), qv.get("COR1M"), False, False, 2),
-        ("cor3m", "COR3M", "3m impl. corr.", _series(hist, "COR3M"), qv.get("COR3M"), False, False, 2),
+        ("cor1m", "COR1M", "implied corr.", _series(hist, "COR1M"), qv.get("COR1M"), _corr_hi, False, 2),
+        ("cor3m", "COR3M", "3m impl. corr.", _series(hist, "COR3M"), qv.get("COR3M"), _corr_hi, False, 2),
         ("vrp", "VRP", "VIX − SPX RV20", [(d, vix_h[d] - v) for d, v in rv if d in vix_h],
          (qv["VIX"] - rv_now) if qv.get("VIX") and rv_now else None, False, False, 2),
     ]

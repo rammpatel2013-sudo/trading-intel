@@ -41,6 +41,7 @@ details summary{cursor:pointer;list-style:none}details summary::-webkit-details-
 const TABS=[["today","Today"],["whales","Big positions"],["daily","Daily"],["weekly","Weekly"],["monthly","Monthly"],["quarterly","Quarterly"],["one-off","One-off"]];
 const GROUPS=[["all","All"],["SPX","SPX"],["SPY","SPY"],["QQQ","QQQ"],["NDX","NDX"],["ETF","ETFs"]];
 let D=null, [tab,grp]=((location.hash||"#today").slice(1)+",all").split(",");
+const LOCK=/,lock/.test(location.hash); if(LOCK){ grp="ETF"; const _s=document.createElement("style"); _s.textContent="#grp{display:none!important}"; document.head.appendChild(_s); }   // 2026-12-14: Unusual > ETF flow shows ETFs only
 const inG=x=>grp==="all"||x.group===grp||(!x.group&&grp==="SPX");
 const sym=o=>`<span class="chip n">${e(o.root||o.fam||"SPX")}</span> `;
 const e=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -72,7 +73,7 @@ function draw(){if(!D)return;const sp=D.spots||{};
  document.getElementById("hd").textContent=`as of ${D.asof} · `+["SPX","SPY","QQQ","NDX"].filter(k=>sp[k]).map(k=>`${k} ${(+sp[k]).toFixed(sp[k]>1000?0:2)}`).join(" · ");
  document.getElementById("grp").innerHTML=GROUPS.map(([k,n])=>`<button aria-pressed="${k===grp}" data-g="${k}">${n}</button>`).join("");
  document.getElementById("nav").innerHTML=TABS.map(([k,n])=>`<button aria-pressed="${k===tab}" data-k="${k}">${n} ${cnt(grp,k)}</button>`).join("");
- document.querySelectorAll("#nav button").forEach(b=>b.onclick=()=>{tab=b.dataset.k;location.hash=tab+","+grp;draw();});
+ document.querySelectorAll("#nav button").forEach(b=>b.onclick=()=>{tab=b.dataset.k;location.hash=tab+","+grp+(LOCK?",lock":"");draw();});
  document.querySelectorAll("#grp button").forEach(b=>b.onclick=()=>{grp=b.dataset.g;location.hash=tab+","+grp;draw();});
  document.getElementById("out").innerHTML=tab==="today"?today():tab==="whales"?whales():players(tab);}
 async function load(){try{const r=await fetch("whale_board.json?t="+Date.now(),{cache:"no-store"});if(r.ok){D=await r.json();draw();}}
