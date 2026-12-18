@@ -11,6 +11,9 @@ scorecard is the page's own maths, not a re-implementation:
     own 0DTE map, on all three bases (OI / OI + vol / vol)
   * A replay video of the day (Density, then the three map views), the scorecard HTML,
     reports/replay/history.csv, and a Telegram push
+  * Discord (2026-12-17): map-only Gamma 0DTE | Vanna All pictures (OI + vol, no AM level lines) at the first
+    minute with data and at 16:00, then a text post with the lines & levels - scripts/cvxmap/map_discord.py,
+    channel DISCORD_VEX_WEBHOOK_URL ("map"). --no-discord skips it.
 
 NAS Convex files only (ToS is not on the NAS):
   scripts/cvxmap/data/raw_YYYYMMDD.ndjson.gz  0DTE OI (first idx pull >= 09:31) + SPX bid/ask per minute
@@ -231,6 +234,43 @@ JS_VIEW = r"""(v) => { const c=window.__cockpit, st=c.st;
 JS_ADVANCE = r"""async () => { const c=window.__cockpit; await c.pollLive(); await c.pollFlow();
   try{ window.__density && window.__density.kick && window.__density.kick(); }catch(e){}
   const st=c.st, f=(st.flow&&st.flow[st.sym])||[]; return {snaps:f.length, last:f.length?f[f.length-1].t:null, ts:st.live&&st.live.ts}; }"""
+
+# 2026-12-17 Discord map shots: the page's own maps with Mithil's books (Gamma 0DTE | Vanna All, OI + vol) and
+# no AM level lines / cones / gap lines; the price path stays. The page state is put back afterwards.
+JS_MAPSHOT = r"""(on) => { const c=window.__cockpit, st=c.st;
+  if(on){ st._ms={tab:st.tab,mapBook:st.mapBook,mapBookR:st.mapBookR,mapRight:st.mapRight,basis:st.basis,docOn:st.docOn,coneAm:st.coneAm,coneLive:st.coneLive,gapOn:st.gapOn};
+    Object.assign(st,{tab:'map',mapBook:'0dte',mapBookR:'all',mapRight:'vanna',basis:'oiv',docOn:false,coneAm:false,coneLive:false,gapOn:false}); }
+  else if(st._ms){ Object.assign(st,st._ms); delete st._ms; }
+  c.render(); return {tab:st.tab,book:st.mapBook,bookR:st.mapBookR,right:st.mapRight,basis:st.basis,doc:st.docOn}; }"""
+
+# the page's SPX / SPY / QQQ trio cards (its own numbers, as shown) + today's AM level list for the text post
+JS_MAPLEVELS = r"""() => { const st=window.__cockpit.st, out={cards:[],am:[],amSrc:null};
+  document.querySelectorAll('#trioTile .trcard').forEach(cd=>{ const h=cd.querySelector('h3'), o={name:h?h.textContent:'',rows:[]};
+    cd.querySelectorAll('.trrow').forEach(r=>{ const a=r.querySelector('span'), b=r.querySelector('b'); o.rows.push([a?a.textContent:'',b?b.textContent:'']); });
+    out.cards.push(o); });
+  const ti=st.ti||{}, day=((st.live&&st.live.ts)||'').slice(0,10);
+  const ok=d=>d&&d.date===day&&d.levels&&(d.levels.SPX||[]).length;
+  const d=ok(ti.doc)?ti.doc:(ok(ti.own)?ti.own:null);
+  if(d){ out.amSrc=d.source==='ours'?'ours':'report';
+    out.am=(d.levels.SPX||[]).filter(x=>x&&isFinite(x.v)).map(x=>({v:+x.v,label:String(x.label||'')})).sort((a,b)=>b.v-a.v); }
+  return out; }"""
+
+
+def map_shots(page, T, ddir):
+    """Map-only pictures (Gamma 0DTE, Vanna All) + the level numbers at the page's current minute."""
+    ddir.mkdir(parents=True, exist_ok=True)
+    tag = T.replace(":", "")
+    view = page.evaluate(JS_MAPSHOT, True)
+    try:
+        page.wait_for_timeout(500)
+        g, v = ddir / ("gamma_%s.png" % tag), ddir / ("vanna_%s.png" % tag)
+        for sel, fp in (("#mapGammaC", g), ("#mapRightC", v)):   # clip, not locator.screenshot: the live page never sits "stable"
+            page.screenshot(path=str(fp), clip=page.locator(sel).bounding_box())
+        lv = page.evaluate(JS_MAPLEVELS)
+    finally:
+        page.evaluate(JS_MAPSHOT, False)
+    return {"t": T, "gamma": str(g), "vanna": str(v), "levels": lv, "view": view}
+
 
 CONV = {
     "levels": "the page's buildMap('gamma'/'vanna','0dte') per 2-min column, column at/before the minute; gz = gamma zero nearest spot; vanna top/bottom only when the column has exactly 2 vanna zeros (as Density draws them); gamma peak = largest gamma local max",
@@ -492,6 +532,12 @@ def replay_page(args, day_iso, page_html, flow, flow_lines, oi, tmpl, week, ti_b
     fdir.mkdir(parents=True, exist_ok=True)
     res = {"times": times, "frames": frames, "console": [], "proj": {}, "basis": {}, "proj15": {}}
     v2_only = getattr(args, "v2_only", False)
+    # 2026-12-17 Discord: first minute the SPX log has data (normally 09:31) and the close
+    want_dc = not v2_only and not getattr(args, "no_discord", False)
+    spx_t = sorted(t for t in (flow.get("SPX") or {}) if "09:31" <= t <= T_END)
+    dc_first = spx_t[0] if spx_t else None
+    res["discord"] = {"first": dc_first, "shots": [], "err": []}
+    ddir = out_dir / "discord"
 
     def serve(route):
         url = route.request.url.split("?")[0]
@@ -544,8 +590,20 @@ def replay_page(args, day_iso, page_html, flow, flow_lines, oi, tmpl, week, ti_b
         t_start = time.time()
         t_den = t_shot = 0.0
         for n, T in enumerate(times):
+            if want_dc and dc_first and dc_first < T and not res["discord"]["shots"]:
+                try:   # the first data minute falls between two frame times: step there first (forward only)
+                    set_time(dc_first)
+                    page.evaluate(JS_ADVANCE)
+                    res["discord"]["shots"].append(map_shots(page, dc_first, ddir))
+                except Exception as exc:
+                    res["discord"]["err"].append("%s: %s" % (dc_first, str(exc)[:200]))
             set_time(T)
             adv = page.evaluate(JS_ADVANCE)
+            if want_dc and ((T == dc_first and not res["discord"]["shots"]) or T == times[-1]):
+                try:
+                    res["discord"]["shots"].append(map_shots(page, T, ddir))
+                except Exception as exc:
+                    res["discord"]["err"].append("%s: %s" % (T, str(exc)[:200]))
             last = min(385, ((mm(T) - RTH_OPEN) // 5) * 5)
             try:   # seven tests v2: the projected 15:50 lines as they stood at this minute, every basis
                 res["proj15"][T] = page.evaluate(JS_PROJ15, list(BASES))
@@ -1597,6 +1655,30 @@ def write_history(path, row):
     os.replace(tmp, path)
 
 
+def send_discord(day_iso, dc, ddir):
+    """Save shots.json (so map_discord.py --date can re-send) and post. A late first minute is called out."""
+    shots = dc.get("shots") or []
+    for e in dc.get("err") or []:
+        log("discord shot failed: %s" % e)
+    first = dc.get("first")
+    late = None
+    if not first:
+        late = "No Convex minute data for SPX today - no map to post."
+    elif first > "09:40":
+        late = "Convex data started late today: first minute %s ET (nothing logged from the open to then)." % first
+    ddir.mkdir(parents=True, exist_ok=True)
+    with open(ddir / "shots.json", "w", encoding="utf-8") as fh:
+        json.dump({"day": day_iso, "shots": shots, "late_note": late}, fh, indent=1)
+    sys.path.insert(0, str(CVX))
+    import map_discord
+    if not shots:
+        url = map_discord.webhook()
+        if url and late:
+            map_discord.post(url, "**SPX MAP · %s** — %s" % (day_iso, late))
+        return
+    map_discord.send(day_iso, shots, ddir, late_note=late)
+
+
 def telegram(text, files):
     try:
         sys.path.insert(0, str(HERE.parent))
@@ -1629,6 +1711,7 @@ def main():
     ap.add_argument("--fps", type=int, default=4)
     ap.add_argument("--no-telegram", action="store_true")
     ap.add_argument("--no-video", action="store_true")
+    ap.add_argument("--no-discord", action="store_true", help="skip the Discord map post (2026-12-17)")
     ap.add_argument("--extract-only", action="store_true")
     ap.add_argument("--extract", help="reuse an extract json instead of reading the raw file")
     ap.add_argument("--flow", help="flow file override")
@@ -1639,7 +1722,7 @@ def main():
                          "(no density, no video, no scorecard, no Telegram; v1 files untouched)")
     args = ap.parse_args()
     if args.v2_only:
-        args.no_video = args.no_telegram = True
+        args.no_video = args.no_telegram = args.no_discord = True
 
     t_all = time.time()
     now = et_now()
@@ -1730,6 +1813,11 @@ def main():
         res = replay_page(args, day_iso, page_html, flow, flow_lines, ex["oi"], tmpl, ex.get("week"), ti_bytes, week_src,
                           data, out_dir, args.step, gap)
         log("browser done in %ss, hook %s, view %s" % (res["browser_s"], res["hook_ok"], res.get("view_state")))
+        if not args.no_discord:
+            try:   # 2026-12-17: map-only pictures + lines & levels to the Discord "map" channel; never stops the replay
+                send_discord(day_iso, res.get("discord") or {}, out_dir / "discord")
+            except Exception:
+                log("discord failed:\n%s" % traceback.format_exc())
         tests_v2 = {}
         try:   # 2026-12-05: SPX / SPY / QQQ magnet spread for the v2 variant "F" (only the fly trigger window)
             spread = magnet_spread(flow, ex["oi"], range(600, 781))
