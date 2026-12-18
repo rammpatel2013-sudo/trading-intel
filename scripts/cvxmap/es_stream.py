@@ -220,7 +220,9 @@ class Collector:
         self.last_write = 0.0
         self.n_secs = 0
         self.worker: OptionsWorker | None = None
-        self.absorb = {s: wa.Detector(s) for s in SYMS}      # 2026-12-17 absorption-at-a-wall alert
+        self.absorb = {s: wa.Detector(s) for s in SYMS}      # absorption alert (12/18: at auction levels)
+        self.levels: dict[str, list[dict]] = {s: [] for s in SYMS}
+        self._read_mt = 0.0
         self.tg = None
 
     # ── DB ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -235,6 +237,16 @@ class Collector:
                                                         FuturesL1s.ts >= t0).order_by(FuturesL1s.ts)).scalars():
                 self.secs[r.symbol].append({"symbol": r.symbol, "ts": r.ts, **{c: getattr(r, c) for c in L1_COLS}})
         log("loaded today: " + ", ".join(f"{s} {len(self.bars[s])} bars / {len(self.secs[s])} seconds" for s in SYMS))
+        try:                           # 2026-12-18: normal 5-min volume / range by time of day from bars_15m (20 sessions)
+            from trading_intel.auction.context import load_bars
+            with self.factory() as s:
+                for sym in SYMS:
+                    today = eastern_now().date()
+                    norm = wa.normal_5m(load_bars(s, sym, datetime.combine(today - timedelta(days=45), dtime(0))), today)
+                    self.absorb[sym] = wa.Detector(sym, normal=norm)
+                    log(f"absorption {sym}: normal volume from {norm['days']} sessions, {len(norm['vol'])} slots")
+        except Exception as exc:  # no normals -> the detector stays quiet (no effort check possible); log it
+            log(f"absorption normals not loaded: {type(exc).__name__}: {str(exc)[:160]}")
         try:                           # absorption events already alerted today: shown again, never re-sent
             with self.factory() as s:
                 for sig in s.execute(select(Signal).where(Signal.signal_type == wa.SIGNAL_TYPE, Signal.ts >= t0)
@@ -322,7 +334,7 @@ class Collector:
         out = {}
         for sym, det in self.absorb.items():
             try:
-                evs = det.step(self.secs[sym], now, wa.walls_from_opt(sym, opt, bas, now))
+                evs = det.step(self.secs[sym], now, self.auction_levels(sym, now))
             except Exception as exc:  # the detector must never stop the stream; log and carry on
                 log(f"absorption {sym}: {type(exc).__name__}: {str(exc)[:200]}")
                 evs = []
@@ -330,6 +342,21 @@ class Collector:
                 self.alert(ev)
             out[sym] = det.status()
         return out
+
+    def auction_levels(self, sym: str, now: datetime) -> list[dict]:
+        """Today's auction levels (data/auction_read.json, built 08:10) on the future; re-read when the file changes."""
+        path = os.path.join(DASH, "auction_read.json")
+        try:
+            mt = os.path.getmtime(path)
+            if mt != self._read_mt:
+                with open(path, encoding="utf-8") as f:
+                    read = json.load(f)
+                self.levels = {s: wa.levels_from_read(read, s, now.date()) for s in SYMS}
+                self._read_mt = mt
+                log("absorption levels: " + ", ".join(f"{s} {len(v)}" for s, v in self.levels.items()))
+        except (OSError, ValueError) as exc:
+            log(f"auction_read.json not read: {type(exc).__name__}: {str(exc)[:120]}")
+        return self.levels.get(sym) or []
 
     def alert(self, ev: dict) -> None:
         text = wa.alert_text(ev, wa.INDEX[ev["symbol"]])
@@ -340,6 +367,8 @@ class Collector:
                 s.commit()
         except Exception as exc:  # DB hiccup: the alert still goes out; never silent
             log(f"absorption signal write failed: {type(exc).__name__}: {str(exc)[:160]}")
+        if ev["symbol"] not in wa.TELEGRAM_SYMS:      # 12/18: NQ is shown + saved, not messaged (replay 1 of 5)
+            return
         if self.tg is None:
             from trading_intel.clients.telegram import TelegramClient
             self.tg = TelegramClient(get_settings())

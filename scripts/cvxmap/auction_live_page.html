@@ -10,7 +10,7 @@
      Reads es_live.json every 5 s (scripts/cvxmap/es_stream.py: Schwab ES / NQ 1-min bars + 1-second buy / sell,
      SPX levels from live.json, NDX levels from optionsdata.ai, basis) and auction_read.json every 5 min (the 08:10
      auction read: value areas, overnight, THE LINE, scenarios, level ladder).
-     2026-12-17: absorption-at-a-wall alert (Mithil: "we need to see alert or live action") - es_live.json "absorb"
+     2026-12-17: absorption alert (12/18: at value-area levels, Mithil "build this") - es_live.json "absorb"
      (strategies/wall_absorption.py in es_stream): gold band = watching (sellers / buyers soaked up at a wall, extreme
      holding), green ▲ / red ▼ = ALERT (price back off the extreme, the other side trapped), orange ✕ = it failed.
      The alert itself goes to Telegram; this page only shows it. -->
@@ -86,11 +86,11 @@ function chip(id,txt,cls){const c=document.getElementById(id);c.textContent=txt;
 function absTxt(){
  const A=(S.L||{}).absorb||{},ev=[],wt=[];
  for(const m of ["ES","NQ"]){const a=A[m]||{};(a.events||[]).forEach(e=>ev.push([m,e]));(a.watch||[]).filter(w=>w.state==="armed").forEach(w=>wt.push([m,w]));}
- if(wt.length)return [`Watching: ${wt.map(([m,w])=>`${m} ${w.side} wall ${f0(w.wall)}`).join(", ")}`,"abs"];
+ if(wt.length)return [`Watching: ${wt.map(([m,w])=>`${m} ${w.label||"level"} ${f0(w.wall)}`).join(", ")}`,"abs"];
  const c=ev.filter(([,e])=>e.kind==="confirmed");
  if(!c.length)return ["Absorption: none today",""];
  const [m,e]=c[c.length-1],f=ev.some(([mm,x])=>mm===m&&x.kind==="failed"&&x.wall===e.wall);
- return [`Absorption ${c.length}: last ${m} ${e.side} wall ${f0(e.wall)} ${String(e.ts).slice(0,5)}${f?" ✕ failed":" ✓"}`,f?"bad":"ok"];
+ return [`Absorption ${c.length}: last ${m} ${e.label||"level"} ${f0(e.wall)} ${String(e.ts).slice(0,5)}${f?" ✕ failed":" ✓"}`,f?"bad":"ok"];
 }
 function chips(){
  const L=S.L||{};const st=L.status||(S.err?"no file":"…");
@@ -215,9 +215,9 @@ function drawPane(m){
  const AB=(((S.L||{}).absorb||{})[m])||{};
  for(const w of (AB.watch||[])){if(w.state!=="armed"||w.ext==null||w.wall==null)continue;
   const y1=Y(Math.max(w.ext,w.wall)-shift),y2=Y(Math.min(w.ext,w.wall)-shift);x.fillStyle="rgba(255,210,122,.28)";x.fillRect(0,y1-3,chartW,Math.max(6,y2-y1+6));
-  x.fillStyle="#ffd27a";x.font="700 14px system-ui";x.fillText(`WATCHING: ${w.side==="put"?"sellers":"buyers"} soaked up at the ${w.side} wall (${w.book})`,8,Math.max(top+14,y1-8));}
+  x.fillStyle="#ffd27a";x.font="700 14px system-ui";x.fillText(`WATCHING: ${w.side==="low"?"sellers":"buyers"} soaked up at ${w.label||"a value level"}`,8,Math.max(top+14,y1-8));}
  const tIdx=t=>{const hm=String(t).slice(0,5);let k=-1;C.forEach((c,i)=>{if(c.t<=hm)k=i;});return k;};
- for(const e of (AB.events||[])){const i=tIdx(e.ts);if(i<0||e.px==null)continue;const cx=i*bw+bw/2,yy=Y(e.px-shift),put=e.side==="put";
+ for(const e of (AB.events||[])){const i=tIdx(e.ts);if(i<0||e.px==null)continue;const cx=i*bw+bw/2,yy=Y(e.px-shift),put=e.side==="low";
   x.lineWidth=2;
   if(e.kind==="failed"){x.strokeStyle="#ff9f43";x.beginPath();x.moveTo(cx-8,yy-8);x.lineTo(cx+8,yy+8);x.moveTo(cx+8,yy-8);x.lineTo(cx-8,yy+8);x.stroke();}
   else{x.fillStyle=put?"#1fbf5a":"#e8312a";x.strokeStyle="#fff";x.beginPath();
@@ -265,8 +265,8 @@ function niceStep(r){const raw=r/6,p=Math.pow(10,Math.floor(Math.log10(raw))),n=
   const px=e.clientX-r.left;let lg="";if(h.lad&&px>=h.xL&&px<=h.xL+h.ladW&&h.lad.length){const q=h.lad.reduce((a,b)=>Math.abs(b[0]-p)<Math.abs(a[0]-p)?b:a);
    lg=`<br>dealer gamma at strike ${f0(q[0]-(h.kb||0))}: ${fmtG(q[1])} (${q[1]>=0?"long - leans against moves":"short - adds to moves"})`;}
   const ab=((((S.L||{}).absorb||{})[m]||{}).events||[]).filter(v=>c&&String(v.ts).slice(0,5)>=c.t&&(!h.C[i+1]||String(v.ts).slice(0,5)<h.C[i+1].t))
-   .map(v=>v.kind==="failed"?`<b style="color:#ff9f43">FAILED ${String(v.ts).slice(0,5)}</b>: traded ${f2(v.px)}, through the ${v.side} wall ${f2(v.wall)}`
-   :`<b style="color:#ffd27a">ABSORBED ${String(v.ts).slice(0,5)}</b> at the ${v.side} wall ${f2(v.wall)} (${IDX[m]} ${f0(v.idx)}, ${v.book})<br>~${f0(v.net)} net ${v.side==="put"?"sold at the low":"bought at the high"} ${f2(v.ext)} (${Math.round(v.share*100)}% of the volume there), held, back to ${f2(v.px)}<br>wrong if ${f2(v.invalid)} trades`).join("<br>");
+   .map(v=>v.kind==="failed"?`<b style="color:#ff9f43">FAILED ${String(v.ts).slice(0,5)}</b>: two 5-min closes beyond ${esc(v.label||"the level")} ${f2(v.wall)}, last ${f2(v.px)}`
+   :`<b style="color:#ffd27a">ABSORBED ${String(v.ts).slice(0,5)}</b> at ${esc(v.label||"a value level")} ${f2(v.wall)} (${IDX[m]} ${f0(v.idx)})<br>5-min volume ${v.vol_x}x normal, ${Math.round(v.share*100)}% ${v.side==="low"?"sold at the low":"bought at the high"} ${f2(v.ext)}, range ${v.range_x}x normal, back to ${f2(v.px)}<br>wrong if two 5-min closes ${v.side==="low"?"below":"above"} ${f2(v.invalid)}`).join("<br>");
   tip.innerHTML=`<b>${m} ${f2(p)}</b>`+(c&&e.clientX-r.left<h.chartW?`<br>${c.t} O ${f2(c.o)} H ${f2(c.h)} L ${f2(c.l)} C ${f2(c.c)}<br>volume ${f0(c.v)}`:"")+lg+(near?"<br>"+near:"")+(ab?"<br>"+ab:"");
   tip.style.display="block";tip.style.left=Math.min(innerWidth-350,e.clientX+14)+"px";tip.style.top=(e.clientY+12)+"px";});
  cv.addEventListener("mouseleave",()=>tip.style.display="none");});

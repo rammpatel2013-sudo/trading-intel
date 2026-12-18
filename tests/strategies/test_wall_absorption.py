@@ -1,103 +1,125 @@
-"""tests for strategies/wall_absorption.py (2026-12-17): the live absorption-at-a-wall alert."""
-
-from datetime import datetime, timedelta
+"""Absorption at an auction level (2026-12-18 auction-theory version) - synthetic 1-second tapes."""
+from datetime import date, datetime, timedelta
 
 from trading_intel.strategies import wall_absorption as wa
 
-T0 = datetime(2026, 12, 17, 10, 0, 0)
+DAY = date(2026, 12, 18)
+LEVELS = [{"fut": 7200.0, "cash": 7126.0, "label": "Thu 17 Dec value low", "kind": "value"}]
 
 
-def _path(points: list[tuple[int, float, float, float]]) -> list[dict]:
-    """points: (second offset, price, buy contracts, sell contracts) -> one row per second, price stepped."""
-    rows = []
-    for (t0, px, b, s), nxt in zip(points, points[1:] + [(points[-1][0] + 1, 0, 0, 0)], strict=False):
-        for t in range(t0, nxt[0]):
-            rows.append({"ts": T0 + timedelta(seconds=t), "last": px, "buy_vol": b, "sell_vol": s, "vol": b + s})
+def _normal(vol=3000.0, rng=6.0):
+    return {"vol": {k: vol for k in range(9 * 60 + 30, 16 * 60, 15)}, "rng": {k: rng for k in range(570, 960, 15)}}
+
+
+def _tape(t0, path, vol=20, sell_share=0.8, turn_buy=True):
+    """path: list of prices, one per second. Volume ``vol`` per second; at the low rows sellers do ``sell_share``;
+    after the low, buyers lead when ``turn_buy``."""
+    rows, low_i = [], len(path) - 1 - path[::-1].index(min(path))
+    for i, px in enumerate(path):
+        after = i > low_i
+        b = vol * (0.7 if (after and turn_buy) else (1 - sell_share))
+        rows.append({"ts": t0 + timedelta(seconds=i), "last": px, "vol": vol, "buy_vol": b, "sell_vol": vol - b})
     return rows
 
 
-def _run(rows: list[dict], walls: list[dict], det: wa.Detector, until: int) -> list[dict]:
-    out = []
-    for t in range(0, until, 5):
-        now = T0 + timedelta(seconds=t)
-        out += det.step([r for r in rows if r["ts"] <= now], now, walls)
-    return out
+def _absorb_path():
+    down = [7206 - 0.05 * i for i in range(120)]            # 7206 -> 7200
+    sit = [7200.0 + (0.25 if i % 3 else 0.0) for i in range(100)]   # stalls at the low with heavy selling
+    up = [7200.25 + 0.03 * i for i in range(80)]             # back up 2.4 pts
+    return down + sit + up
 
 
-def _put_case() -> list[dict]:
-    # drift down to 7,200, sellers hammer 7,200 for 3 minutes (no new low), then price rips back to 7,206,
-    # later breaks the wall
-    return _path([(0, 7210, 5, 5), (120, 7205, 2, 8), (240, 7200, 2, 22), (420, 7201, 3, 12), (480, 7206, 10, 2),
-                  (700, 7208, 5, 5), (1000, 7193, 2, 10), (1100, 7193, 5, 5)])
-
-
-PUT_WALL = [{"side": "put", "book": "0DTE", "fut": 7197.0, "idx": 7130.0}]
-
-
-def test_put_wall_absorption_confirms_then_fails() -> None:
-    det = wa.Detector("ES")
-    evs = _run(_put_case(), PUT_WALL, det, 1100)
-    kinds = [(e["kind"], e["side"]) for e in evs]
-    assert kinds == [("confirmed", "put"), ("failed", "put")]
-    c = evs[0]
-    assert c["ext"] == 7200 and c["net"] >= 2000 and c["px"] >= 7204
-    assert c["invalid"] == 7194.0
-    assert det.status()["events"][0]["ts"].count(":") == 2
-
-
-def test_no_alert_when_the_wall_jumps_under_an_old_low() -> None:
-    det = wa.Detector("ES")
-    rows = _put_case()
-    far = [{"side": "put", "book": "0DTE", "fut": 7170.0, "idx": 7100.0}]
+def _run(rows, levels=LEVELS, normal=None, vol_scale=1.0):
+    det = wa.Detector("ES", normal=normal or _normal())
     evs = []
-    for t in range(0, 1100, 5):
-        now = T0 + timedelta(seconds=t)
-        walls = far if t < 450 else PUT_WALL          # the wall moves up to the low only after it printed
-        evs += det.step([r for r in rows if r["ts"] <= now], now, walls)
+    for r in rows:
+        r["vol"] *= vol_scale
+        r["buy_vol"] *= vol_scale
+        r["sell_vol"] *= vol_scale
+    for k in range(60, len(rows), 5):
+        evs += det.step(rows[: k + 1], rows[k]["ts"], levels)
+    return det, evs
+
+
+def test_absorption_at_a_value_low_alerts_once():
+    rows = _tape(datetime(2026, 12, 18, 11, 0), _absorb_path())
+    det, evs = _run(rows)
+    conf = [e for e in evs if e["kind"] == "confirmed"]
+    assert len(conf) == 1
+    e = conf[0]
+    assert e["side"] == "low" and e["wall"] == 7200.0 and e["label"] == "Thu 17 Dec value low"
+    assert e["vol_x"] >= 1.5 and e["share"] >= 0.6 and e["range_x"] <= 1.2 and e["invalid"] == 7199.0
+    assert "trapped" in wa.alert_text(e, "SPX") and "value low" in wa.alert_text(e, "SPX")
+
+
+def test_no_effort_no_alert():
+    rows = _tape(datetime(2026, 12, 18, 11, 0), _absorb_path())
+    _, evs = _run(rows, vol_scale=0.5)          # 5-min volume ~0.6x normal
     assert evs == []
 
 
-def test_no_alert_without_heavy_selling_or_outside_the_cash_session() -> None:
-    quiet = _path([(0, 7210, 5, 5), (240, 7200, 5, 5), (480, 7206, 5, 5), (700, 7208, 5, 5)])
-    assert _run(quiet, PUT_WALL, wa.Detector("ES"), 700) == []
-    det = wa.Detector("ES")
-    rows = [dict(r, ts=r["ts"].replace(hour=8)) for r in _put_case()]
-    now = T0.replace(hour=8) + timedelta(seconds=600)
-    assert det.step(rows, now, PUT_WALL) == []
+def test_away_from_any_level_no_alert():
+    rows = _tape(datetime(2026, 12, 18, 11, 0), _absorb_path())
+    _, evs = _run(rows, levels=[{"fut": 7150.0, "cash": 7076.0, "label": "far", "kind": "value"}])
+    assert evs == []
 
 
-def test_call_wall_is_the_mirror() -> None:
-    rows = _path([(0, 7190, 5, 5), (120, 7195, 8, 2), (240, 7200, 22, 2), (420, 7199, 12, 3), (480, 7194, 2, 10),
-                  (700, 7192, 5, 5)])
-    walls = [{"side": "call", "book": "Week", "fut": 7203.0, "idx": 7140.0}]
-    evs = _run(rows, walls, wa.Detector("ES"), 700)
-    assert [(e["kind"], e["side"], e["book"]) for e in evs] == [("confirmed", "call", "Week")]
-    assert "trapped" in wa.alert_text(evs[0], "SPX")
+def test_no_turn_no_alert():
+    rows = _tape(datetime(2026, 12, 18, 11, 0), _absorb_path(), turn_buy=False)
+    _, evs = _run(rows)
+    assert evs == []
 
 
-def test_one_alert_per_wall_and_restart_safety() -> None:
-    det = wa.Detector("ES")
-    det.seen = wa.seen_from_rows([{"kind": "confirmed", "side": "put", "wall": 7197.0}])
-    two_books = PUT_WALL + [{"side": "put", "book": "Week", "fut": 7198.0, "idx": 7131.0}]
-    assert _run(_put_case(), two_books, det, 900) == []
+def test_two_closes_through_the_level_fail():
+    t0 = datetime(2026, 12, 18, 11, 0)
+    rows = _tape(t0, _absorb_path())
+    more = [7202.0] * 60 + [7197.0 - 0.01 * i for i in range(700)]
+    rows += [{"ts": rows[-1]["ts"] + timedelta(seconds=i + 1), "last": px, "vol": 20, "buy_vol": 8, "sell_vol": 12}
+             for i, px in enumerate(more)]
+    det, evs = _run(rows)
+    kinds = [e["kind"] for e in evs]
+    assert kinds[0] == "confirmed" and "failed" in kinds
+    f = next(e for e in evs if e["kind"] == "failed")
+    assert "FAILED" in wa.alert_text(f, "SPX")
 
 
-def test_walls_from_opt_uses_basis_and_skips_stale_levels() -> None:
-    now = datetime(2026, 12, 17, 11, 0, 0)
-    opt = {"SPX": {"found": True, "asof": "2026-12-17T10:59:30",
-                   "zero": {"put_wall": 7130, "call_wall": 7150}, "week": {"put_wall": 7100, "call_wall": None}},
-           "NDX": {"found": True, "age_s": 900, "zero": {"put_wall": 27200, "call_wall": 27400}}}
-    w = wa.walls_from_opt("ES", opt, {"ES": 65.5, "NQ": 290.0}, now)
-    assert {(x["side"], x["book"], x["fut"]) for x in w} == {("put", "0DTE", 7195.5), ("call", "0DTE", 7215.5),
-                                                              ("put", "Week", 7165.5)}
-    assert wa.walls_from_opt("NQ", opt, {"ES": 65.5, "NQ": 290.0}, now) == []      # NDX quotes 15 min old
-    old = dict(opt, SPX=dict(opt["SPX"], asof="2026-12-17T10:40:00"))
-    assert wa.walls_from_opt("ES", old, {"ES": 65.5}, now) == []
-    assert wa.walls_from_opt("ES", opt, {"ES": None}, now) == []
+def test_restart_does_not_resend():
+    rows = _tape(datetime(2026, 12, 18, 11, 0), _absorb_path())
+    det, evs = _run(rows)
+    again = wa.Detector("ES", normal=_normal())
+    again.seen = wa.seen_from_rows([wa.jsonable(e) for e in evs])
+    out = []
+    for k in range(60, len(rows), 5):
+        out += again.step(rows[: k + 1], rows[k]["ts"], LEVELS)
+    assert out == []
 
 
-def test_signal_row_shape() -> None:
-    ev = {"kind": "confirmed", "symbol": "NQ", "side": "put", "wall": 27494.4, "ts": T0, "t_ext": T0, "net": 500}
-    row = wa.signal_row(ev)
-    assert row["signal_type"] == "wall_absorption" and row["symbol"] == "NQ"
-    assert row["payload"]["ts"] == "10:00:00"
+def test_outside_cash_session_quiet():
+    rows = _tape(datetime(2026, 12, 18, 8, 50), _absorb_path())
+    _, evs = _run(rows)
+    assert evs == []
+
+
+def test_levels_from_read_keeps_value_area_levels_only():
+    read = {"built": "2026-12-18T08:10", "markets": {"ES": {"ladder": [
+        {"fut": 7383.75, "cash": 7309.9, "kind": "reference", "label": "Overnight high"},
+        {"fut": 7373.75, "cash": 7300.0, "kind": "options", "label": "Max pain, front expiry"},
+        {"fut": 7355.0, "cash": 7281.2, "kind": "last", "label": "Last"},
+        {"fut": 7273.75, "cash": 7200.0, "kind": "options", "label": "Pin, book scope; Call wall"},
+        {"fut": 7271.0, "cash": 7197.2, "kind": "value", "label": "Thu 17 Dec value high"},
+        {"fut": 7242.75, "cash": 7168.8, "kind": "options", "label": "Desk gamma flip, book scope"},
+        {"fut": 7089.25, "cash": 7015.4, "kind": "unfilled", "label": "Unfilled gap"}]}}}
+    lv = wa.levels_from_read(read, "ES", DAY)
+    assert [x["fut"] for x in lv] == [7271.0]            # value-area levels only (12/18 replay)
+    assert lv[0]["label"] == "Thu 17 Dec value high"
+    assert wa.levels_from_read(read, "ES", date(2026, 12, 21)) == []
+
+
+def test_normal_5m_from_15m_bars():
+    bars = []
+    for d in range(1, 8):
+        for k in range(26):
+            t = datetime(2026, 12, d, 9, 30) + timedelta(minutes=15 * k)
+            bars.append({"ts": t, "volume": 9000.0, "high": 10.0, "low": 0.0})
+    n = wa.normal_5m(bars, DAY)
+    assert n["days"] == 7 and n["vol"][570] == 3000.0 and round(n["rng"][570], 2) == 5.77

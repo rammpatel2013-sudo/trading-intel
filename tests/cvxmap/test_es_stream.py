@@ -200,19 +200,19 @@ def test_absorption_alert_writes_signal_and_survives_a_restart(col, monkeypatch)
     col.tg = _TG()
     _clock(monkeypatch, datetime(2026, 12, 10, 11, 30))
     t = datetime(2026, 12, 10, 11, 21, 55)
-    ev = {"kind": "confirmed", "symbol": "ES", "side": "put", "wall": 7199.0, "idx": 7130.0, "book": "0DTE",
-          "ext": 7199.0, "t_ext": t, "net": 2059, "share": 0.67, "stall_s": 86, "px": 7217.5, "ts": t,
-          "invalid": 7196.0}
+    ev = {"kind": "confirmed", "symbol": "ES", "side": "low", "wall": 7199.0, "idx": 7130.0, "label": "Thu 17 Dec value low",
+          "book": "value", "ext": 7199.0, "t_ext": t, "net": 2059, "share": 0.67, "vol_x": 1.8, "range_x": 0.9,
+          "px": 7202.5, "ts": t, "invalid": 7198.0}
     col.alert(ev)
     for _ in range(50):
         if sent:
             break
         time.sleep(0.02)
-    assert sent and "trapped" in sent[0] and "put wall" in sent[0]
+    assert sent and "trapped" in sent[0] and "value low" in sent[0]
     with col.factory() as s:
         rows = s.execute(select(Signal)).scalars().all()
         assert [(r.symbol, r.signal_type) for r in rows] == [("ES", "wall_absorption")]
     again = es.Collector(col.factory)
     again.load_today()
     det = again.absorb["ES"]
-    assert len(det.events) == 1 and det.seen == [("put", 7199.0)]
+    assert len(det.events) == 1 and det.seen == [("low", 7199.0)]
