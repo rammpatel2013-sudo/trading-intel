@@ -15,7 +15,9 @@ ROOT = Path(__file__).resolve().parents[2]
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_header_names_source_age_and_stale(tmp_path):
     js = (ROOT / "scripts" / "cvxmap" / "test_cockpit" / "build" / "tg_price.js").read_text(encoding="utf-8")
+    # the clock is frozen inside the harness: on a busy laptop the "40 s" / "2 s" ages could tick over (12/18 flake)
     harness = r"""
+const _T0=Date.now(); Date.now=()=>_T0;
 const els={spot:{textContent:"6,800.00"},tgPxChip:{innerHTML:""},chg:{textContent:"",className:""}};
 const document={getElementById:id=>els[id]||null};
 const st={sym:"SPX",live:{ts:new Date(Date.now()-40000).toISOString()}};
@@ -35,7 +37,7 @@ console.log(JSON.stringify(out));
 """
     f = tmp_path / "h.js"
     f.write_text(harness, encoding="utf-8")
-    r = subprocess.run(["node", str(f)], capture_output=True, text=True, timeout=30)
+    r = subprocess.run(["node", str(f)], capture_output=True, text=True, encoding="utf-8", timeout=30)
     assert r.returncode == 0, r.stderr
     got = json.loads(r.stdout.strip().splitlines()[-1])
     assert got == {"live_px": "6,834.00", "live_chip": True, "pull": True, "chg": "+0.50% vs Last close · OI book",

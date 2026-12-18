@@ -68,6 +68,16 @@ def load_skew(session: Session, syms: list[str], since: date, day: date) -> dict
 
 
 FUND_DVOL = 20_000_000
+_KEEP_AS_IS = ("symbol", "period_end")
+
+
+def _num_row(r) -> dict:
+    """One equity_fundamentals row with its numbers as floats; symbol and period_end kept as they are.
+
+    12/18/2026 fix: the old line turned every column but period_end into a float, so the symbol 'A' (Agilent)
+    stopped the job with "could not convert string to float: 'A'".
+    """
+    return {k: (float(v) if v is not None and k not in _KEEP_AS_IS else v) for k, v in r.items()}
 
 
 def fundamentals_step(session: Session, day: date) -> dict:
@@ -87,8 +97,7 @@ def fundamentals_step(session: Session, day: date) -> dict:
             select symbol, period_end, revenue, operating_income, eps_diluted from equity_fundamentals
             where symbol = any(:s) and coalesce(available_date, period_end + 45) <= :d and period_end >= :f
             order by symbol, period_end"""), {"s": syms[k:k + 500], "d": day, "f": day - timedelta(days=1000)}).mappings():
-            q.setdefault(r["symbol"], []).append({k2: (float(v) if v is not None and k2 != "period_end" else v)
-                                                  for k2, v in r.items()})
+            q.setdefault(r["symbol"], []).append(_num_row(r))
     comp = {s: FD.company_fund(v[-9:], price.get(s)) for s, v in q.items()}
     out = FD.fundamentals({s: c for s, c in comp.items() if c}, sector_of)
     out["asof"] = day.isoformat()
