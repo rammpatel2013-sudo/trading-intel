@@ -1,4 +1,5 @@
 """get_position_book - created 2026-11-30 (X-harvest build R1). Big lines (R4) and quiet builds (R2) = positions/lines.py.
+get_far_builds - 2026-12-15: far-dated SPX builds, every expiry, unsigned (positions/far_builds.py).
 
 Reads pos_book_daily (the OI-anchored signed SPX book) for one session and returns, in plain numbers:
   * dealer gamma by days to expiry, SIGNED (our book) next to NAIVE (calls +, puts -), $bn per 1%,
@@ -96,3 +97,21 @@ def register(mcp: Any, settings: Any, session_factory: sessionmaker[Session]) ->
         day = None if not date else __import__("datetime").date.fromisoformat(date[:10])
         with session_factory() as s:
             return position_book(s, day)
+
+    @mcp.tool()
+    def get_far_builds(day: str | None = None) -> dict[str, Any]:
+        """SPX far-dated builds for one session (default: the newest whose OI change is known), every expiry.
+
+        Upside calls >= 7% over the close / far puts >= 7% under that ADDED >= 2,000 open interest, block opens
+        (>= 1,000 traded, >= half opened), the newest session's big far calls still waiting for OI; each with
+        Convex buy-sell, our tape lots (% of volume seen), biggest print and the full-chain ledger position.
+        Box / conversion legs are left out. NOT signed: on far-dated blocks the aggressor side was the opposite
+        of VolSignals 3 of 3 times - ``volsignals_far_labels`` keeps that score. Descriptor, not a signal.
+        """
+        from trading_intel.positions import far_builds as FB
+
+        d = None if not day else __import__("datetime").date.fromisoformat(day[:10])
+        with session_factory() as s:
+            out = FB.far_builds(s, d)
+            out["volsignals_far_labels"] = FB.label_check(s)
+            return out

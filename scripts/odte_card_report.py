@@ -82,6 +82,9 @@ def main() -> None:
     if not c.get("found"):
         print("odte_card.not_found", c.get("reason"))
         sys.exit(1)
+    with make_session_factory(st)() as s:   # 2026-12-17: our plan + Doc's, the card's "Today's plan" section
+        from trading_intel.scheduler.jobs.day_plan import attach
+        c["plan"] = attach(s, c, live=a.live)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     stem = OUT_DIR / f"odte_card_{c['session']}_{datetime.now():%H%M}{'_live' if a.live else ''}"
     page = stem.with_suffix(".html")

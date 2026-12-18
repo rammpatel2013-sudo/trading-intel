@@ -1,0 +1,235 @@
+{
+ "built": "2026-12-16T08:15",
+ "asof": "2026-12-15",
+ "spot": 6894.26,
+ "basis": 64.24,
+ "house": {
+  "flip": 6924.68,
+  "flip_0dte": 6924.14,
+  "gex_at_spot_bn": -1220.7,
+  "spot": 6896.66,
+  "edge": false,
+  "ts": "2026-12-15T15:59",
+  "source": "house flip (defs D6, sd_levels book all, last cash-session minute)"
+ },
+ "auction": {
+  "ES": {
+   "headline": "The overnight dip was bought back into weekly value. ES 6,922.25\u20136,922.25 is the line.",
+   "lean": "both",
+   "basis": 64.24,
+   "last": 6964.0,
+   "levels": {
+    "spot": 6894.26,
+    "asof": "2026-12-15",
+    "flips": {
+     "book": 7021.06,
+     "0DTE": 6964.85,
+     "0-2DTE": 7004.08
+    },
+    "net_bn": -67.17,
+    "call_wall": 7000.0,
+    "put_wall": 6800.0,
+    "atm": {
+     "strike": 6895.0,
+     "iv": 0.175,
+     "straddle": 54.054
+    },
+    "sigma": 75.985
+   },
+   "scenarios": {
+    "line": {
+     "lo": 6922.25,
+     "hi": 6922.25
+    },
+    "pivot": 6958.5,
+    "move": "decline"
+   },
+   "comps": {
+    "this_week": {
+     "poc": 7003.5,
+     "val": 6957.0,
+     "vah": 7038.0
+    }
+   },
+   "structure": {
+    "tells": [
+     {
+      "name": "Selling tail"
+     },
+     {
+      "name": "Low made last"
+     }
+    ]
+   }
+  },
+  "NQ": {
+   "headline": "The overnight dip was bought back into weekly value. NQ 25,959.5\u201326,003.25 is the line.",
+   "lean": "both",
+   "last": 26248.5,
+   "scenarios": {
+    "line": {
+     "lo": 25959.5,
+     "hi": 26003.25
+    }
+   }
+  }
+ },
+ "safety": {
+  "verdicts": [
+   {
+    "c": "r",
+    "k": "Market",
+    "h": "Damaged"
+   },
+   {
+    "c": "r",
+    "k": "SPX 0DTE",
+    "h": "Small only, no flies"
+   },
+   {
+    "c": "r",
+    "k": "Week swing (stocks)",
+    "h": "Watch, don't buy"
+   }
+  ],
+  "counts": {
+   "g": 0,
+   "a": 4,
+   "r": 6
+  },
+  "heal": {
+   "pass": 1,
+   "n": 12
+  },
+  "swing_gate": {
+   "verdict": "SMALL"
+  },
+  "calendar": [
+   {
+    "c": "a",
+    "text": "Earnings: MU"
+   },
+   {
+    "c": "g",
+    "text": "Vol-control buying step (11/20 -3.7% leaves the month)"
+   }
+  ],
+  "ladder": [
+   {
+    "p": 7060,
+    "label": "Bull/Bear Line (\u221210% from high)"
+   },
+   {
+    "p": 6817,
+    "label": "CTA selling starts"
+   }
+  ]
+ },
+ "reaction": {
+  "move_pct": -1.347,
+  "expected": 0.82,
+  "actual": 0.52,
+  "ratio": 0.63,
+  "beta_used": -0.606,
+  "wings": {
+   "put10": -0.21,
+   "put25": 0.15,
+   "atm": 0.52,
+   "call25": 0.94
+  },
+  "strikes": {
+   "put10": 6291.8,
+   "put25": 6686.7,
+   "atm": 6999.9,
+   "call25": 7232.0
+  },
+  "atm_moving": 1.58,
+  "call_wing_bid": true,
+  "wing": "put wing offered",
+  "word": "vol rose less than usual - light hedging",
+  "found": true,
+  "day": "2026-12-15",
+  "beta": {
+   "beta": -0.856,
+   "alpha": -0.154,
+   "r2": 0.505,
+   "n": 106,
+   "beta_down": -0.606,
+   "n_down": 23
+  }
+ },
+ "rv_iv": {
+  "iv_rv_ratio": 0.78,
+  "rv20": 0.276,
+  "iv_1m": 0.2153
+ },
+ "skew": {
+  "cor1m": 27.33,
+  "cor1m_pctile_252d": 0.9167
+ },
+ "regime": {
+  "history": [
+   {
+    "name": "de-grossing"
+   },
+   {
+    "name": "carry rally"
+   },
+   {
+    "name": "mixed"
+   },
+   {
+    "name": "hedged sell-off"
+   },
+   {
+    "name": "carry rally"
+   },
+   {
+    "name": "de-grossing"
+   },
+   {
+    "name": "de-grossing"
+   }
+  ]
+ },
+ "hedge": {
+  "from": "2026-12-11",
+  "to": "2026-12-14",
+  "vol": -1262,
+  "fixed_strike_vol_chg": -0.78
+ },
+ "market_read": {
+  "regime": {
+   "state": "bear-prepare (2nd 10% close)"
+  },
+  "confluence": {
+   "score": "mixed",
+   "tension": "pillars not unanimous \u2014 respect both sides"
+  },
+  "cross_pillar_flags": []
+ },
+ "next_day": null,
+ "gamma_old": {
+  "flip": 7266.5
+ },
+ "es_prior": {
+  "day": "2026-12-15",
+  "vwap": 7019.29,
+  "or_hi": 7094.5,
+  "or_lo": 7050.25
+ },
+ "sources": {
+  "auction read": true,
+  "house flip": true,
+  "safety": true,
+  "surface reaction": true,
+  "RV / IV": true,
+  "index skew": true,
+  "spot-vol regime": true,
+  "hedge split": true,
+  "market read": true,
+  "next-day call": false,
+  "old nightly flip": true,
+  "ES yesterday VWAP": true
+ }
+}

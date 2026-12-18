@@ -34,6 +34,7 @@ the test cockpit (:8898) behind an Old/New toggle first.
   moves, strike-step grid + straight-line interpolation (the map's method). Fine grid + Brent are diagnostics.
   Each crossing carries distance (points, EMs), slope, gross, edge flag (strikes do not reach 1.5 EM beyond it).
   "Gamma flip" is only the gamma crossing; vanna / charm crossings are zero crossings.
+  End-of-day reader (2026-12-16): `trading_intel/greeks/house_levels.py::house_levels_at_close` reads the stored house flip (sd_levels, book all, last cash-session minute) for Safety, the market read and the one-page read - never recomputes it.
 - **D7 walls** — owner `trading_intel/greeks/wall_def.py` (`walls_from_rows`; `defs.walls` is its array form; `oi_chain_daily` holds the SQL twin, kept equal by `tests/test_wall_def.py`): official = raw OI + today's volume; the matched
   same-strike call/put OI version is shown beside it (a sensitivity view, not proof of boxes). Call wall at or
   above spot, put wall at or below, each side ranked on its own, ties to the nearer strike.

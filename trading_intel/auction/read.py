@@ -275,10 +275,10 @@ def evidence(m: dict, sc: dict) -> dict[str, list[dict]]:
                        if lv.get("call_wall") else "") + "."})
     rr = m.get("rr") or {}
     if rr.get("now") is not None:
-        opt.append({"dir": BOTH, "head": "Skew " + ("is steep." if (rr.get("pct") or 50) < 25 else
-                                                    "is flat." if (rr.get("pct") or 50) > 75 else "is mid-range."),
-                    "text": f"{sp.cash} 30-day 25-delta risk reversal {rr['now']:+.2f} vol pts; "
-                            f"{rr.get('pct', '–')}th percentile of the last 60 sessions (low = puts dear)."})
+        opt.append({"dir": BOTH, "head": "Skew " + ("is steep." if (rr.get("pct") or 50) > 75 else
+                                                    "is flat." if (rr.get("pct") or 50) < 25 else "is mid-range."),
+                    "text": f"{sp.cash} 30-day 25-delta risk reversal (put − call) {rr['now']:+.2f} vol pts; "
+                            f"{rr.get('pct', '–')}th percentile of the last 60 sessions (high = puts dear)."})
     v = m.get("vol") or {}
     vix, v3m = (v.get("VIX") or {}).get("last"), (v.get("VIX3M") or {}).get("last")
     if vix and v3m:

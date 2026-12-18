@@ -162,6 +162,12 @@ def archiver():
                 if os.path.exists(src) and not os.path.exists(dst):
                     with open(src, "rb") as fi, gzip.open(dst, "wb") as fo:
                         shutil.copyfileobj(fi, fo)
+                # 2026-12-17 (BX books): the minute 30-day book too, so the nightly replay scores today's volume per book
+                dst = os.path.join(adir, "book30_%s.json.gz" % slot)
+                src = os.path.join(DATA, "book30_live.json")
+                if os.path.exists(src) and not os.path.exists(dst):
+                    with open(src, "rb") as fi, gzip.open(dst, "wb") as fo:
+                        shutil.copyfileobj(fi, fo)
             # 2026-12-13 MAP lateness log (Stage 2 risk 3): how old live.json is, every minute 09:30-16:20 ET
             try:
                 import health_report

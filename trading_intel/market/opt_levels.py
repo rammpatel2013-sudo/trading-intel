@@ -3,8 +3,9 @@
 Mithil 12/10: "NDX option collect, allow spx equivalent es level mapping on off toggle" + "es spx nq ndx on one tab".
 
 * SPX 0DTE comes straight from the cockpit's own minute file (live.json), so the tab shows the SAME numbers as the
-  cockpit: ladder = gex + gexV per strike (OI + today's volume, the book Mithil reads gamma on), walls = biggest call /
-  put gamma (cGEX / pGEX), flip = the cockpit's own profile (mcp/cockpit_live.summarize_live).
+  cockpit: ladder = gex + gexV per strike (OI + today's volume, the book Mithil reads gamma on), walls = biggest call
+  gamma at / above spot and biggest put gamma at / below spot (greeks/wall_def rule 3, 2026-12-17), flip = the
+  cockpit's own profile (mcp/cockpit_live.summarize_live).
 * SPX Week = live.json "week" rows (OI, the morning book's IV, every expiry up to 7 days) through ``book``.
 * NDX (0DTE and Week) = optionsdata.ai contracts through ``book``: the vendor's per-contract gamma / IV, OI + today's
   volume, naive dealer sign (dealers long calls, short puts = the cockpit's basis).
@@ -15,8 +16,11 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Mapping
-from datetime import datetime
+from datetime import date, datetime, timedelta
+from datetime import time as dtime
 from typing import Any
+
+from trading_intel.greeks.wall_def import Raw, walls_from_rows
 
 YEAR_MIN = 525_600.0
 
@@ -60,9 +64,8 @@ def book(cons: Iterable[Mapping], spot: float, *, band: float = 0.04, grid_step:
     on a price grid ±2.5% around spot with its own IV and time."""
     cons = [c for c in cons if _f(c.get("k")) and (c.get("right") in ("C", "P"))]
     by_k: dict[float, float] = {}
-    call_k: dict[float, float] = {}
-    put_k: dict[float, float] = {}
     live = []
+    raw: list[Raw] = []      # 2026-12-17: the walls go through THE definition (greeks/wall_def.walls_from_rows, D7)
     for c in cons:
         k = float(c["k"])
         pos = (_f(c.get("oi")) or 0.0) + ((_f(c.get("vol")) or 0.0) if use_vol else 0.0)
@@ -75,12 +78,15 @@ def book(cons: Iterable[Mapping], spot: float, *, band: float = 0.04, grid_step:
         usd = _usd_1pct(g, pos, spot)
         sign = 1.0 if c["right"] == "C" else -1.0
         by_k[k] = by_k.get(k, 0.0) + sign * usd
-        (call_k if sign > 0 else put_k)[k] = (call_k if sign > 0 else put_k).get(k, 0.0) + usd
+        oi_n = _f(c.get("oi")) or 0.0
+        raw.append(Raw(c.get("exp"), k, c["right"], g * oi_n, oi_n,
+                       ((_f(c.get("vol")) or 0.0) if use_vol else 0.0), g))
         if iv and t and iv > 0 and t > 0:
             live.append((k, sign * pos, iv, t))
     ks = sorted(by_k)
     if not ks:
-        return {"spot": spot, "ladder": [], "call_wall": None, "put_wall": None, "flip": None, "net_bn": None}
+        return {"spot": spot, "ladder": [], "call_wall": None, "put_wall": None, "magnet": None, "flip": None,
+                "net_bn": None}
     step = grid_step or (min((b - a) for a, b in zip(ks, ks[1:], strict=False) if b > a) if len(ks) > 1 else spot * 0.001)
     prof = []
     s, hi = math.floor(spot * 0.975 / step) * step, spot * 1.025
@@ -90,10 +96,14 @@ def book(cons: Iterable[Mapping], spot: float, *, band: float = 0.04, grid_step:
     lo_b, hi_b = spot * (1 - band), spot * (1 + band)
     ladder = [[k, round(by_k[k], 6)] for k in ks if lo_b <= k <= hi_b]
     near = [k for k in ks if lo_b <= k <= hi_b] or ks
-    cw = max(near, key=lambda k: call_k.get(k, 0.0)) if call_k else None
-    pw = max(near, key=lambda k: put_k.get(k, 0.0)) if put_k else None
+    # 2026-12-17: walls follow THE definition (greeks/wall_def D7): weight = gamma x (OI + today's volume when
+    # ``use_vol``), call wall at / above spot, put wall at / below; the biggest pile either side = magnet (was: biggest
+    # pile anywhere, so a "put wall" could sit above price). Strikes inside the ladder band only.
+    near_set = set(near)
+    wl = walls_from_rows([r for r in raw if float(r.strike) in near_set], spot=spot)
     g_now = min(prof, key=lambda p: abs(p[0] - spot))[1] if prof else None
-    return {"spot": round(spot, 2), "ladder": ladder, "call_wall": cw, "put_wall": pw,
+    return {"spot": round(spot, 2), "ladder": ladder, "call_wall": wl.get("call_wall"), "put_wall": wl.get("put_wall"),
+            "magnet": (wl.get("magnet") or {}).get("strike"),
             "flip": flip_from_profile(prof, spot), "net_bn": round(g_now, 3) if g_now is not None else None}
 
 
@@ -113,7 +123,7 @@ def spx_from_live(live: Mapping, now: datetime) -> dict:
               if _f(r.get("k")) and band[0] <= _f(r.get("k")) <= band[1]]
     out = {"found": True, "asof": str(live.get("ts") or "")[:19], "spot": spot,
            "zero": {"spot": spot, "ladder": sorted(ladder), "call_wall": g.get("call_wall"),
-                    "put_wall": g.get("put_wall"), "flip": g.get("flip"), "net_bn": g.get("at_spot_bn_per_1pct"),
+                    "put_wall": g.get("put_wall"), "magnet": g.get("magnet"), "flip": g.get("flip"), "net_bn": g.get("at_spot_bn_per_1pct"),
                     "book": "0DTE, OI + today's volume (cockpit)"}}
     wk = ((live.get("week") or {}).get("SPX") or {}).get("rows") or []
     cons = []
@@ -128,9 +138,53 @@ def spx_from_live(live: Mapping, now: datetime) -> dict:
             cons.append({"k": r.get("k"), "right": right, "oi": r.get(side + "OI"), "iv": r.get(side + "IV"), "t": t})
     if cons:
         w = book(cons, spot, use_vol=False, grid_step=_f(d.get("step")) or 5.0)
-        w["book"] = "expiries to 7 days, OI (morning book)"
+        w["book"] = "expiries to 7 days, OI only (morning book - fallback when the minute chain bank is empty)"
         out["week"] = w
     return out
+
+
+# ── SPX Week from the banked minute chain (greeks_chain, source convex_min) ─────────────────────────────────────
+WEEK_DAYS = 7
+
+
+def _expiry_t(exp: date, root: str, now: datetime) -> float:
+    """Years to expiry: SPX (AM-settled monthly) settles 09:30, SPXW 16:00."""
+    end = datetime.combine(exp, dtime(9, 30) if (root or "").upper() == "SPX" else dtime(16, 0))
+    return max(0.0, (end - now).total_seconds()) / (365 * 86400)
+
+
+def spx_week_from_db(session: Any, spot: float, now: datetime, *, step: float = 5.0) -> dict | None:
+    """2026-12-17 (Mithil: walls = OI + today's volume for the DTE window selected): the Week book (expiries to 7 days)
+    from the minute chain bank - every expiry at the newest whole pull (every 30 min), today's expiry at the newest
+    minute (+-20 strikes). OI + today's volume through ``book`` / THE wall definition. None when nothing is banked."""
+    from sqlalchemy import and_, func, select
+
+    from trading_intel.memory.models import GreeksChain as G
+
+    day0 = datetime.combine(now.date(), dtime(0, 0))
+    last_day = now.date() + timedelta(days=WEEK_DAYS)
+    base = and_(G.symbol == "SPX", G.source == "convex_min", G.ts >= day0, G.ts <= now)
+    t_whole = session.execute(select(func.max(G.ts)).where(base, G.expiry > now.date())).scalar()
+    t_min = session.execute(select(func.max(G.ts)).where(base, G.expiry == now.date())).scalar()
+    if t_whole is None and t_min is None:
+        return None
+    got: dict[tuple, Any] = {}
+    if t_whole is not None:
+        for r in session.execute(select(G).where(base, G.ts == t_whole, G.expiry <= last_day)).scalars():
+            got[(r.root, r.expiry, r.strike, r.cp)] = r
+    if t_min is not None and (t_whole is None or t_min > t_whole):
+        for r in session.execute(select(G).where(base, G.ts == t_min, G.expiry == now.date())).scalars():
+            got[(r.root, r.expiry, r.strike, r.cp)] = r          # today's expiry: the fresher minute wins
+    cons = [{"k": r.strike, "right": r.cp, "oi": r.oi, "vol": r.volume, "iv": r.iv, "gamma": r.gamma,
+             "t": _expiry_t(r.expiry, r.root, now), "exp": r.expiry} for r in got.values()]
+    cons = [c for c in cons if c["t"] > 0]
+    if not cons:
+        return None
+    w = book(cons, spot, grid_step=step)
+    w["book"] = "expiries to 7 days, OI + today's volume (minute chain bank)"
+    w["asof"] = max(t for t in (t_whole, t_min) if t is not None).isoformat()[:16]
+    w["asof_whole"] = t_whole.isoformat()[:16] if t_whole else None
+    return w
 
 
 # ── NDX from optionsdata.ai contracts ────────────────────────────────────────────────────────────────────────

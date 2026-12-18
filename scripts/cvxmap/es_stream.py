@@ -66,6 +66,7 @@ LIVE = os.path.join(DASH, "live.json")                 # the cockpit's minute fi
 PAGE_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "auction_live_page.html")
 PAGE_OUT = os.path.join(DASH, "auction_live.html")      # cockpit Auction tab (2026-12-10)
 NDX_FRONT_S, NDX_WEEK_S, NDX_BANK_S, SPX_S = 60, 300, 300, 20
+SPX_WEEK_S = 60   # 2026-12-17: SPX Week book from the minute chain bank (OI + today's volume)
 NDX_OPEN, NDX_CLOSE = dtime(9, 25), dtime(16, 16)
 L1_COLS = ("last", "bid", "ask", "bid_size", "ask_size", "total_volume", "vol", "buy_vol", "sell_vol", "n_updates")
 
@@ -92,7 +93,10 @@ class OptionsWorker(threading.Thread):
         self.lock = threading.Lock()
         self.out: dict = {}
         self.ndx_cache: dict[str, list[dict]] = {}       # expiration -> contracts
-        self.t_front = self.t_week = self.t_bank = self.t_spx = 0.0
+        # 2026-12-17: timers start long ago (not 0.0), so every pull is due on the first tick even on a machine
+        # up < 5 min (time.monotonic() = uptime; 0.0 made the NDX week pull wait and the test flaky on a fresh box)
+        self.t_front = self.t_week = self.t_bank = self.t_spx = self.t_spxw = -1e12
+        self.spx_week: dict | None = None
         self.od = None
         self.exps: list[date] = []
         self.exps_day: date | None = None
@@ -114,6 +118,16 @@ class OptionsWorker(threading.Thread):
                 spx = ol.spx_from_live(live, now)
             except (OSError, ValueError) as exc:
                 spx = {"found": False, "why": type(exc).__name__}
+            if spx.get("found") and self.factory is not None and mono - self.t_spxw >= SPX_WEEK_S:
+                self.t_spxw = mono
+                try:
+                    with self.factory() as s:
+                        self.spx_week = ol.spx_week_from_db(s, float(spx["spot"]), now)
+                except Exception as exc:  # the database is a bonus here: keep the live.json week book on failure
+                    log(f"spx week from bank: {type(exc).__name__}: {str(exc)[:160]}")
+                    self.spx_week = None
+            if spx.get("found") and self.spx_week:
+                spx["week"] = self.spx_week      # OI + today's volume (D7); else live.json's OI-only week stays
             with self.lock:
                 self.out["SPX"] = spx
         if not (NDX_OPEN <= now.time() <= NDX_CLOSE):

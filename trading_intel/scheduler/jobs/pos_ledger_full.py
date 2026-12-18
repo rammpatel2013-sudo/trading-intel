@@ -13,6 +13,10 @@ Writes:  pos_full_ledger (book after each day)  ·  pos_full_health (each mornin
 Reads:   oi_chain_eod (symbol SPX, source cvx_full / cvx_full_set; ``oi`` = that morning's OI)
 Leaves alone: pos_days / pos_ledger / pos_ledger_v2 and the cockpit Ledger book.
 
+2026-12-15: after a run that added a day, one Telegram card "Far-dated builds" (positions/far_builds.py: far upside
+calls / far puts that opened >= 2,000, block opens, today's big far calls waiting for OI) - only when something is
+flagged; ``--no-telegram`` skips it; ``--card`` sends it now without building; mute key ``pos_ledger_full``.
+
 Run (NAS, chained right after oi_chain_eod in the existing DSM task "trading-intel daily" - no new task):
     python -m trading_intel.scheduler.jobs.pos_ledger_full
     python -m trading_intel.scheduler.jobs.pos_ledger_full --rebuild-from 2026-11-23   # wipe + rebuild from a day
@@ -159,7 +163,9 @@ def write_day(
     return len(recs)
 
 
-def run(session: Session, rebuild_from: date | None = None) -> list[dict]:
+def run(
+    session: Session, rebuild_from: date | None = None, telegram: bool = False
+) -> list[dict]:
     """Process every full-chain day not yet in pos_full_ledger. One summary per day processed."""
     from trading_intel.memory.models_ledger_full import PosFullHealth, PosFullLedger
 
@@ -193,10 +199,29 @@ def run(session: Session, rebuild_from: date | None = None) -> list[dict]:
         from trading_intel.scheduler import track
 
         track.report(rows_attempted=written, rows_written=written)
-    except Exception:  # noqa: S110 - bookkeeping only
+    except Exception:
         pass
     log.info("pos_ledger_full.done", days=len(out), rows=written, last=str(done) if done else None)
+    if telegram and out:
+        send_far_builds(session)
     return out
+
+
+def send_far_builds(session: Session) -> bool:
+    """Far-dated builds card for the newest session whose OI change is known. Never breaks the ledger run."""
+    from trading_intel.positions import far_builds as FB
+
+    try:
+        text_ = FB.card(FB.far_builds(session))
+    except Exception as exc:
+        session.rollback()
+        log.warning("pos_ledger_full.far_builds_failed", err=str(exc))
+        return False
+    if not text_:
+        return False
+    from trading_intel.clients.telegram import TelegramClient
+
+    return TelegramClient(get_settings()).send_message(text_)
 
 
 def show(session: Session) -> list[str]:
@@ -226,10 +251,15 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="pos_ledger_full")
     ap.add_argument("--rebuild-from", type=date.fromisoformat, default=None)
     ap.add_argument("--show", action="store_true")
+    ap.add_argument("--no-telegram", action="store_true")
+    ap.add_argument("--card", action="store_true", help="send the far-dated builds card now and stop")
     a = ap.parse_args(argv)
     with make_session_factory(get_settings())() as s:
+        if a.card:
+            print("far-dated builds card sent" if send_far_builds(s) else "nothing flagged / not sent")
+            return 0
         if not a.show:
-            for r in run(s, a.rebuild_from):
+            for r in run(s, a.rebuild_from, telegram=not a.no_telegram and a.rebuild_from is None):
                 print(r)
         for line in show(s):
             print(line)

@@ -77,13 +77,12 @@ _TOP_DEFAULT = 15
 # ── oi_chain_eod ───────────────────────────────────────────────────────
 
 
-def _latest_oi_ts(session: Session, symbol: str) -> datetime | None:
-    return session.execute(
-        select(OiChainEod.ts)
-        .where(OiChainEod.symbol == symbol, OiChainEod.source.like("convex%"))
-        .order_by(OiChainEod.ts.desc())
-        .limit(1)
-    ).scalar_one_or_none()
+def _latest_oi_ts(session: Session, symbol: str, day: date | None = None) -> datetime | None:
+    """Newest convex book; with ``day`` the newest book stamped on or before that day."""
+    q = select(OiChainEod.ts).where(OiChainEod.symbol == symbol, OiChainEod.source.like("convex%"))
+    if day is not None:
+        q = q.where(OiChainEod.ts < datetime.combine(day + timedelta(days=1), datetime.min.time()))
+    return session.execute(q.order_by(OiChainEod.ts.desc()).limit(1)).scalar_one_or_none()
 
 
 def _expiry_floor(ts: datetime) -> date:
@@ -353,9 +352,17 @@ def get_straddle(session: Session, symbol: str, *, dte_max: int = 400) -> dict[s
 
 
 def get_oi_changes(
-    session: Session, symbol: str, *, dte_max: int = 60, top: int = _TOP_DEFAULT
+    session: Session,
+    symbol: str,
+    *,
+    dte_max: int = 60,
+    top: int = _TOP_DEFAULT,
+    day: date | None = None,
 ) -> dict[str, Any]:
-    """Biggest day-over-day open-interest changes per strike (latest EOD snapshot).
+    """Biggest day-over-day open-interest changes per strike (latest EOD snapshot, or the book of ``day``).
+
+    2026-12-15: ``day`` (Mithil, after VS's "upside bought far out" week) - any stored session can be read back,
+    not just the newest; for SPX far-dated builds with tape / Convex / ledger see positions/far_builds.py.
 
     Reads ``oi_chain_eod`` (vendor ``oi_ch`` -> ``oi_change``). Returns the strikes
     with the largest absolute OI change plus net call / put OI-change totals — a
@@ -365,7 +372,7 @@ def get_oi_changes(
     sym = symbol.strip().upper()
     dte_c = max(0, min(int(dte_max), 365))
     top_c = max(1, min(int(top), 100))
-    ts = _latest_oi_ts(session, sym)
+    ts = _latest_oi_ts(session, sym, day)
     if ts is None:
         return {"symbol": sym, "found": False, "rows": [], "count": 0}
 

@@ -81,7 +81,10 @@ class _FakeCV:
     def chain(self, symbol):
         import pandas as pd
 
-        exp = pd.Timestamp("2026-12-18")
+        from trading_intel.timeutils import eastern_today
+
+        # a December a year out, so the spread never sits on its own expiry day (12/18/2026 date bomb)
+        exp = pd.Timestamp(f"{eastern_today().year + 1}-12-15")
         return pd.DataFrame(
             [
                 {

@@ -82,3 +82,39 @@ def test_replay_as_of_never_uses_a_later_file(tmp_path):
     assert [i["slot"] for i in ins] == ["1030"]
     assert ins[0]["ti"].name == "ti_101710.json.gz"            # 10:33:00 is after the 10:32:59 cut-off
     assert ins[0]["sb"].name == "smilebeta_172011.json.gz"     # only the morning file exists -> it is used
+
+
+def test_replay_picks_up_the_slots_archived_book30(tmp_path):
+    """2026-12-17 BX books: the slot's book30 archive goes with it; older days without one get None (no volume)."""
+    d = tmp_path / "20261218"
+    d.mkdir()
+    for n in ("live_1400.json.gz", "book30_1400.json.gz", "live_1415.json.gz"):
+        with gzip.open(d / n, "wt") as fh:
+            fh.write("{}")
+    old = R.ARCH
+    R.ARCH = tmp_path
+    try:
+        ins = R.slot_inputs("20261218")
+    finally:
+        R.ARCH = old
+    assert [(i["slot"], i["b30"].name if i["b30"] else None) for i in ins] == [("1400", "book30_1400.json.gz"), ("1415", None)]
+
+
+def test_books_candidates_use_only_sessions_with_book30(monkeypatch):
+    """The BX books are judged against the current standard (std|S) on days whose replay had the archived book30."""
+    def day(i, b30, std_close, bx_close):
+        c = {"react": {"g": {"held": 10, "broke": 10}, "v": {"held": 5, "broke": 5}, "c": {"held": 0, "broke": 0}},
+             "close14": std_close, "close15": std_close, "pin15": std_close}
+        x = dict(c, close14=bx_close, close15=bx_close, pin15=bx_close)
+        return {"day": f"2026-12-{i + 1:02d}", "weekday": "Mon", "big_day": i == 0, "b30": b30, "close": 7000.0,
+                "plain": {"held": 0, "broke": 0},
+                "cfg": {"std|S": c, "bx|S": x, "bxp1|S": x, "bxwk|S": x, "bx0|S": x, "off|S": c, "smp|S": c, "d4|S": c, "test|S": c}}
+    days = [day(i, True, 20.0, 12.0) for i in range(11)] + [day(20, False, 20.0, 40.0)]   # the no-book30 day must not count
+    monkeypatch.setattr(G, "load_replay", lambda data=None: {d["day"]: [d] for d in days})
+    monkeypatch.setattr(G.S, "load_prices", lambda data, day: {600: 7000.0})
+    monkeypatch.setattr(G, "day_scores", lambda rows, px: dict(rows[0]))
+    B = G.build()
+    for key in ("books_all", "books_p1", "books_week", "books_0dte"):
+        c = B["candidates"][key]
+        assert c["status"] == "WIN", (key, c)
+        assert c["names"] == ("standard", "books")

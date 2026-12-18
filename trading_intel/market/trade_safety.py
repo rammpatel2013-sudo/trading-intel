@@ -434,10 +434,22 @@ def collect(session: Any, today: date | None = None) -> dict:  # noqa: ANN401, C
         rows = (t.get_gamma_history(session, "SPX", days=5) or {}).get("rows") or []
         if rows:
             inp["gamma"] = {"flip": _f(rows[-1].get("gex_flip")), "net": _f(rows[-1].get("gex_total")),
-                            "net_prev": _f(rows[-2].get("gex_total")) if len(rows) > 1 else None}
+                            "net_prev": _f(rows[-2].get("gex_total")) if len(rows) > 1 else None,
+                            "flip_src": "gex_rolling (old flip_point)"}
         note("gamma history", bool(rows))
     except Exception:  # noqa: BLE001
         note("gamma history", False)
+    try:
+        # 2026-12-16 (one-read conflict 1): the flip is the HOUSE flip (defs D6 via sd_levels) when it is stored -
+        # gex_rolling's old flip_point gave 7,266 on 12/15 vs the house 6,925. Net gamma stays from gamma history.
+        from trading_intel.greeks.house_levels import house_levels_at_close
+
+        hf = house_levels_at_close(session, "SPX")
+        if hf and hf.get("flip") is not None:
+            inp.setdefault("gamma", {})
+            inp["gamma"]["flip"], inp["gamma"]["flip_src"] = _f(hf["flip"]), hf["source"]
+    except Exception:  # noqa: BLE001 - no stored house flip: keep the gamma-history flip, labelled
+        pass
     try:
         from trading_intel.market.week_map import build_from_db
 

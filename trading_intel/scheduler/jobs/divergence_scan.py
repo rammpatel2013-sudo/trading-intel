@@ -95,7 +95,20 @@ def run(session: Session, out_dir: Path | None = None, day: date | None = None) 
     if PAGE_SRC.exists():
         shutil.copyfile(PAGE_SRC, folder / "divergence.html")
     bt = backtest_step(session, [u["sym"] for u in uni], latest, folder)
-    return {"asof": obj["asof"], "universe": obj["universe"], "hits": obj["hits"], **obj["count"], "backtest": bt}
+    desk = desk_step(session, latest, folder)
+    return {"asof": obj["asof"], "universe": obj["universe"], "hits": obj["hits"], **obj["count"], "backtest": bt,
+            "desk": desk}
+
+
+def desk_step(session: Session, latest: date, folder: Path) -> dict:
+    """2026-12-14: Leadership & macro boards (jobs/factor_desk.py) from the same day's bars. Never fails the scan."""
+    from trading_intel.scheduler.jobs import factor_desk
+
+    try:
+        return factor_desk.run(session, latest, folder)
+    except Exception as exc:  # noqa: BLE001
+        session.rollback()
+        return {"error": str(exc)[:200]}
 
 
 BT_DAYS = 1600  # ~4.4 years of daily bars for the walk-forward backtest (70-week warm-up first)

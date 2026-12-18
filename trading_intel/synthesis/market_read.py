@@ -95,16 +95,23 @@ def _mechanics_pillar(pos: dict) -> dict:
     }
 
 
+_TERM_FLAT = 0.5   # vol points: |VIX9D - VIX3M| at or under this = a flat curve
+
+
 def _weather_pillar(vol: dict) -> dict:
     vix = _num(vol.get("vix"))
     vvix = _num(vol.get("vvix"))
     term = _num(vol.get("term_9d_3m"))  # vix9d − vix3m: >0 backwardation (stress), <0 contango (calm)
+    # 2026-12-16 fix (one-read conflict 3): a 0.14-pt gap (12/15: VIX9D 25.97 vs VIX3M 25.83) was called "stress".
+    # Inside +-0.5 pts the curve is FLAT - neither calm nor stressed - and counts for neither side.
     if term is None:
         state = "vol n/a"
-    elif term > 0:
+    elif term > _TERM_FLAT:
         state = "stress-backwardation"
-    else:
+    elif term < -_TERM_FLAT:
         state = "calm-contango"
+    else:
+        state = "flat-curve"
     return {
         "state": state,
         "vix": vix,

@@ -153,9 +153,9 @@ def vol_block(v: dict, nasdaq: bool) -> str:
 
 def iv_block(term: Sequence[dict], rr: dict) -> str:
     body = ch.ivx_chart(term)
-    rrs = [f"{x['dte']}d {x['rr25']:+.2f}" for x in term if x.get("rr25") is not None][:6]
+    rrs = [f"{x['dte']}d {-x['rr25']:+.2f}" for x in term if x.get("rr25") is not None][:6]
     if rrs:
-        body += f'<p class="cap">25-delta risk reversal (call vol − put vol, vol pts): {esc(" · ".join(rrs))}'
+        body += f'<p class="cap">25-delta risk reversal (put vol − call vol, vol pts; house sign): {esc(" · ".join(rrs))}'
         if rr.get("pct") is not None:
             body += f" — 30-day at the {rr['pct']}th percentile of 60 sessions"
         body += ". Closer to zero = downside protection cheaper relative to upside.</p>"

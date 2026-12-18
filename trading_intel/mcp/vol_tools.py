@@ -273,24 +273,39 @@ def get_spot_vol_beta(
         "beta": round(beta_now, 4) if beta_now is not None else None,
         "residual_today": residual,
         "banked_beta_60d": round(banked_beta_60d, 4) if banked_beta_60d is not None else None,
-        "interpretation": _beta_interpretation(beta_now),
+        "interpretation": _beta_interpretation(
+            beta_now, [float(b) for b in merged["beta"].dropna().tail(252)],
+            float(latest["spx_ret"]) if pd.notna(latest["spx_ret"]) else None,
+            float(latest["vix_ret"]) if pd.notna(latest["vix_ret"]) else None),
         "series": series,
         "count": len(series),
     }
 
 
-def _beta_interpretation(beta: float | None) -> str | None:
+def _beta_interpretation(beta: float | None, hist: list[float] | None = None, spx_ret: float | None = None,
+                         vix_ret: float | None = None) -> str | None:
+    """2026-12-16 fix (one-read conflict 4): the old fixed cut-offs (-2 / -1 / -0.5) are for a different scale - a
+    log-VIX on log-SPX beta normally sits near -4 to -10, so every day read "extreme reactivity" (12/15: -7.97 said
+    "vol spikes on dips" on a day VIX barely rose). Now: the beta against its own last year (low / normal / high)
+    plus what TODAY did against it (VIX move / move the beta implied), on days SPX moved at least 0.5%."""
     if beta is None:
         return None
-    if beta < -2.0:
-        return "extreme reactivity — vol spikes sharply on dips"
-    if beta < -1.0:
-        return "elevated reactivity — vol responsive to spot moves"
-    if beta < -0.5:
-        return "normal — typical spot-vol relationship"
-    if beta < 0:
-        return "muted — vol barely reacting to spot"
-    return "inverted — vol moving WITH spot (unusual)"
+    if beta >= 0:
+        return "inverted — vol moving WITH spot (unusual)"
+    level = "normal for this year"
+    h = sorted(x for x in (hist or []) if x == x)
+    if len(h) >= 40:
+        pct = sum(1 for x in h if x <= beta) / len(h)
+        level = ("more reactive than usual (top 20% of the year)" if pct <= 0.2 else
+                 "less reactive than usual (bottom 20% of the year)" if pct >= 0.8 else "normal for this year")
+    today = ""
+    if spx_ret is not None and vix_ret is not None and abs(spx_ret) >= 0.005:
+        implied = beta * spx_ret
+        if abs(implied) > 1e-9:
+            r = vix_ret / implied
+            today = ("; today VIX moved %d%% of what this beta implies%s" %
+                     (round(r * 100), " - under-reaction" if r < 0.6 else " - over-reaction" if r > 1.4 else ""))
+    return "spot-vol beta " + level + today
 
 
 # ---------------------------------------------------------------------------

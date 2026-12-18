@@ -726,3 +726,18 @@ def test_get_vix_blanks_a_stale_copy_row(session: Session) -> None:
     last = out["rows"][-1]
     assert last["stale_copy"] is True and last["vvix"] is None and last["vix"] == 17.2
     assert out["stale_copy_dates"] == ["2026-09-23"]
+
+
+def test_get_oi_changes_reads_a_past_day(session: Session) -> None:
+    """2026-12-15: ``day`` reads the book stamped on or before that day, not only the newest."""
+    exp = date(2027, 6, 17)
+    old, new = datetime(2026, 12, 10), datetime(2026, 12, 15)
+    session.add_all([
+        _oi_row(old, exp, 8475.0, "C", 10380, 1.0, chg=9005.0, dte=189),
+        _oi_row(new, exp, 8000.0, "C", 72951, 1.0, chg=1204.0, dte=184),
+    ])
+    session.commit()
+    assert et.get_oi_changes(session, "SPX", dte_max=365)["rows"][0]["strike"] == 8000.0
+    past = et.get_oi_changes(session, "SPX", dte_max=365, day=date(2026, 12, 12))
+    assert past["as_of"] == "2026-12-10"
+    assert past["rows"][0]["strike"] == 8475.0 and past["rows"][0]["oi_change"] == 9005.0

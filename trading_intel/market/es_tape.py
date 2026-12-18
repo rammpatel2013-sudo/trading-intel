@@ -158,6 +158,27 @@ def value_area(prof: Mapping[float, float], step: float, pct: float = 0.70) -> t
     return lo_k + lo * step, lo_k + p * step + step / 2, lo_k + (hi + 1) * step
 
 
+def vwap(bars: Iterable[Mapping]) -> float | None:
+    """Volume-weighted average of each bar's typical price (high + low + close) / 3."""
+    num = den = 0.0
+    for b in bars:
+        v, h, lo, c = b.get("volume") or 0, b.get("high"), b.get("low"), b.get("close")
+        if not v or h is None or lo is None or c is None:
+            continue
+        num += (h + lo + c) / 3.0 * v
+        den += v
+    return round(num / den, 2) if den > 0 else None
+
+
+def opening_range(bars: Sequence[Mapping], start: datetime, minutes: int = 30) -> dict | None:
+    """High / low of the first ``minutes`` of the cash session; ``done`` once that window has closed."""
+    end = start + timedelta(minutes=minutes)
+    xs = [b for b in bars if start <= b["ts"] < end]
+    if not xs:
+        return None
+    return {"hi": max(b["high"] for b in xs), "lo": min(b["low"] for b in xs), "done": bars[-1]["ts"] >= end - timedelta(minutes=1)}
+
+
 # ── sessions + payload ───────────────────────────────────────────────────────────────────────────────────
 def session_start(day: date) -> datetime:
     """Globex open for ``day``'s session = 18:00 ET the calendar day before (Sunday 18:00 for Monday)."""
@@ -209,6 +230,9 @@ def build_symbol(symbol: str, bars: Sequence[Mapping], secs: Sequence[Mapping], 
         "on": _pack(bar_profile(on_bars, step), *side_profile(on_secs, step), step),
         "rth": _pack(bar_profile(rth_bars, step), *side_profile(rth_secs, step), step),
         "cvd": round(cvd), "cvd_rth": round(cvd_rth),
+        # 2026-12-16 one-page read: cash-session VWAP (typical price x volume of the 1-min bars) + 30-min opening range
+        "vwap_rth": vwap(rth_bars), "vwap_on": vwap(on_bars),
+        "or30": opening_range(rth_bars, rth0, 30),
         "split_from": secs[0]["ts"].strftime("%H:%M") if secs else None,
         "trail": trail,
     }

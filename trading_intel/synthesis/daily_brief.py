@@ -1093,6 +1093,9 @@ def _odte_card(session: Session, today: date) -> dict[str, Any] | None:
     if not c.get("found") or c.get("book_day") != today.isoformat():
         log.warning("daily_brief.odte_card_missing", reason=c.get("reason"), book_day=c.get("book_day"))
         return None
+    from trading_intel.scheduler.jobs.day_plan import attach  # 2026-12-17: our plan + Doc's in the card
+
+    c["plan"] = attach(session, c, live=False)
     return c
 
 

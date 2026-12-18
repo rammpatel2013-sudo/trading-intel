@@ -106,6 +106,10 @@ LABELS: tuple[Label, ...] = (
     Label(date(2026, 11, 30), date(2027, 1, 8), 7150, "P", -6600, "Jan 8 iron 11/24 (put spread, sold leg)"),
     Label(date(2026, 11, 30), date(2027, 1, 8), 7200, "C", 4700, "Jan 8 iron 11/24 (call spread, bought leg)"),
     Label(date(2026, 11, 30), date(2027, 1, 8), 7250, "C", -4800, "Jan 8 iron 11/24 (call spread, sold leg)"),
+    # 2026-12-15: VS Exhibit 1 "Upside bought far out in time, week of Dec 7" (June-27 calls + call spreads ~29k,
+    # 13-25% OTM, ~$65M) - the 12/9 block (tape + Convex both printed it SOLD; project doc
+    # claude/far-upside-catch-test-20261215.md). Outside pos_book; scored by far_builds.label_check.
+    Label(date(2026, 12, 9), date(2027, 6, 17), 8475, "C", 10000, "June-27 upside bought far out (12/9 block)"),
 )
 
 # dealer gamma split by days to expiry VolSignals showed (sign only; Fri 11/27 close)

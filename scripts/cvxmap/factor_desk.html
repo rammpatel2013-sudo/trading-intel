@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Factor desk</title>
+<!-- 2026-12-14 Factor desk (Mithil: "build macro board and leadership board" from the Factor Desk design screenshots).
+     Data: desk/leadership.json, desk/macro/<SYM>.json, desk/index.json - written nightly by trading_intel/scheduler/jobs/factor_desk.py
+     from end-of-day closes (equity_bars). Maths: trading_intel/equity/factor_desk.py. Display only. -->
+<style>
+:root{--bg:#0A1426;--pane:#0f1a2e;--rule:#22324c;--ink:#E8EFF8;--mute:#A9B8CC;--up:#3FD0B0;--dn:#FF6B5A;--e8:#F4B740;--e21:#7FA7FF}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);display:flex;flex-direction:column;font:15px/1.35 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:8px 14px;border-bottom:1px solid var(--rule)}
+header h1{font-size:20px;margin:0}.seg{display:inline-flex;border:1px solid var(--rule);border-radius:8px;overflow:hidden}
+.seg button{background:transparent;color:var(--mute);border:0;padding:5px 12px;font-size:15px;cursor:pointer}.seg button[aria-pressed=true]{background:#1d6b5a;color:#fff}
+.sub{color:var(--mute);font-size:14px}#sub{flex:1 1 200px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.leg{margin-left:auto;display:flex;gap:14px;font-size:14px;color:var(--mute)}.leg i{display:inline-block;width:16px;height:3px;margin-right:5px;vertical-align:middle}
+#sym{background:#0d1522;color:var(--ink);border:1px solid var(--rule);border-radius:6px;padding:5px 8px;width:110px;font-size:15px;text-transform:uppercase}
+main{display:grid;grid-template-columns:350px minmax(0,1fr);gap:10px;padding:10px;flex:1;min-height:0}
+.side{display:flex;flex-direction:column;gap:10px;min-height:0}
+.box{background:var(--pane);border:1px solid var(--rule);border-radius:10px;padding:10px 12px;min-height:0}
+.box h2{font-size:17px;margin:0 0 6px;display:flex;justify-content:space-between}
+table{width:100%;border-collapse:collapse;font-size:14.5px}td,th{padding:3px 4px;text-align:right}th{color:var(--mute);font-weight:500}td:first-child,th:first-child{text-align:left;font-weight:700}
+tr.r{cursor:pointer}tr.r:hover{background:#ffffff0d}.up{color:var(--up)}.dn{color:var(--dn)}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:10px;min-height:0}
+.card{background:var(--pane);border:1px solid var(--rule);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;min-height:0;cursor:pointer}
+.card:hover{border-color:#3a5a86}.card .t{display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.card .t b{font-size:16px}.card .t small{color:var(--mute);margin-left:5px}.card .v{font-size:18px;font-weight:700}
+.card .cv{flex:1 1 auto;min-height:0;position:relative}.card .cv svg{position:absolute;inset:0;display:block}.card .m{display:flex;justify-content:space-between;font-size:13.5px;color:var(--mute);margin-top:2px}
+.bar{height:9px;border-radius:5px;background:#ffffff14;overflow:hidden}.bar i{display:block;height:100%}
+#tip{position:fixed;z-index:9;pointer-events:none;background:#05080fee;border:1px solid #3a5a86;border-radius:8px;padding:7px 9px;font-size:14px;max-width:340px}
+[hidden]{display:none!important}
+#big{position:fixed;inset:5% 8%;z-index:8;background:var(--pane);border:2px solid #3a5a86;border-radius:12px;padding:14px;display:flex;flex-direction:column}
+#big svg{flex:1}#big .x{position:absolute;right:14px;top:8px;cursor:pointer;font-size:22px}
+.note{color:var(--mute);font-size:13px;margin-top:6px}
+main.full{grid-template-columns:minmax(0,1fr)}main.full .side{display:none}
+.wide{display:grid;gap:10px;min-height:0;overflow:auto;align-content:start}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px}
+.tile{background:var(--pane);border:1px solid var(--rule);border-radius:10px;padding:10px 12px;cursor:pointer}.tile:hover{border-color:#3a5a86}
+.tile h3{margin:0 0 6px;font-size:16px;color:#DCE6F2}.tile .big{font-size:22px;font-weight:700}.tile ul{margin:4px 0 0 0;padding:0;list-style:none}.tile li{display:flex;justify-content:space-between;gap:8px;padding:2px 0}
+.heat td{padding:6px 8px;font-size:15px}.heat th{padding:6px 8px;font-size:13.5px}
+.crow{display:grid;grid-template-columns:150px 1fr 60px 98px;gap:8px;align-items:center;padding:4px 6px;border-bottom:1px solid #1d2a40;cursor:pointer}.crow:hover{background:#ffffff08}
+.crow .sc{height:14px;border-radius:7px;background:#ffffff14;position:relative}.crow .sc i{position:absolute;left:0;top:0;bottom:0;border-radius:7px}
+.crow .pt{display:flex;gap:4px}.crow .pt span{flex:1;height:8px;border-radius:4px;background:#ffffff14;position:relative}.crow .pt span i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:#9DB0CA}
+.tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12.5px;font-weight:700;color:#000}
+@media (max-width:900px){main{grid-template-columns:1fr;height:auto}.grid{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:210px}}
+</style></head><body>
+<header>
+  <div class="seg" id="view"><button data-v="over">Overview</button><button data-v="fac">Factors</button><button data-v="fund">Fundamentals</button><button data-v="lead">Leadership</button><button data-v="crowd">Crowding</button><button data-v="vol">Volatility</button><button data-v="pos">Positioning</button><button data-v="macro">Macro</button></div>
+  <h1 id="ttl">Market leadership</h1><span class="sub" id="sub"></span>
+  <input id="sym" list="syms" placeholder="symbol" hidden title="Any stock or fund trading $100M+ a day, plus the index and sector funds"><datalist id="syms"></datalist>
+  <div class="seg" id="rng"><button data-v="21">1M</button><button data-v="63">3M</button><button data-v="126">6M</button></div>
+  <div class="leg"><span><i style="background:var(--up)"></i><span id="legA">Ratio</span></span><span><i style="background:var(--e8)"></i>8-day average</span><span><i style="background:var(--e21)"></i>21-day average</span></div>
+</header>
+<main><div class="side"><div class="box" id="rank" style="flex:1 1 auto;overflow:auto"></div><div class="box" id="side2" style="flex:0 0 auto"></div></div><div class="grid" id="grid"></div></main>
+<div id="tip" hidden></div><div id="big" hidden></div>
+<script>
+"use strict";
+const $=id=>document.getElementById(id), esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const ld=(k,d)=>{try{return localStorage.getItem("desk."+k)||d;}catch(e){return d;}}, sv=(k,v)=>{try{localStorage.setItem("desk."+k,v);}catch(e){}};
+let VIEW=ld("view","over"), RNG=+ld("rng","63"), SYM=ld("sym","RSP"), L=null, M=null, IDX=null, F=null, CR=null, FU=null, VX=null, EV=null, VS=null, TN=null, SW=null, BR=null, CSEL=ld("csel","XLK");
+const ema=(a,n)=>{const k=2/(n+1);let e=null;return a.map(v=>{if(v==null||!isFinite(v))return e;e=e==null?v:e+k*(v-e);return e;});};
+const sgn=(v,d=1,u="")=>v==null?"–":(v>0?"+":v<0?"−":"")+Math.abs(v).toFixed(d)+u;
+function spark(a,w=84,h=22){const v=a.filter(x=>x!=null);if(v.length<2)return"";const lo=Math.min(...v),hi=Math.max(...v),r=hi-lo||1;let p="";a.forEach((x,i)=>{if(x==null)return;p+=(p?"L":"M")+(i*w/(a.length-1)).toFixed(1)+","+(h-2-(x-lo)/r*(h-4)).toFixed(1);});const up=v[v.length-1]>=v[0];return `<svg width="${w}" height="${h}"><path d="${p}" fill="none" stroke="${up?"#3FD0B0":"#FF6B5A"}" stroke-width="1.6"/></svg>`;}
+/* main chart: line + 8/21 averages, shaded; under it the 20-session change strip (green above 0, red below) */
+function chart(vals,dates,opt){
+  const n=vals.length,W=opt.w||420,H=opt.h||150,h1=Math.round(H*0.66),h2=H-h1-14,pl=4,pr=46;
+  const e8=ema(vals,8),e21=ema(vals,21),all=[...vals,...e8,...e21].filter(x=>x!=null&&isFinite(x));if(all.length<2)return`<svg viewBox="0 0 ${W} ${H}"></svg>`;
+  let lo=Math.min(...all),hi=Math.max(...all);const pd=(hi-lo)*0.08||Math.abs(hi)*0.02||1;lo-=pd;hi+=pd;
+  const X=i=>pl+(W-pl-pr)*i/Math.max(1,n-1),Y=v=>4+(h1-8)*(1-(v-lo)/(hi-lo));
+  const path=a=>{let p="",gap=true;a.forEach((v,i)=>{if(v==null||!isFinite(v)){gap=true;return;}p+=(gap?"M":"L")+X(i).toFixed(1)+","+Y(v).toFixed(1);gap=false;});return p;};
+  const lp=path(vals);let s=`<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" data-n="${n}">`;
+  for(const f of[0.25,0.5,0.75]){const v=lo+(hi-lo)*f;s+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="#ffffff12"/><text x="${W-pr+4}" y="${Y(v)+4}" fill="#A9B8CC" font-size="11">${opt.fmt(v)}</text>`;}
+  const fi=vals.findIndex(v=>v!=null),la=vals.length-1-[...vals].reverse().findIndex(v=>v!=null);
+  if(lp) s+=`<path d="${lp}L${X(la)},${h1}L${X(fi)},${h1}Z" fill="#3FD0B014"/>`;
+  s+=`<path d="${path(e21)}" fill="none" stroke="#7FA7FF" stroke-width="1.4"/><path d="${path(e8)}" fill="none" stroke="#F4B740" stroke-width="1.4"/><path d="${lp}" fill="none" stroke="#3FD0B0" stroke-width="1.9"/>`;
+  if(la>=0) s+=`<circle cx="${X(la)}" cy="${Y(vals[la])}" r="3" fill="#3FD0B0"/>`;
+  const ch=opt.chg, cv=ch.filter(x=>x!=null&&isFinite(x)), cm=Math.max(1e-9,...cv.map(Math.abs)), y0=h1+6+h2/2, YC=v=>y0-(v/cm)*(h2/2-1);
+  s+=`<line x1="${pl}" x2="${W-pr}" y1="${y0}" y2="${y0}" stroke="#ffffff30" stroke-dasharray="3 3"/><text x="${W-pr+4}" y="${y0+4}" fill="#A9B8CC" font-size="11">0</text>`;
+  for(const pos of[true,false]){let p="";ch.forEach((v,i)=>{if(v==null||!isFinite(v))return;const vv=pos?Math.max(0,v):Math.min(0,v);p+=(p?"L":"M")+X(i).toFixed(1)+","+YC(vv).toFixed(1);});if(p)s+=`<path d="${p}L${X(la)},${y0}L${X(fi)},${y0}Z" fill="${pos?"#3FD0B055":"#FF6B5A55"}" stroke="${pos?"#3FD0B0":"#FF6B5A"}" stroke-width="1"/>`;}
+  const st=Math.max(1,Math.round(n/4));for(let i=0;i<n;i+=st)s+=`<text x="${X(i)}" y="${H-1}" fill="#A9B8CC" font-size="11">${esc((dates[i]||"").slice(5))}</text>`;
+  return s+`</svg>`;}
+function chg20(a,pct){return a.map((v,i)=>i>=20&&v!=null&&a[i-20]!=null?(pct?100*(v/a[i-20]-1):v-a[i-20]):null);}
+function tipAt(svg,ev,vals,dates,fmt,extra){const b=svg.getBoundingClientRect(),n=vals.length,i=Math.max(0,Math.min(n-1,Math.round((ev.clientX-b.left-4)/Math.max(1,b.width-50)*(n-1))));
+  const t=$("tip");t.hidden=false;t.innerHTML=`<b>${esc(dates[i])}</b> · ${fmt(vals[i])}${extra?"<br>"+extra:""}`;t.style.left=Math.min(innerWidth-350,ev.clientX+14)+"px";t.style.top=(ev.clientY+14)+"px";}
+document.addEventListener("mousemove",e=>{if(!e.target.closest||!e.target.closest(".card svg,#big svg"))$("tip").hidden=true;});
+/* ---------------- Leadership ---------------- */
+function drawLead(){ drawPairs(L,"Market leadership","leadership","one fund ÷ another = who is winning"); }
+function drawFactors(){ drawPairs(F,"Style factors","factors","each style fund ÷ SPY = is that style beating the market"); }
+function drawPairs(L,title,file,sub){
+  $("ttl").textContent=title;$("legA").textContent="Ratio";$("sym").hidden=true;
+  if(!L){$("grid").innerHTML=`<div class="note">Loading desk/${file}.json …</div>`;return;}
+  const P=L.pairs.filter(p=>p.found), D=L.days, n=Math.min(RNG,D.length), key=RNG<=21?"c1m":RNG<=63?"c3m":"c6m", lab=RNG<=21?"1M":RNG<=63?"3M":"6M";
+  $("sub").textContent=`${sub} · closes to ${L.days[L.days.length-1]}`;
+  const rk=[...P].sort((a,b)=>(b[key]??-1e9)-(a[key]??-1e9));
+  $("rank").innerHTML=`<h2>Pair rankings <span class="sub">${P.length}</span></h2><table><tr><th>Pair</th><th></th><th>${lab}</th><th>20D</th></tr>`+
+    rk.map(p=>`<tr class="r" data-a="${p.a}" title="${esc(p.name)}: ${p.a} vs ${p.b}. Up = ${p.a} beating ${p.b}."><td>${p.a}/${p.b}</td><td>${spark(p.ratio.slice(-n))}</td><td class="${p[key]>=0?"up":"dn"}">${sgn(p[key],1,"%")}</td><td class="${p.m20>=0?"up":"dn"}">${sgn(p.m20,1,"%")}</td></tr>`).join("")+`</table>`+
+    `<div class="note">Hover a card to read a day · click to enlarge · Esc to close.${L.topped_up&&L.topped_up.length?" History topped up: "+esc(L.topped_up.join(", ")):""}</div>`;
+  drawRot(P);
+  $("grid").innerHTML=L.pairs.map((p,k)=>{ if(!p.found) return `<div class="card"><div class="t"><b>${esc(p.name)}<small>${p.a}/${p.b}</small></b></div><div class="note">Not enough history yet.</div></div>`;
+    const v=p.ratio.slice(-n), d=D.slice(-n), c=chg20(p.ratio,true).slice(-n), ch=p[key];
+    return `<div class="card" data-k="${k}" title="${esc(p.name)}: ${p.a} divided by ${p.b}. Line up = ${p.a} is beating ${p.b}."><div class="t"><b>${esc(p.name)}<small>${p.a}/${p.b}</small></b><span class="v ${ch>=0?"up":"dn"}">${sgn(ch,1,"%")}</span></div>
+      <div class="cv"></div><div class="m"><span>20-day momentum</span><b class="${p.m20>=0?"up":"dn"}">${sgn(p.m20,2,"%")}</b></div></div>`; }).join("");
+  bindCards(k=>{const p=L.pairs[k];return {vals:p.ratio.slice(-n),dates:D.slice(-n),fmt:x=>x==null?"–":x.toPrecision(5),fmt2:x=>x.toPrecision(4),title:`${p.name} · ${p.a}/${p.b}`,chg:chg20(p.ratio,true).slice(-n),pct:true};});
+}
+function drawRot(P){ // rotation map: x = ratio vs its 21-day average, y = that vs 5 sessions earlier; trail = last 6 weekly points
+  const W=320,H=250,pts=P.flatMap(p=>p.trail.filter(t=>t[0]!=null&&t[1]!=null));if(!pts.length){$("side2").innerHTML="";return;}
+  const xs=pts.map(t=>t[0]),ys=pts.map(t=>t[1]);
+  const ends=P.map(p=>p.trail.filter(t=>t[0]!=null&&t[1]!=null).slice(-1)[0]).filter(Boolean);   // scale from today's dots; an older trail point past the frame sits on its edge
+  const dx=Math.max(0.5,...ends.map(t=>Math.abs(t[0]-100)))*1.6,dy=Math.max(0.5,...ends.map(t=>Math.abs(t[1]-100)))*1.6, cl=(v,a)=>Math.max(-1,Math.min(1,v/a));
+  const X=x=>W/2+cl(x-100,dx)*(W/2-10),Y=y=>H/2-cl(y-100,dy)*(H/2-10);
+  let s=`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto"><rect x="${W/2}" y="0" width="${W/2}" height="${H/2}" fill="#3FD0B012"/><rect x="0" y="${H/2}" width="${W/2}" height="${H/2}" fill="#FF6B5A10"/>
+    <line x1="${W/2}" x2="${W/2}" y1="0" y2="${H}" stroke="#ffffff30" stroke-dasharray="3 3"/><line y1="${H/2}" y2="${H/2}" x1="0" x2="${W}" stroke="#ffffff30" stroke-dasharray="3 3"/>
+    <text x="6" y="14" fill="#7FA7FF" font-size="12">Improving</text><text x="${W-6}" y="14" fill="#3FD0B0" font-size="12" text-anchor="end">Leading</text>
+    <text x="6" y="${H-5}" fill="#FF6B5A" font-size="12">Lagging</text><text x="${W-6}" y="${H-5}" fill="#F4B740" font-size="12" text-anchor="end">Weakening</text>`;
+  for(const p of P){const tr=p.trail.filter(t=>t[0]!=null&&t[1]!=null).slice(-4);if(!tr.length)continue;const e=tr[tr.length-1],col=e[0]>=100?(e[1]>=100?"#3FD0B0":"#F4B740"):(e[1]>=100?"#7FA7FF":"#FF6B5A");
+    s+=`<path d="${tr.map((t,i)=>(i?"L":"M")+X(t[0]).toFixed(1)+","+Y(t[1]).toFixed(1)).join("")}" fill="none" stroke="${col}" stroke-opacity=".55" stroke-width="1.3"/>`+
+      `<circle cx="${X(e[0])}" cy="${Y(e[1])}" r="4" fill="${col}"><title>${p.a}/${p.b} ${esc(p.name)} · strength ${e[0]} · momentum ${e[1]} · ${e[2]}</title></circle><text x="${X(e[0])+5}" y="${Y(e[1])+4}" fill="#E8EFF8" font-size="10">${p.a}</text>`;}
+  $("side2").innerHTML=`<h2>Rotation map</h2>${s}</svg><div class="note">Right = the first fund is beating the second (vs its own 21-day average) · up = that lead is growing · tail = the last 3 weeks, dot = today.</div>`; }
+/* ---------------- Macro ---------------- */
+function drawMacro(){
+  $("ttl").textContent="Macro sensitivities";$("legA").textContent="Sensitivity";$("sym").hidden=false;$("sym").value=SYM;
+  if(!M){$("grid").innerHTML=`<div class="note">${M===false?"No macro file for "+esc(SYM)+" (it needs $100M+ a day, or the index / sector / Mag7 list).":"Loading desk/macro/"+esc(SYM)+".json …"}</div>`;$("rank").innerHTML="";$("side2").innerHTML="";return;}
+  const D=M.days,n=Math.min(RNG,D.length),R=M.drivers;
+  $("sub").textContent=`${M.sym} · how much it moves for a 1% move of each driver · last 63 sessions · closes to ${M.asof}`;
+  const rk=[...R].sort((a,b)=>(b.pct??-1)-(a.pct??-1));
+  $("rank").innerHTML=`<h2>Rolling sensitivities <span class="sub">${R.length}</span></h2><table><tr><th>Driver</th><th></th><th>Now</th><th title="where today's number sits in its last 6 months (100% = highest)">Rank</th></tr>`+
+    rk.map(r=>`<tr class="r" title="${esc(r.title)}: ${esc(r.about)}"><td>${r.k}</td><td>${spark(r.beta.slice(-n))}</td><td>${r.last.toFixed(2)}</td><td>${r.pct==null?"–":r.pct+"%"}</td></tr>`).join("")+`</table>`;
+  $("side2").innerHTML=`<h2>Where each sits in its 6-month range</h2>`+R.map(r=>`<div style="display:grid;grid-template-columns:52px 1fr 42px;gap:6px;align-items:center;margin:3px 0;font-size:13.5px"><span>${r.k}</span><span class="bar"><i style="width:${r.pct||0}%;background:${(r.pct||0)>=80?"#F4B740":(r.pct||0)<=20?"#7FA7FF":"#3FD0B0"}"></i></span><span style="text-align:right">${r.pct==null?"–":r.pct+"%"}</span></div>`).join("")+
+    `<div class="note">Near 100% = it reacts to that driver more than any time in 6 months; near 0% = the least.</div>`;
+  $("grid").innerHTML=R.map((r,k)=>{const v=r.beta.slice(-n),c=chg20(r.beta,false).slice(-n);
+    return `<div class="card" data-k="${k}" title="${esc(r.title)}: ${esc(r.about)}. ${esc(M.sym)} moves ${r.last.toFixed(2)}% for each 1% move of the driver (last 63 sessions)."><div class="t"><b>${esc(r.title)}<small>${r.k}</small></b><span class="v">${r.last.toFixed(2)}</span></div>
+      <div class="cv"></div><div class="m"><span>20-day change</span><b class="${(r.chg20||0)>=0?"up":"dn"}">${sgn(r.chg20,2)}</b></div></div>`;}).join("");
+  bindCards(k=>{const r=R[k];return {vals:r.beta.slice(-n),dates:D.slice(-n),fmt:x=>x==null?"–":x.toFixed(3),fmt2:x=>x.toFixed(2),title:`${M.sym} · ${r.title} (${r.about})`,chg:chg20(r.beta,false).slice(-n)};});
+}
+function bindCards(get){ document.querySelectorAll(".card[data-k]").forEach(c=>{const g=get(+c.dataset.k),cv=c.querySelector(".cv");
+  if(cv){ const w=Math.max(160,cv.clientWidth), h=Math.max(110,cv.clientHeight); cv.innerHTML=chart(g.vals,g.dates,{chg:g.chg,fmt:g.fmt2||g.fmt,w,h}); }
+  const sv0=c.querySelector(".cv svg");
+  if(sv0) sv0.onmousemove=e=>tipAt(sv0,e,g.vals,g.dates,g.fmt);
+  c.onclick=()=>{const b=$("big");b.hidden=false;b.innerHTML=`<span class="x" title="close (Esc)">✕</span><h2 style="margin:0 0 6px">${esc(g.title)}</h2><div class="cv" style="flex:1;position:relative"></div>`;const bc=b.querySelector(".cv");bc.innerHTML=chart(g.vals,g.dates,{chg:g.chg,fmt:g.fmt2||g.fmt,w:bc.clientWidth,h:bc.clientHeight});
+    const s=b.querySelector("svg");s.onmousemove=e=>tipAt(s,e,g.vals,g.dates,g.fmt);b.querySelector(".x").onclick=()=>{b.hidden=true;};};});}
+document.addEventListener("keydown",e=>{if(e.key==="Escape")$("big").hidden=true;});
+/* ---------------- 2026-12-14 16:02 "one view, pull everything here": Overview · Fundamentals · Crowding · Volatility · Positioning ---------------- */
+const TAGC={crowded:"#FF6B5A","washed out":"#7FA7FF",normal:"#9DB0CA"};
+const go=v=>{VIEW=v;sv("view",v);if(v==="macro"&&M===null)loadMacro();else draw();};
+function drawOver(){
+  $("ttl").textContent="Overview";$("sub").textContent="one line from each tab · click a box to open it";
+  const tile=(v,h,body)=>`<div class="tile" data-go="${v}"><h3>${h}</h3>${body}</div>`, li=(a,b,c)=>`<li><span>${a}</span><b class="${c||""}">${b}</b></li>`;
+  const top=(P,k,n,asc)=>[...(P||[]).filter(p=>p.found&&p[k]!=null)].sort((a,b)=>asc?a[k]-b[k]:b[k]-a[k]).slice(0,n);
+  let h="";
+  if(L){ const P=L.pairs; h+=tile("lead","Leadership · last month: who is winning",`<ul>${top(P,"c1m",3).map(p=>li(`${esc(p.name)} <small class="sub">${p.a}/${p.b}</small>`,sgn(p.c1m,1,"%"),"up")).join("")}${top(P,"c1m",3,true).map(p=>li(`${esc(p.name)} <small class="sub">${p.a}/${p.b}</small>`,sgn(p.c1m,1,"%"),"dn")).join("")}</ul>`); }
+  if(F){ const P=F.pairs; h+=tile("fac","Style factors vs SPY · last month",`<ul>${top(P,"c1m",8).map(p=>li(esc(p.name),sgn(p.c1m,1,"%"),p.c1m>=0?"up":"dn")).join("")}</ul>`); }
+  if(CR){ const R=CR.rows.filter(r=>r.found&&r.score!=null); const cr=R.filter(r=>r.tag==="crowded"), wo=R.filter(r=>r.tag==="washed out");
+    h+=tile("crowd","Crowding",`<div><b style="color:#FF6B5A">Crowded:</b> ${cr.length?cr.map(r=>esc(r.name)+" "+r.score).join(" · "):"none"}</div><div style="margin-top:4px"><b style="color:#7FA7FF">Washed out:</b> ${wo.length?wo.map(r=>esc(r.name)+" "+r.score).join(" · "):"none"}</div>`); }
+  if(FU){ const R=[...FU.rows].filter(r=>r.eps_yoy!=null).sort((a,b)=>b.eps_yoy-a.eps_yoy);
+    h+=tile("fund","Fundamentals · profit growth by sector (median company, last 4 quarters vs the 4 before)",`<ul>${R.slice(0,3).map(r=>li(esc(r.sector),sgn(r.eps_yoy,0,"%"),"up")).join("")}${R.slice(-2).map(r=>li(esc(r.sector),sgn(r.eps_yoy,0,"%"),r.eps_yoy>=0?"":"dn")).join("")}</ul>`); }
+  if(VX&&VX.q){ const v=VX.q.VIX&&VX.q.VIX.v, z=v>32?["stress","#FF5A5F"]:v>=22?["fragile","#FFB020"]:["calm","#3FD0B0"], s=VS&&VS.series&&VS.series[VS.series.length-1];
+    h+=tile("vol","Volatility",`<div class="big" style="color:${z[1]}">VIX ${v?v.toFixed(2):"–"} · ${z[0]}</div>${s?`<div>Stock moves reaching the index: <b>${s.share.toFixed(0)}%</b> (${esc(s.zone)}; normal ${VS.normal.toFixed(0)}%, stress ${VS.stress.toFixed(0)}%)</div>`:""}`); }
+  if(TN&&TN.gamma){ const g=TN.gamma.total||{}; h+=tile("pos","Positioning · dealers (last night's book)",`<div class="big ${g.at_spot>=0?"up":"dn"}">${g.at_spot>=0?"Long":"Short"} gamma ${sgn(g.at_spot,1)}bn</div><div>Flips to long above <b>${g.zero_cross?Math.round(g.zero_cross).toLocaleString():"–"}</b> (all expiries)</div>${SW&&SW.lean?`<div style="margin-top:4px">Funds that trade on rules: <b>${esc(SW.lean.headline)}</b></div>`:""}`); }
+  h+=tile("macro","Macro sensitivities",`<div>Pick any name on the Macro tab to see how much it moves with rates, the dollar, oil, credit and more.</div>`);
+  $("grid").innerHTML=`<div class="tiles">${h}</div><div class="note">End-of-day boards rebuilt each night; Volatility and Positioning read the cockpit's own live files.</div>`;
+  $("grid").querySelectorAll("[data-go]").forEach(t=>t.onclick=()=>go(t.dataset.go));
+}
+function drawFund(){
+  $("ttl").textContent="Fundamentals";$("sub").textContent=FU?`median company per sector · ${FU.names} companies trading $20M+ a day · quarters already reported, to ${FU.asof}`:"";
+  if(!FU){$("grid").innerHTML=`<div class="note">Loading desk/fundamentals.json …</div>`;return;}
+  const cols=[["rev_yoy","Sales growth","latest quarter vs a year before, %"],["eps_yoy","Profit growth","last 4 quarters of earnings per share vs the 4 before, %"],["up_share","Growing","% of companies with profit growth above 0"],["margin","Margin","operating profit ÷ sales, %"],["margin_chg","Margin change","vs a year before, points"],["pe","P/E","price ÷ last 4 quarters of earnings (companies with profits)"]];
+  const ext={}; for(const [k] of cols){ const v=FU.rows.map(r=>r[k]).filter(x=>x!=null); ext[k]=[Math.min(...v),Math.max(...v)]; }
+  const cell=(k,v)=>{ if(v==null) return `<td>–</td>`; const [a,b]=ext[k], f=(v-a)/((b-a)||1), good=k==="pe"?1-f:f, col=`rgba(${Math.round(255*(1-good))},${Math.round(160+60*good)},${Math.round(120)},0.28)`;
+    return `<td style="background:${col}">${k==="pe"?v.toFixed(1):sgn(v,k==="up_share"||k==="margin"?0:1,k==="margin_chg"?" pts":"%").replace(/^\+/,k==="up_share"||k==="margin"?"":"+")}</td>`; };
+  const R=[...FU.rows].sort((a,b)=>(b.eps_yoy??-1e9)-(a.eps_yoy??-1e9));
+  $("grid").innerHTML=`<div class="box"><table class="heat"><tr><th>Sector</th><th>Companies</th>${cols.map(c=>`<th title="${esc(c[2])}">${c[1]}</th>`).join("")}</tr>`+
+    R.map(r=>`<tr><td>${esc(r.sector)}</td><td>${r.n}</td>${cols.map(([k])=>cell(k,r[k])).join("")}</tr>`).join("")+`</table>
+    <div class="note">Greener = better than the other sectors (for P/E: cheaper). Sorted by profit growth. Hover a column name for what it means. From reported quarters only (no forecasts).</div></div>`;
+}
+function drawCrowd(){
+  $("ttl").textContent="Crowding";$("sub").textContent=CR?`how crowded each fund is vs its own last year · closes to ${CR.asof}`:"";
+  if(!CR){$("grid").innerHTML=`<div class="note">Loading desk/crowding.json …</div>`;return;}
+  const R=[...CR.rows].sort((a,b)=>(b.score??-1)-(a.score??-1));
+  const pt=(v,t)=>`<span title="${t}: ${v==null?"no data":v+" of 100"}"><i style="width:${v||0}%"></i></span>`;
+  const rows=R.map(r=>!r.found||r.score==null?`<div class="crow" style="opacity:.5"><span>${esc(r.name)} <small class="sub">${r.s}</small></span><span class="sub">not enough history yet</span><span></span><span></span></div>`:
+    `<div class="crow" data-s="${r.s}"><span><b>${esc(r.name)}</b> <small class="sub">${r.s}</small></span><span class="sc"><i style="width:${r.score}%;background:${TAGC[r.tag]}"></i></span><span><span class="tag" style="background:${TAGC[r.tag]}">${r.score}</span></span><span class="pt">${pt(r.parts.run,"Run (63-day return vs SPY)")}${pt(r.parts.stretch,"Stretch (above its 50-day average)")}${pt(r.parts.calls,"Calls rich (low skew)")}</span></div>`).join("");
+  const sel=CR.rows.find(r=>r.s===CSEL&&r.found)||R.find(r=>r.found), n=Math.min(RNG,CR.days.length);
+  $("grid").innerHTML=`<div style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:10px;min-height:0">
+    <div class="box" style="overflow:auto"><h2>Most crowded first <span class="sub">score 0–100 · small bars = run · stretch · calls</span></h2>${rows}
+      <div class="note">${esc(CR.rule)}. Crowded = late money already in (moves can snap back); washed out = sellers done.</div></div>
+    <div class="box" style="display:flex;flex-direction:column;min-height:360px"><h2>${sel?esc(sel.name)+" · score through time":""} <span class="sub">run + stretch only (the skew history is short)</span></h2><div class="cv" id="crCv" style="flex:1;position:relative;min-height:300px"></div></div></div>`;
+  if(sel){ const v=sel.hist.slice(-n), c=chg20(sel.hist,false).slice(-n), cv=$("crCv"); cv.innerHTML=chart(v,CR.days.slice(-n),{chg:c,fmt:x=>x.toFixed(0),w:cv.clientWidth,h:cv.clientHeight}); const sv0=cv.querySelector("svg"); if(sv0) sv0.onmousemove=e=>tipAt(sv0,e,v,CR.days.slice(-n),x=>x==null?"–":x.toFixed(0)); }
+  $("grid").querySelectorAll(".crow[data-s]").forEach(d=>d.onclick=()=>{CSEL=d.dataset.s;sv("csel",CSEL);draw();});
+}
+function drawVol(){
+  $("ttl").textContent="Volatility";$("sub").textContent=VX?`Cboe vol indexes (15 min delayed) · our own ETF IV (last close) · updated ${esc(String(VX.asof||"").slice(11,16))} ET`:"";
+  if(!VX||!VX.board){$("grid").innerHTML=`<div class="note">Loading volx.json …</div>`;return;}
+  const q=VX.q||{}, vix=q.VIX||{}, rows=[{s:"VIX",name:"S&P 500 (VIX)",v:vix.v,d1:vix.prev?vix.v-vix.prev:null,pct:null,spark:null},...(VX.board.rows||[]).filter(r=>!/^(VXAZN|VXAPL|VXGOOG|VXGS|VXIBM)$/.test(r.s)),...((EV&&EV.rows)||[])];
+  const card=r=>`<div class="tile" title="${esc(r.name)}${r.pct!=null?" · higher than "+Math.round(r.pct)+"% of its year":""}"><h3>${esc(r.s)} <small class="sub">${esc(r.name)}</small></h3><div class="big">${r.v!=null?(+r.v).toFixed(2):"–"} <small class="${(r.d1||0)>0?"dn":"up"}">${r.d1==null?"":sgn(r.d1,2)}</small></div><div class="sub">${r.pct!=null?"level higher than "+Math.round(r.pct)+"% of its year":""}</div>${r.spark?spark(r.spark,260,34):""}</div>`;
+  let vs=""; if(VS&&VS.series){ const n=Math.min(RNG<63?63:RNG,VS.series.length), S=VS.series.slice(-n); vs=`<div class="box" style="display:flex;flex-direction:column;min-height:300px"><h2>How much of the stocks' own moves reach the index <span class="sub">VIX² ÷ VIXEQ² · normal ${VS.normal.toFixed(0)}% · stress ${VS.stress.toFixed(0)}%</span></h2><div class="cv" id="vsCv" style="flex:1;position:relative;min-height:260px"></div></div>`; }
+  $("grid").innerHTML=`<div class="tiles" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">${rows.map(card).join("")}</div>${vs}`;
+  if(vs){ const n=Math.min(RNG<63?63:RNG,VS.series.length), S=VS.series.slice(-n), v=S.map(x=>x.share), d=S.map(x=>x.d), cv=$("vsCv"); cv.innerHTML=chart(v,d,{chg:chg20(VS.series.map(x=>x.share),false).slice(-n),fmt:x=>x.toFixed(0)+"%",w:cv.clientWidth,h:cv.clientHeight}); }
+}
+function drawPos(){
+  $("ttl").textContent="Positioning";$("sub").textContent=TN?`dealer gamma from last night's full SPX book (${esc(TN.asof||"")}) · rule-following funds from this morning`:"";
+  if(!TN||!TN.gamma){$("grid").innerHTML=`<div class="note">Loading tenor.json …</div>`;return;}
+  const G=TN.gamma, B=G.buckets||{}, K=["1d","2d_1w","1w_1m","gt_1m"], LAB={"1d":"1 day","2d_1w":"2 days–1 week","1w_1m":"1 week–1 month","gt_1m":"over 1 month"}, mx=Math.max(1e-9,...K.map(k=>Math.abs((B[k]||{}).at_spot||0)));
+  const bars=K.map(k=>{ const b=B[k]||{}, v=b.at_spot||0; return `<div style="display:grid;grid-template-columns:130px 1fr 80px 120px;gap:8px;align-items:center;margin:5px 0"><span>${LAB[k]}</span><span class="bar" style="height:14px"><i style="width:${Math.abs(v)/mx*100}%;background:${v>=0?"#3FD0B0":"#FF6B5A"}"></i></span><b class="${v>=0?"up":"dn"}">${sgn(v,1)}bn</b><span class="sub">flips at ${b.zero_cross?Math.round(b.zero_cross).toLocaleString():"–"}</span></div>`; }).join("");
+  const H=(TN.history||[]), n=Math.min(Math.max(RNG,21),H.length);
+  const sw=SW?`<div class="tile"><h3>Rule-following funds (vol-control, trend, dealer hedges)</h3><div class="big">${esc((SW.lean||{}).headline||"–")}</div><div class="sub">${esc((SW.lean||{}).gate||"")}</div><div style="margin-top:6px">Live switches: <b>${esc(SW.label||"–")}</b> · range ${SW.range&&SW.range.pct!=null?SW.range.pct.toFixed(2)+"%":"–"} · 9D/VIX ${SW.r9d&&SW.r9d.v!=null?SW.r9d.v.toFixed(2):"–"} · wings z ${SW.wing&&SW.wing.z!=null?SW.wing.z.toFixed(1):"–"}</div></div>`:"";
+  const br=BR&&BR.read&&BR.read.found?`<div class="tile"><h3>Signed book (our tape, test)</h3><div class="big ${BR.read.gamma_at_spot_bn>=0?"up":"dn"}">${sgn(BR.read.gamma_at_spot_bn,2)}bn at ${Math.round(BR.read.spot).toLocaleString()}</div><div>Flip ${BR.read.flip?Math.round(BR.read.flip).toLocaleString():"–"} · book of ${esc(BR.read.book_date||"")}</div></div>`:"";
+  $("grid").innerHTML=`<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px">
+    <div class="box"><h2>Dealer gamma at today's level, by expiry <span class="sub">$bn per 1% move · total ${sgn((G.total||{}).at_spot,1)}bn · 1-week change ${sgn((TN.change_1w||{}).total,1)}bn</span></h2>${bars}
+      <div class="note">Red = dealers short gamma there (they add to moves); green = long (they calm moves). "Flips at" = the SPX level where that slice turns positive.</div></div>
+    <div class="box" style="display:flex;flex-direction:column;min-height:280px"><h2>Total dealer gamma, night by night <span class="sub">$bn per 1% at that night's price</span></h2><div class="cv" id="tnCv" style="flex:1;position:relative;min-height:230px"></div></div></div>
+    <div class="tiles">${sw}${br}</div>`;
+  if(H.length>2){ const S=H.slice(-n), v=S.map(r=>r.total), cv=$("tnCv"); cv.innerHTML=chart(v,S.map(r=>r.date),{chg:chg20(H.map(r=>r.total),false).slice(-n),fmt:x=>x.toFixed(0),w:cv.clientWidth,h:cv.clientHeight}); }
+}
+/* ---------------- wiring ---------------- */
+function layout(full){ document.querySelector("main").classList.toggle("full",full); $("rng").hidden=full&&VIEW!=="crowd"; document.querySelector(".leg").style.visibility=full?"hidden":"visible"; }
+function draw(){ document.querySelectorAll("#view button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.v===VIEW)));
+  document.querySelectorAll("#rng button").forEach(b=>b.setAttribute("aria-pressed",String(+b.dataset.v===RNG)));
+  $("grid").className="grid";
+  const full=["over","fund","crowd","vol","pos"].includes(VIEW); layout(full); if(full){ $("grid").className="wide"; $("sym").hidden=true; }
+  ({lead:drawLead,fac:drawFactors,macro:drawMacro,over:drawOver,fund:drawFund,crowd:drawCrowd,vol:drawVol,pos:drawPos}[VIEW]||drawLead)(); }
+function loadMacro(){ M=null; draw(); fetch("desk/macro/"+encodeURIComponent(SYM)+".json",{cache:"no-cache"}).then(r=>r.ok?r.json():false).then(j=>{M=j;draw();}).catch(()=>{M=false;draw();}); }
+$("view").onclick=e=>{const b=e.target.closest("button");if(!b)return;VIEW=b.dataset.v;sv("view",VIEW);if(VIEW==="macro"&&M===null)loadMacro();else draw();};
+$("rng").onclick=e=>{const b=e.target.closest("button");if(!b)return;RNG=+b.dataset.v;sv("rng",RNG);draw();};
+$("sym").onchange=()=>{const s=$("sym").value.trim().toUpperCase();if(!s)return;SYM=s;sv("sym",s);loadMacro();};
+const get=(u,f)=>fetch(u,{cache:"no-cache"}).then(r=>r.ok?r.json():null).then(j=>{f(j);draw();}).catch(()=>{f(null);draw();});
+get("desk/leadership.json",j=>L=j); get("desk/factors.json",j=>F=j); get("desk/crowding.json",j=>CR=j); get("desk/fundamentals.json",j=>FU=j);
+get("volx.json",j=>VX=j); get("etf_vol.json",j=>EV=j); get("var_stack.json",j=>VS=j); get("tenor.json",j=>TN=j); get("switches_live.json",j=>SW=j); get("test/book_reads.json",j=>BR=j);
+fetch("desk/index.json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).then(j=>{IDX=j;if(j)$("syms").innerHTML=j.names.map(s=>`<option value="${esc(s)}">`).join("");});
+if(VIEW==="macro") loadMacro(); else draw();
+let RZ=null; window.addEventListener("resize",()=>{clearTimeout(RZ);RZ=setTimeout(draw,150);});
+</script></body></html>

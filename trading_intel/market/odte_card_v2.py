@@ -56,6 +56,11 @@ def _closes(c: dict[str, Any]) -> str:
 
 
 def _if_then(c: dict[str, Any]) -> str:
+    pl = c.get("plan") or {}
+    if (pl.get("ours") or {}).get("found"):   # 2026-12-17: Today's plan (ours beside Doc's) replaces the box
+        from trading_intel.synthesis.day_plan import plan_html
+
+        return plan_html(pl["ours"], pl.get("doc"))
     icon = {"up": ("▲", "g"), "down": ("▼", "r"), "range": ("◆", "n")}
     items = [(*icon.get(x.get("icon"), ("•", "n")), str(x.get("if") or ""), str(x.get("then") or ""))
              for x in c.get("if_then") or []]

@@ -35,6 +35,26 @@ def _norseman_state(session: Session) -> dict[str, Any] | None:
     return row if isinstance(row, dict) else None
 
 
+def _house_regime(session: Session, symbol: str, pos: dict[str, Any]) -> dict[str, Any]:
+    """2026-12-16 (one-read conflict 1): regime + flip from the HOUSE flip (defs D6, sd_levels) when stored, so the
+    market read, Safety and the one-page read name the same flip. Spot below the flip = short gamma (amplify)."""
+    from trading_intel.greeks.house_levels import house_levels_at_close
+
+    hf = _safe(lambda: house_levels_at_close(session, symbol))
+    if not hf or hf.get("flip") is None:
+        return pos
+    spot = pos.get("spot") or hf.get("spot")
+    reg = dict(pos.get("regime") or {})
+    reg["gex_flip"] = hf["flip"]
+    reg["flip_source"] = hf["source"]
+    if spot:
+        reg["dist_to_flip"] = (float(spot) - float(hf["flip"])) / float(hf["flip"])
+        reg["amplifying"] = float(spot) < float(hf["flip"])
+    out = dict(pos)
+    out["regime"] = reg
+    return out
+
+
 def build_market_read(session: Session, *, symbol: str = "SPX") -> dict[str, Any]:
     """Assemble + fuse the four pillars for ``symbol`` (default the SPX index)."""
     from trading_intel.api.breadth import build_breadth
@@ -43,6 +63,7 @@ def build_market_read(session: Session, *, symbol: str = "SPX") -> dict[str, Any
     from trading_intel.mcp.extra_tools import get_vix
 
     pos = _safe(lambda: build_positioning(session, symbol)) or {}
+    pos = _house_regime(session, symbol, pos)
     breadth = _safe(lambda: build_breadth(session)) or {}
     news = _safe(lambda: build_newsletter_signals(session)) or {}
     vix = _safe(lambda: get_vix(session, days=5)) or {}

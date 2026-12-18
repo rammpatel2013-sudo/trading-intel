@@ -112,6 +112,11 @@ def _ladder(ctx: dict[str, Any]) -> str:
 
 def _if_then(ctx: dict[str, Any]) -> str:
     card = ctx.get("odte_card") or {}
+    pl = card.get("plan") or {}
+    if (pl.get("ours") or {}).get("found"):   # 2026-12-17: Today's plan (ours beside Doc's) replaces the box
+        from trading_intel.synthesis.day_plan import plan_html
+
+        return plan_html(pl["ours"], pl.get("doc"))
     icon = {"up": ("▲", "g"), "down": ("▼", "r"), "range": ("↔", "a")}
     items = [(*icon.get(x.get("icon"), ("•", "n")), str(x.get("if") or ""), str(x.get("then") or ""))
              for x in card.get("if_then") or []]

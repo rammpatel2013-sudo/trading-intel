@@ -65,3 +65,24 @@ def test_surface_summary():
     out = ck.summarize_surface(sf)
     assert out["found"] and out["biggest_gamma_expiry"] == "2026-11-20" and out["by_expiry"][0]["gamma_near_spot_bn"] == 0.4
     assert out["spot_vol_beta"] == -1.6
+
+
+def test_walls_never_on_the_wrong_side_of_price():
+    """2026-12-17 live case: SPX 7,193.92 showed put wall 7,200 (above price). Walls now follow greeks/wall_def."""
+    live = _live()
+    rows = live["SPX"]["rows"]
+    rows[[r["k"] for r in rows].index(5020)]["pGEX"] = 20.0     # biggest put pile ABOVE price
+    rows[[r["k"] for r in rows].index(4980)]["cGEX"] = 30.0     # biggest call pile BELOW price
+    g = ck.summarize_live(live, "SPX")["gamma"]
+    assert g["put_wall"] == 4950 and g["call_wall"] == 5050
+    assert g["put_wall"] <= 5000 <= g["call_wall"]
+    assert g["magnet"] == 4980
+
+
+def test_0dte_walls_count_todays_volume():
+    """D7: the 0DTE walls weigh OI + today's volume (2026-12-17: 3.07M traded vs 76K OI)."""
+    live = _live()
+    rows = live["SPX"]["rows"]
+    r = rows[[x["k"] for x in rows].index(5020)]
+    r["cV"] = 5_000_000                      # tiny OI pile at 5020 (500 calls), huge volume today
+    assert ck.summarize_live(live, "SPX")["gamma"]["call_wall"] == 5020

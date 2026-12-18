@@ -70,7 +70,8 @@ def slot_inputs(day: str) -> list[dict]:
     for s in SLOTS:
         lp = d / f"live_{s}.json.gz"
         if lp.is_file():
-            out.append({"slot": s, "live": lp, "ti": _as_of(tiv, s), "sb": _as_of(sbv, s)})
+            bp = d / f"book30_{s}.json.gz"   # 2026-12-17: archived from that day on (BX books); older days have none
+            out.append({"slot": s, "live": lp, "ti": _as_of(tiv, s), "sb": _as_of(sbv, s), "b30": bp if bp.is_file() else None})
     return out
 
 
@@ -118,12 +119,18 @@ def replay_day(day: str, page_url: str, out_dir: Path = OUTD, browser=None) -> d
                 if it["sb"]:
                     sbb = _gz(it["sb"])
                     p.route(re.compile(r".*/smilebeta\.json.*"), lambda r: r.fulfill(status=200, content_type="application/json", body=sbb))
+                b30 = _gz(it["b30"]) if it.get("b30") else None
+                p.route(re.compile(r".*/book30_live\.json.*"), (lambda r: r.fulfill(status=200, content_type="application/json", body=b30)) if b30 is not None
+                        else (lambda r: r.fulfill(status=404, body="")))   # no archive = no volume (never today's file)
                 p.route(re.compile(r".*/(readout|note)$"), lambda r: r.fulfill(status=204))   # never post replay records live
                 rec = None
                 try:
                     p.add_init_script("try{ localStorage.setItem('tab','\"map\"'); }catch(e){}")
                     p.goto(page_url, wait_until="domcontentloaded", timeout=90000)
                     p.wait_for_function("()=>{ const T=window.__T; return T&&T.st.live&&T.st.live.SPX&&T.st.ti&&T.st.ti.near_book&&T.SB; }", timeout=90000)
+                    if b30 is not None:   # the BX books need the slot's book30 loaded before the read-out
+                        p.evaluate("()=>window.__T.x('tgbFetch()')")
+                        p.wait_for_function("()=>!!window.__T.x('TGB.d')", timeout=30000)
                     rec = p.evaluate("()=>window.__T.x('tgReadoutAll()')")
                 except Exception as e:
                     errs.append("load: " + str(e)[:200])
@@ -131,6 +138,7 @@ def replay_day(day: str, page_url: str, out_dir: Path = OUTD, browser=None) -> d
                     ctx.close()
                 row = {"slot": f"{int(it['slot'][:2])}:{it['slot'][2:]}", "replay": RULE, "live_file": it["live"].name,
                        "ti_file": it["ti"].name if it["ti"] else None, "sb_file": it["sb"].name if it["sb"] else None,
+                       "b30_file": it["b30"].name if it.get("b30") else None,
                        "stale": stale, "errors": errs[:5]}
                 if rec:
                     rec.update(row)

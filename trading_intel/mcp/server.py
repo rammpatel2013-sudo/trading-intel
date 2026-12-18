@@ -228,10 +228,19 @@ def build_server(
             return et.get_straddle(session, symbol, dte_max=dte_max)
 
     @mcp.tool()
-    def get_oi_changes(symbol: str, dte_max: int = 60, top: int = 15) -> dict[str, Any]:
-        """Biggest day-over-day open-interest changes per strike (latest EOD snapshot)."""
+    def get_oi_changes(
+        symbol: str, dte_max: int = 60, top: int = 15, day: str | None = None
+    ) -> dict[str, Any]:
+        """Biggest day-over-day open-interest changes per strike (latest EOD snapshot).
+
+        ``day`` (YYYY-MM-DD) reads the book stamped on or before that day instead of the newest.
+        For SPX far-dated builds (upside calls, far puts, block opens) use get_far_builds.
+        """
+        from datetime import date as _date
+
+        d = _date.fromisoformat(day[:10]) if day else None
         with session_factory() as session:
-            return et.get_oi_changes(session, symbol, dte_max=dte_max, top=top)
+            return et.get_oi_changes(session, symbol, dte_max=dte_max, top=top, day=d)
 
     @mcp.tool()
     def get_index_bigtrades(trade_date: str | None = None, limit: int = 60) -> dict[str, Any]:
@@ -920,6 +929,8 @@ def build_server(
     bars_tools.register(mcp, settings, session_factory)
     from trading_intel.mcp import auction_tools  # auction and options read, ES / NQ (2026-12-05)
     auction_tools.register(mcp, settings, session_factory)
+    from trading_intel.mcp import one_read_tools  # one-page market read, cockpit Read tab (2026-12-16)
+    one_read_tools.register(mcp, settings, session_factory)
     from trading_intel.mcp import unusual_tools  # unusual contracts, MOD-like flow (2026-12-05, 0099)
     unusual_tools.register(mcp, settings, session_factory)
 

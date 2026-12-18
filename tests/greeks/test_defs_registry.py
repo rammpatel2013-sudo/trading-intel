@@ -103,6 +103,7 @@ SIDE_DOORS = {  # data_watch only WRITES its own page file; listed so the scan s
     "trading_intel/scheduler/jobs/stage_breadth.py",
     "trading_intel/scheduler/jobs/stage_scan.py",
     "trading_intel/scheduler/jobs/vol_tab.py",
+    "trading_intel/scheduler/jobs/one_read.py",   # 2026-12-16: writes its own page file, reads auction_read.json
 }
 
 

@@ -106,7 +106,9 @@ def market(session: Any, sym: str, now: datetime, gaps: list[str]) -> dict:  # n
         term = lvl.term(chain, spot, ts.date())
     else:
         gaps.append(f"{spec.cash} closing chain")
-    rr_now = next((x["rr25"] for x in sorted(term, key=lambda x: abs(x["dte"] - 30)) if x.get("rr25") is not None), None)
+    # 2026-12-16 (one-read conflict 2): the term rows carry call - put, the 60-session history (iv_tenor) is put - call,
+    # so 12/15 compared -3.53 with +5..+9 and printed "0th percentile". House sign = put - call (high = puts dear).
+    rr_now = next((-x["rr25"] for x in sorted(term, key=lambda x: abs(x["dte"] - 30)) if x.get("rr25") is not None), None)
     hist = cx.rr_history(session, spec.cash)
     rr = {"now": rr_now, "pct": round(100 * sum(h <= rr_now for h in hist) / len(hist)) if hist and rr_now is not None
           else None}

@@ -48,8 +48,8 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
     <span class="seg" id="segLay" title="Which lines to draw"><button data-v="opt" aria-pressed="true">Options</button><button data-v="auc" aria-pressed="true">Auction</button></span>
     <span class="chip" id="cEs">ES stream …</span><span class="chip" id="cSpx">SPX map …</span><span class="chip" id="cNdx">NDX …</span>
     <span class="chip" id="cBasis">basis …</span>
-    <a class="chip" href="auction.html" title="The 08:10 morning auction and options read (static page)">Morning read ↗</a>
-    <a class="chip" href="auction.html#value-es" title="Where the value went: the last cash session against the 30 before it - nodes, thinnest price, zone filled, POC move rank, rally given back, half-hour facilitation, TTWD tells, what SPX options did (built 08:10)">Where the value went ↗</a>
+    <a class="chip" href="auction.html" target="_blank" rel="noopener" title="The 08:10 morning auction and options read (static page)">Morning read ↗</a>
+    <a class="chip" href="auction.html#value-es" target="_blank" rel="noopener" title="Where the value went: the last cash session against the 30 before it - nodes, thinnest price, zone filled, POC move rank, rally given back, half-hour facilitation, TTWD tells, what SPX options did (built 08:10)">Where the value went ↗</a>
   </div>
   <div class="panes">
     <div class="pane" id="pES"><div class="head" id="hES">ES …</div><div class="cards" id="kES"></div><div class="stage"><canvas id="cvES"></canvas></div></div>
@@ -114,9 +114,13 @@ function levels(m,shift,toFut){
  const out=[],L=S.L||{},o=((L.opt||{})[IDX[m]]||{}),b=o[S.book]||o.zero||{},bas=(L.basis||{})[m]||0;
  const mapK=k=>toFut?k+bas:k;
  if(S.opt&&o.found){
-  if(b.call_wall!=null)out.push({y:mapK(b.call_wall),t:"Call wall "+f0(b.call_wall),c:"#2ecc71",d:[]});
-  if(b.put_wall!=null)out.push({y:mapK(b.put_wall),t:"Put wall "+f0(b.put_wall),c:"#e74c3c",d:[]});
-  if(b.flip!=null)out.push({y:mapK(b.flip),t:"Gamma flip "+f0(b.flip),c:"#c58cff",d:[6,4]});
+  // 2026-12-17: strike first, then where it sits on the future ("Put wall 7,200 (ES 7,267)"); walls follow the house rule
+  // (call wall at / above price, put wall at / below, greeks/wall_def); the biggest pile on either side = magnet
+  const tg=(name,k)=>name+" "+f0(k)+(toFut&&bas?" ("+m+" "+f0(k+bas)+")":"");
+  if(b.call_wall!=null)out.push({y:mapK(b.call_wall),t:tg("Call wall",b.call_wall),c:"#2ecc71",d:[],own:true});
+  if(b.put_wall!=null)out.push({y:mapK(b.put_wall),t:tg("Put wall",b.put_wall),c:"#e74c3c",d:[],own:true});
+  if(b.magnet!=null&&b.magnet!==b.call_wall&&b.magnet!==b.put_wall)out.push({y:mapK(b.magnet),t:tg("Magnet",b.magnet),c:"#ff9f43",d:[2,3],own:true});
+  if(b.flip!=null)out.push({y:mapK(b.flip),t:tg("Gamma flip",b.flip),c:"#c58cff",d:[6,4],own:true});
  }
  if(S.auc){
   const a=mkt(m),sc=a.scenarios||{};
@@ -148,12 +152,14 @@ function drawPane(m){
  const prof=(s.rth&&s.rth.vol&&s.rth.vol.some(v=>v>0))?s.rth:s.on;
  // y range: candles + the 0.5% around price; levels only if near
  let lo=Math.min(...C.map(c=>c.l)),hi=Math.max(...C.map(c=>c.h));const last=(s.last??C[C.length-1].c)-shift;
- const pad=Math.max((hi-lo)*0.08,last*0.002);lo-=pad;hi+=pad;
- for(const l of Lv){if(Math.abs(l.y-last)<last*0.012){lo=Math.min(lo,l.y-pad/3);hi=Math.max(hi,l.y+pad/3);}}
- const cvH=Math.min(90,H*0.16),top=8,bot=H-cvH-24,Y=p=>top+(hi-p)/(hi-lo)*(bot-top);
+ const pad=Math.max((hi-lo)*0.10,last*0.002);lo-=pad;hi+=pad;
+ for(const l of Lv){if(Math.abs(l.y-last)<last*0.012){lo=Math.min(lo,l.y-pad*0.6);hi=Math.max(hi,l.y+pad*0.6);}}
+ // 2026-12-17: a 22 px title strip above the chart, so "gamma" / "volume" titles never cover bars or lines
+ const HDR=22,cvH=Math.min(90,H*0.16),top=HDR+6,bot=H-cvH-24,Y=p=>top+(hi-p)/(hi-lo)*(bot-top);
  const labW=Math.min(190,W*0.24),profW=Math.max(50,W*0.12),ladW=Math.max(60,W*0.12),chartW=W-labW-profW-ladW-12;
  const xL=chartW+4,xP=xL+ladW+4,xT=xP+profW+4;
  // grid
+ x.fillStyle="#0a2140";x.fillRect(0,0,W,HDR);x.strokeStyle="#12304f";x.beginPath();x.moveTo(0,HDR+0.5);x.lineTo(W,HDR+0.5);x.stroke();
  x.strokeStyle="#12304f";x.lineWidth=1;x.fillStyle="#9fb3c8";x.font="12px system-ui";const stp=niceStep(hi-lo);
  for(let p=Math.ceil(lo/stp)*stp;p<=hi;p+=stp){const y=Y(p);x.beginPath();x.moveTo(0,y);x.lineTo(chartW,y);x.stroke();x.fillText(f0(p),2,y-2);}
  // cash-session shade + candles
@@ -164,11 +170,14 @@ function drawPane(m){
  // ladder (dealer gamma by strike)
  const gmax=Math.max(1e-9,...lad.filter(([k])=>k>lo&&k<hi).map(([,g])=>Math.abs(g)));const mid=xL+ladW/2;
  x.strokeStyle="#5f7fa3";x.beginPath();x.moveTo(mid,top);x.lineTo(mid,bot);x.stroke();
- const hstep=lad.length>1?Math.abs(Y(lad[1][0])-Y(lad[0][0])):6;
+ const hstep=lad.length>1?Math.abs(Y(lad[1][0])-Y(lad[0][0])):6;const lUsed=[],gLab=[];
  for(const [k,g] of lad){if(k<lo||k>hi)continue;const y=Y(k),w=Math.abs(g)/gmax*(ladW/2-2),h=Math.max(2,Math.min(10,hstep*0.8));
   x.fillStyle=g>=0?"#1fbf5a":"#e8312a";x.fillRect(g>=0?mid:mid-w,y-h/2,w,h);
-  if(hstep>=13&&Math.abs(g)>gmax*0.15){x.fillStyle="#e8eef5";x.font="11px system-ui";x.textAlign=g>=0?"right":"left";x.fillText(fmtG(g),g>=0?mid-3:mid+3,y+4);x.textAlign="left";}}
- x.fillStyle="#C9D4E0";x.font="600 12px system-ui";x.fillText("gamma "+(S.book==="zero"?"0DTE":"week"),xL,top+12);
+}
+ // numbers: biggest bars first, never two within 13 px; thin bars (NQ) = the 3 biggest only (hover shows every strike)
+ {const big=lad.filter(([k,g])=>k>lo&&k<hi&&Math.abs(g)>gmax*0.15).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1])),cap=hstep>=13?99:3;
+  for(const [k,g] of big){if(lUsed.length>=cap)break;const y=Y(k);if(y<top+6||lUsed.some(u=>Math.abs(u-y)<13))continue;lUsed.push(y);gLab.push([fmtG(g),g>=0,y]);}}
+ x.fillStyle="#C9D4E0";x.font="600 12px system-ui";x.fillText("gamma "+(S.book==="zero"?"0DTE":"week"),xL,15);
  // profile (blue buy / red sell where split, else plain)
  if(prof&&prof.vol&&prof.vol.length){const vm=Math.max(...prof.vol),st=prof.step;
   prof.vol.forEach((v,i)=>{const p=prof.lo+i*st-shift;if(p<lo||p>hi||!v)return;const y1=Y(p+st),hh=Math.max(1,Y(p)-y1-0.5),w=v/vm*(profW-4);
@@ -177,19 +186,24 @@ function drawPane(m){
    else{x.fillStyle="rgba(61,143,224,.55)";x.fillRect(xP,y1,w,hh);}});
   const tag=(p,t,c)=>({y:p-shift,t:f2(p-shift)+" "+t,c,d:[]});
   if(prof.vah!=null)Lv.push(tag(prof.vah,"VAH","#5f7fa3"));if(prof.poc!=null)Lv.push(tag(prof.poc,"POC","#b9a7e8"));if(prof.val!=null)Lv.push(tag(prof.val,"VAL","#5f7fa3"));
-  x.fillStyle="#C9D4E0";x.font="600 12px system-ui";x.fillText(prof===s.rth?"volume (cash)":"volume (overnight)",xP,top+12);}
+  x.fillStyle="#C9D4E0";x.font="600 12px system-ui";x.fillText(prof===s.rth?"volume (cash)":"volume (overnight)",xP,15);}
  // level lines + de-collided labels (the price tag takes part, so nothing hides under it)
- Lv.push({y:last,t:f2(last)+(toFut?"":" idx"),c:"#ffffff",d:[4,3],price:true});
+ Lv.push({y:last,t:f2(last)+(toFut?"":" idx"),c:"#ffffff",d:[],price:true});
  const vis=Lv.filter(l=>l.y>lo&&l.y<hi).sort((a,b)=>Y(a.y)-Y(b.y));
- for(const l of vis){const y=Y(l.y);x.strokeStyle=l.c;x.setLineDash(l.d||[]);x.lineWidth=l.price?1:1.2;
+ for(const l of vis){const y=Y(l.y);x.strokeStyle=l.c;x.setLineDash(l.d||[]);x.lineWidth=l.price?1.6:1.2;
   if(l.band){x.fillStyle="rgba(255,90,79,.25)";x.fillRect(0,Y(l.y2),xP+profW,Math.max(3,Y(l.y)-Y(l.y2)));}
   x.beginPath();x.moveTo(0,y);x.lineTo(xP+profW,y);x.stroke();x.setLineDash([]);}
- // labels: push apart top-down, then pull back up if they ran off the bottom
- const ys=vis.map(l=>Y(l.y));for(let i=1;i<ys.length;i++)ys[i]=Math.max(ys[i],ys[i-1]+17);
- for(let i=ys.length-1;i>=0;i--){const lim=i===ys.length-1?bot:ys[i+1]-17;if(ys[i]>lim)ys[i]=lim;}
- vis.forEach((l,i)=>{const ly=ys[i];x.font=(l.price?"700 ":"600 ")+"12px system-ui";
-  const txt=(l.price||/^\d/.test(l.t)?l.t:f2(l.y)+"  "+l.t).slice(0,30);
-  const tw=Math.min(labW-4,x.measureText(txt).width+8);x.fillStyle=l.c;x.fillRect(xT,ly-9,tw,17);x.fillStyle="#06162b";x.fillText(txt,xT+4,ly+4);
+ // gamma numbers last, on a dark backing, so level lines never cross them
+ x.font="600 11px system-ui";for(const [t,pos,y] of gLab){const w=x.measureText(t).width+6,x0=pos?mid-3-w:mid+3;
+  x.fillStyle="rgba(6,22,43,.9)";x.fillRect(x0,y-7,w,14);x.fillStyle="#e8eef5";x.fillText(t,x0+3,y+4);}
+ // labels (2026-12-17): groups of tags that would overlap are spread evenly around the middle of their lines
+ // (half above, half below), then kept inside the chart - each tag stays next to its own line
+ const GAP=20,ys=spread(vis.map(l=>Y(l.y)),GAP,top+10,bot-10);
+ vis.forEach((l,i)=>{const ly=ys[i];x.font=(l.price?"700 ":"600 ")+(l.price?"13px":"12px")+" system-ui";
+  const txt=(l.price||l.own||/^\d/.test(l.t)?l.t:f2(l.y)+"  "+l.t).slice(0,32);
+  const tw=Math.min(labW-4,x.measureText(txt).width+8);x.fillStyle=l.c;x.fillRect(xT,ly-9,tw,18);
+  if(l.price){x.strokeStyle="#ffd27a";x.lineWidth=2;x.strokeRect(xT-1,ly-10,tw+2,20);x.lineWidth=1;}
+  x.fillStyle="#06162b";x.fillText(txt,xT+4,ly+4);
   if(Math.abs(ly-Y(l.y))>2){x.strokeStyle=l.c;x.beginPath();x.moveTo(xP+profW,Y(l.y));x.lineTo(xT,ly);x.stroke();}});
  // CVD strip
  const cy0=bot+14,cy1=H-6,cv2=C.map(c=>c.cvd).filter(v=>v!=null);x.fillStyle="#9fb3c8";x.font="12px system-ui";
@@ -201,7 +215,18 @@ function drawPane(m){
  // time ticks
  x.fillStyle="#9fb3c8";x.font="12px system-ui";const every=Math.max(1,Math.round(n/6));
  C.forEach((c,i)=>{if(i%every===0)x.fillText(c.t,i*bw,bot+12);});
- S.hit[m]={Y,lo,hi,top,bot,Lv:vis,chartW,bw,C,lad};
+ S.hit[m]={Y,lo,hi,top,bot,Lv:vis,chartW,bw,C,lad,xL,ladW,kb:toFut?bas:0};
+}
+function spread(t,gap,ymin,ymax){
+ // t sorted top-down; merge overlapping runs into blocks, centre each block on its lines' mean, repeat until clear
+ let B=t.map(y=>({s:y,n:1,sum:y}));let moved=true;
+ while(moved){moved=false;for(let i=0;i+1<B.length;i++){if(B[i].s+B[i].n*gap>B[i+1].s){const n=B[i].n+B[i+1].n,sum=B[i].sum+B[i+1].sum;
+   B.splice(i,2,{n,sum,s:sum/n-(n-1)*gap/2});moved=true;break;}}}
+ const out=[];for(const b of B)for(let j=0;j<b.n;j++)out.push(b.s+j*gap);
+ const m=Math.max(1,Math.floor((ymax-ymin)/gap)+1);if(out.length>m)gap=(ymax-ymin)/Math.max(1,out.length-1);
+ for(let i=0;i<out.length;i++)out[i]=Math.max(out[i],i?out[i-1]+gap:ymin);
+ for(let i=out.length-1;i>=0;i--)out[i]=Math.min(out[i],i<out.length-1?out[i+1]-gap:ymax);
+ return out;
 }
 function niceStep(r){const raw=r/6,p=Math.pow(10,Math.floor(Math.log10(raw))),n=raw/p;return (n<1.5?1:n<3?2:n<7?5:10)*p;}
 // tooltip: price at the pointer + levels within reach
@@ -209,7 +234,9 @@ function niceStep(r){const raw=r/6,p=Math.pow(10,Math.floor(Math.log10(raw))),n=
  cv.addEventListener("mousemove",e=>{const h=S.hit[m];if(!h)return;const r=cv.getBoundingClientRect(),y=e.clientY-r.top;if(y<h.top||y>h.bot){tip.style.display="none";return;}
   const p=h.hi-(y-h.top)/(h.bot-h.top)*(h.hi-h.lo);const near=h.Lv.filter(l=>Math.abs(h.Y(l.y)-y)<10).map(l=>esc(l.t)).join("<br>");
   const i=Math.floor((e.clientX-r.left)/h.bw),c=h.C[i];
-  tip.innerHTML=`<b>${m} ${f2(p)}</b>`+(c&&e.clientX-r.left<h.chartW?`<br>${c.t} O ${f2(c.o)} H ${f2(c.h)} L ${f2(c.l)} C ${f2(c.c)}<br>volume ${f0(c.v)}`:"")+(near?"<br>"+near:"");
+  const px=e.clientX-r.left;let lg="";if(h.lad&&px>=h.xL&&px<=h.xL+h.ladW&&h.lad.length){const q=h.lad.reduce((a,b)=>Math.abs(b[0]-p)<Math.abs(a[0]-p)?b:a);
+   lg=`<br>dealer gamma at strike ${f0(q[0]-(h.kb||0))}: ${fmtG(q[1])} (${q[1]>=0?"long - leans against moves":"short - adds to moves"})`;}
+  tip.innerHTML=`<b>${m} ${f2(p)}</b>`+(c&&e.clientX-r.left<h.chartW?`<br>${c.t} O ${f2(c.o)} H ${f2(c.h)} L ${f2(c.l)} C ${f2(c.c)}<br>volume ${f0(c.v)}`:"")+lg+(near?"<br>"+near:"");
   tip.style.display="block";tip.style.left=Math.min(innerWidth-350,e.clientX+14)+"px";tip.style.top=(e.clientY+12)+"px";});
  cv.addEventListener("mouseleave",()=>tip.style.display="none");});
 addEventListener("resize",()=>draw());

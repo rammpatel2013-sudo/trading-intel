@@ -187,7 +187,7 @@ aware UTC instant. `themes.scope` is VARCHAR in the DB, Enum in the ORM.
 | `surface_reports` | symbol per day: narrative | symbol+as_of | `as_of` | none (retired 2026-11-19) | Ollama | retired |
 | `am_summaries` | one day: AM summary | date | `date` | none (retired 2026-11-19) | Ollama | retired |
 | `newsletter_levels` | source × day × level | source+as_of+name | `as_of` | letters_fetch | Gmail + Ollama | LLM |
-| `newsletter_scenarios` | source × day × scenario | source+as_of+idx | `as_of` | letters_fetch | Gmail + Ollama | LLM |
+| `newsletter_scenarios` | source × day × scenario (also OUR_PLAN = our SPX day plan, DOC_PLAN = Doc's letter parsed for the side-by-side; kind meta/level/if, role, level, level_hi, labels, 0112) | source+as_of+idx | `as_of` | letters_fetch; day_plan (OUR_PLAN / DOC_PLAN) | Gmail + Ollama; morning SPX/SPY/QQQ book + minute chain + ES auction (day_plan) | LLM; derived (day_plan) |
 | `jaguar_trades` | one Jaguar trade (position) | trade_date+symbol+structure | `trade_date` | letters_fetch (jaguar/trade_store.py); scripts/jaguar_trades_load.py (JSON from the daily email read) | Gmail: Jaguar MPT + JaguarLive emails, rule-based parse | manual |
 | `documents` | one ingested document (source `ninya` = Ninya research-sheet PDFs, path `ninya/<drive_id>/<date> <bank> - <title>`) | sha256 | `ingested_at` timestamptz | pdf_pipeline, filings_fetch, letters_fetch (letters/ninya) | PDFs, EDGAR, Ninya Google Sheet + Drive | raw |
 | `chunks` | one text chunk + embedding (ninya: chunk 0 = the sheet row, `date` = report date; embedding filled at night by letters_tag) | document_id+chunk_idx | `date` | pdf_pipeline, sync_knowledge, letters_fetch / letters_tag (letters/ninya) | documents | derived |

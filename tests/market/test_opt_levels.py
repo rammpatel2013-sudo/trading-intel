@@ -62,3 +62,60 @@ def test_ndx_helpers() -> None:
     assert ol.front_forward(cons) in (25990.0, 25992.0)                      # nearest expiry only
     assert ol.newest_quote_age(cons, 1_800_000_004) == 4.0
     assert ol.newest_quote_age([{}], 1.0) is None and ol.front_forward([]) is None
+
+
+def test_walls_keep_their_side_of_price_and_magnet_is_reported() -> None:
+    """2026-12-17 (Mithil: "put wall above the price is not possible"): the biggest put pile ABOVE price and the
+    biggest call pile BELOW price are the magnet, never the walls (greeks/wall_def rule 3)."""
+    t = 1 / 365
+    cons = [{"k": 5020, "right": "P", "oi": 9000, "vol": 0, "iv": 0.2, "t": t},     # biggest put pile, above price
+            {"k": 4980, "right": "P", "oi": 1000, "vol": 0, "iv": 0.2, "t": t},     # biggest put at / below price
+            {"k": 4970, "right": "C", "oi": 8000, "vol": 0, "iv": 0.2, "t": t},     # biggest call pile, below price
+            {"k": 5030, "right": "C", "oi": 1000, "vol": 0, "iv": 0.2, "t": t}]     # biggest call at / above price
+    b = ol.book(cons, 5000.0, grid_step=5)
+    assert b["put_wall"] == 4980 and b["put_wall"] <= 5000
+    assert b["call_wall"] == 5030 and b["call_wall"] >= 5000
+    assert b["magnet"] == 5020
+    assert ol.book([], 5000.0)["magnet"] is None
+
+
+def test_walls_count_todays_volume() -> None:
+    """D7: weight = gamma x (OI + today's volume). A strike with little OI but heavy trading today can be the wall."""
+    t = 1 / 365
+    cons = [{"k": 5040, "right": "C", "oi": 3000, "vol": 0, "iv": 0.2, "t": t},
+            {"k": 5020, "right": "C", "oi": 100, "vol": 9000, "iv": 0.2, "t": t},     # traded today
+            {"k": 4980, "right": "P", "oi": 500, "vol": 0, "iv": 0.2, "t": t}]
+    assert ol.book(cons, 5000.0, grid_step=5)["call_wall"] == 5020
+    assert ol.book(cons, 5000.0, grid_step=5, use_vol=False)["call_wall"] == 5040   # OI only = the old answer
+
+
+def test_spx_week_from_the_minute_chain_bank() -> None:
+    from datetime import date
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from trading_intel.memory.models import GreeksChain
+
+    eng = create_engine("sqlite://")
+    GreeksChain.__table__.create(eng)
+    S = sessionmaker(bind=eng, future=True)
+    now = datetime(2026, 12, 17, 14, 41)
+
+    def row(ts, exp, k, cp, oi, vol, root="SPXW"):
+        return GreeksChain(symbol="SPX", ts=ts, source="convex_min", root=root, expiry=exp, strike=k, cp=cp,
+                           oi=oi, volume=vol, gamma=0.002, iv=0.2)
+
+    whole, minute = datetime(2026, 12, 17, 14, 30), datetime(2026, 12, 17, 14, 41)
+    today, fri, far = date(2026, 12, 17), date(2026, 12, 18), date(2027, 1, 15)
+    with S() as s:
+        assert ol.spx_week_from_db(s, 5000.0, now) is None                       # nothing banked yet
+        s.add_all([row(whole, today, 5010, "C", 100, 0), row(whole, fri, 5030, "C", 900, 100, root="SPX"),
+                   row(whole, fri, 4990, "P", 200, 50), row(whole, far, 5050, "C", 99999, 0),     # > 7 days: out
+                   row(whole, fri, 5025, "P", 5000, 0),                                          # put pile above
+                   row(minute, today, 5010, "C", 100, 20000)])                    # today's expiry: newest minute wins
+        s.commit()
+        w = ol.spx_week_from_db(s, 5000.0, now)
+    assert w["call_wall"] == 5010 and w["put_wall"] == 4990 and w["magnet"] == 5010
+    assert w["asof"] == "2026-12-17T14:41" and w["asof_whole"] == "2026-12-17T14:30"
+    assert 5050 not in dict((k, g) for k, g in w["ladder"])

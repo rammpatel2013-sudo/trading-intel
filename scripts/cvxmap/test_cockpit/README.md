@@ -7,6 +7,41 @@ A copy of the production Convex cockpit where every change in the MAP master tra
 - **Test page:** http://192.168.1.211:8898/cvx_cockpit_test.html
 - **Production page (unchanged):** http://192.168.1.211:8899/cvx_cockpit.html
 
+## 2026-12-17 (night): one definition for every Map book (tg_books.js, TG flag bx, in the standard)
+Mithil 23:19-23:40: "0 DTE: OI for today and today volume with their own clock · 0+1DTE: both days OI, volume for today n
+tomorrow ... · week: OI upto Friday and volume upto Friday ..." / "Build this way on test. Same definition across board".
+- Every book = **open interest + today's volume** for the expiries in its window, each contract on its own clock (AM
+  monthly 09:30, weeklies 16:00): **0DTE** today · **0+1** (new button) today + the next listed date, AM and PM ·
+  **Week** today through this Friday (on a Friday: through next Friday) · **All** today + the morning book (1-7 days).
+- Open interest = the wide morning book (ti.json near_book, as now). Today's volume = book30_live.json (minute pull,
+  about ±4.2%), matched by expiry + AM/PM + strike; the basis decides how it counts (OI · Vol · OI + vol · OI + signed).
+  Far strikes outside the pull get their volume in the next morning's OI (by greek weight the pull holds 88-99% of the
+  week's gamma and 71-97% of its vanna).
+- Never twice: today's expiry never comes from book30; the "+ next expiry vol" switch is ignored while the books are on.
+  Density keeps the morning OI book (no volume from later in the day). The week part of past map minutes uses the book
+  as it is now; the 0DTE part keeps its minute history.
+- **Original** = the main MAP exactly (week book on morning OI, 1-7 DTE, no 0+1 button).
+- Scoring: the test server archives book30_live.json every 15-minute slot (book30_HHMM.json.gz) next to live.json; the
+  nightly replay serves it and reads out four more configs (bx = All, bxp1, bxwk, bx0); the goal board judges each
+  against the current standard (std) on days that have the archive (books_all / books_p1 / books_week / books_0dte).
+- History test behind it: project doc claude/map-0plus1-history-test-20261217.md (for the late-day close read 0DTE
+  was best; fuller books are now built for the correct book definition and scored forward).
+
+## 2026-12-17: SPY / QQQ middle panel + Exposure expiries and basis (tg_spyx.js, display only)
+Mithil 13:46-13:59: SPY 718 (put-heavy, the put edge of the 716-718 pin on Convex's gxoi panel) was hard to see on the cockpit;
+"adding that to middle MAP when spy or qqq selected help"; "there is no expiry selection on exposure"; "this exposure is OI only.
+Allow to select volume there".
+- **Map middle panel, SPY / QQQ picked** (was "Positions by strike: SPX only"): net dealer gamma x contracts by strike in $ per 1%
+  (Convex gxoi style), re-priced at the live price, ±1 expected move shaded (today's straddle), CW / PW dashed (house wall rule),
+  the sign flip dotted. Buttons 0DTE · + next expiry and OI · OI + vol · Vol. SPX keeps the positions-by-strike view.
+- **Exposure > By index**: expiries 0DTE · 1DTE (next listed date) · Week (to this Friday; on a Friday to next Friday) · All (0-31 d)
+  and basis OI · OI + vol · Vol, same four columns (delta, gamma, contracts, vanna). Walls by the house rule (biggest call gamma x OI
+  at or above price / put gamma x OI at or below, on the expiries picked, always OI) - production picked the biggest positive net
+  gamma below price as the put wall.
+- Source: book30_live.json (the minute pull the By greek view already reads; no new feed, no vendor call); today's IV from
+  live.json, later expiries the vendor IV re-timed (same as exGreekCalc). MAP maths untouched. Naive dealer sign.
+- Checked on 12/17 14:05 data: SPY 718 shows as the biggest red bar next to price in both views (0DTE + 12/18: CW 720, PW 710).
+
 ## 2026-12-13: STANDARD map by default + "Original" switch, var clock always on, MAP health (one build)
 Mithil 12/13 14:23 "on test cockpit we should change and replaced with new with ? toggle to switch to old or original";
 15:15 "var clock, remove that button in test and make it on by default".

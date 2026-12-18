@@ -127,3 +127,13 @@ def test_new_day_continues_from_stored_book(s):
     assert [o["day"] for o in out] == [str(DAYS[2])]
     assert _book(s, DAYS[2])[("PM", 6800.0, "P")] == (4200.0, 2700.0)
     assert any("pm_0_30" in line for line in job.show(s))
+
+
+def test_far_builds_card_only_after_new_days(s, monkeypatch):
+    """2026-12-15: the far-dated builds card goes out once per run that added a day, never on a no-op re-run."""
+    sent = []
+    monkeypatch.setattr(job, "send_far_builds", lambda ses: sent.append(1) or True)
+    _fill(s)
+    job.run(s, telegram=True)
+    job.run(s, telegram=True)
+    assert sent == [1]

@@ -1740,6 +1740,13 @@ class NewsletterScenario(Base):
     consequence: Mapped[str | None] = mapped_column(String(256))
     direction: Mapped[str | None] = mapped_column(String(12))  # bullish | bearish | neutral
     confidence: Mapped[str | None] = mapped_column(String(12))  # high | medium | low
+    # 2026-12-17 (0112): the day plan - OUR_PLAN (synthesis/day_plan.py) and DOC_PLAN (Doc's letter parsed for the
+    # side-by-side only). kind meta / level / if; empty on the LLM rows.
+    kind: Mapped[str | None] = mapped_column(String(8))
+    role: Mapped[str | None] = mapped_column(String(12))  # lid gate anchor chop fast up a b big (level rows)
+    level: Mapped[float | None] = mapped_column(Float)
+    level_hi: Mapped[float | None] = mapped_column(Float)
+    labels: Mapped[str | None] = mapped_column(String(200))
 
 
 class GexTransitionDaily(Base):

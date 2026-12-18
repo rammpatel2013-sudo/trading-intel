@@ -53,8 +53,10 @@ DT = open(os.path.join(HERE, "tg_dtrade.js"), encoding="utf-8").read()   # 2026-
 GB = open(os.path.join(HERE, "tg_gb1.js"), encoding="utf-8").read()   # 2026-12-02 GB1 building strike + zero gamma (display only)
 BR = open(os.path.join(HERE, "tg_bookread.js"), encoding="utf-8").read()   # 2026-12-07 BR book read card (display only)
 SD = open(os.path.join(HERE, "tg_sd.js"), encoding="utf-8").read()   # 2026-12-12 SD new definitions card (display only)
+SX = open(os.path.join(HERE, "tg_spyx.js"), encoding="utf-8").read()   # 2026-12-17 SPY/QQQ middle panel + Exposure expiries / basis
+BK = open(os.path.join(HERE, "tg_books.js"), encoding="utf-8").read()   # 2026-12-17 (night) one definition for every Map book
 HOUSE = open(os.path.join(HERE, "..", "..", "house_consts.js"), encoding="utf-8").read()   # 2026-12-13 D19 constants (generated from defs.py)
-MOD = MOD.replace("__TG_PAGE_V__", "test-" + hashlib.sha256((HOUSE + MOD + UI + LN + PF + CO + FP + OP + PX + DT + GB + BR + SD).encode("utf-8")).hexdigest()[:12])
+MOD = MOD.replace("__TG_PAGE_V__", "test-" + hashlib.sha256((HOUSE + MOD + UI + LN + PF + CO + FP + OP + PX + DT + GB + BR + SD + SX + BK).encode("utf-8")).hexdigest()[:12])
 H = P
 def rep(old, new, count=1):
     global H
@@ -107,6 +109,7 @@ body.phone #tabDtrade .dtgrid{grid-template-columns:1fr}
 #tabDtrade .dtchip{border:1px solid #556;border-radius:5px;padding:1px 6px;font-weight:600} #tabDtrade .dtwall{margin-left:4px;font-weight:600}
 #tabDtrade canvas.dtc{display:block;width:100%;height:230px;margin-top:6px}
 #tabDtrade .dtev{margin-top:12px} #tabDtrade .dtev ul{list-style:none;padding:0;margin:4px 0;columns:2 360px} #tabDtrade .dtev li{margin:2px 0;break-inside:avoid}
+.tgxseg{display:inline-flex;gap:2px;margin:0 2px;vertical-align:middle} .tgxsep{display:inline-block;width:10px} .mappos .tgxseg button{background:#222;border:1px solid #444;color:#ddd;font:600 13px system-ui,sans-serif;padding:2px 9px;border-radius:4px;cursor:pointer} .mappos .tgxseg button.active{background:#5FE0C0;color:#111;border-color:#5FE0C0} #tabExposure .extoggle button{font-size:13px;padding:4px 12px}
 #tabDtrade .dtt{color:#8a94a3;font-variant-numeric:tabular-nums} #tabDtrade .dtsub{color:#8a94a3;font-size:13px}
 </style>"""
 
@@ -118,7 +121,7 @@ rep("let MAP_T1 = 16*60; const MAP_T0 = 8*60, MAP_STEP = 2, MAP_SUB = 2, MAP_OPE
     "let MAP_T1 = 16*60; const MAP_T0 = 8*60, MAP_STEP = 2, MAP_SUB = 2, MAP_OPEN = 9*60+30;   // TEST: MAP_T1 is let (A5)")
 # 3. module after PHI
 anchor = "const PHI = x => Math.exp(-x*x/2)*0.398942280401433;\n"
-rep(anchor, anchor + HOUSE + "\n" + MOD + "\n" + LN + "\n" + PF + "\n" + CO + "\n" + FP + "\n" + OP + "\n" + PX + "\n" + DT + "\n" + GB + "\n" + BR + "\n" + SD + "\n")
+rep(anchor, anchor + HOUSE + "\n" + MOD + "\n" + LN + "\n" + PF + "\n" + CO + "\n" + FP + "\n" + OP + "\n" + PX + "\n" + DT + "\n" + GB + "\n" + BR + "\n" + SD + "\n" + SX + "\n" + BK + "\n")
 # 4. E2 inside smileBeta
 rep("function smileBeta(k,S,dte){ if(!SB) return null; ",
     "function smileBeta(k,S,dte){ if(!SB) return null; if(TG.e2){ const bs=tgBetaSmooth(k,S,dte); if(bs!=null) return bs; } ")
@@ -184,7 +187,7 @@ rep('  const c=liveClock(), mtc=minsToClose(c);\n  document.getElementById("clk"
 #     Own page in the Map & levels group, display only; production tabs untouched.
 rep('">Focus</button>', '">Focus</button>\n        <button data-tab="dtrade" aria-pressed="false" title="TEST Day trade: the top 5 names picked at 09:29 (your focus picks first, then last night\'s best setups) - live price, 30-min opening range, yesterday\'s high / low, call / put wall read and today\'s break events">Day trade</button>')
 rep('<main id="tabFocus" class="tab" hidden>', '<main id="tabDtrade" class="tab" hidden><div id="tgDtRoot"></div></main>\n  <main id="tabFocus" class="tab" hidden>')
-rep('"compass","fuse","focus"].includes(st.tab)', '"compass","fuse","focus","dtrade"].includes(st.tab)')
+rep('"compass","fuse","focus","desk"].includes(st.tab)', '"compass","fuse","focus","desk","dtrade"].includes(st.tab)')
 rep('document.getElementById("tabFocus").hidden=st.tab!=="focus";',
     'document.getElementById("tabFocus").hidden=st.tab!=="focus"; document.getElementById("tabDtrade").hidden=st.tab!=="dtrade";   /* TEST DT */')
 rep('  else if(st.tab==="focus"){ try{ renderFocusTab(se,d); }catch(e){ console.error(e); } }\n',
@@ -227,6 +230,40 @@ rep("const VCW=(()=>{ const w=[]; for(let m=0;m<=960;m++){ const x=Math.max(0,Ma
     "const VCW=(()=>{ const w=[]; for(let m=0;m<=960;m++){ w.push(houseVarW(m)); }   /* TEST 2026-12-13: curve from defs.py D19 */")
 rep("<dt>Var clock</dt><dd>Lets the projection spend time like the market does (busy open and close, quiet lunch). Test view.</dd>",
     "<dt>Var clock</dt><dd>Lets the projection spend time like the market does (busy open and close, quiet lunch). <b>Test cockpit: always on</b> (button removed); the Original switch turns it off with the rest. Curve: house definitions file (one place).</dd>")
+# 34. (2026-12-17, Mithil 13:46-13:59) SPY / QQQ MIDDLE PANEL + EXPOSURE EXPIRIES / BASIS (tg_spyx.js). Map middle panel
+#     with SPY or QQQ picked: net gamma x contracts by strike (Convex gxoi style) at the live price, ±1 expected move
+#     shaded, CW / PW labelled (was "SPX only"). Exposure By index: 0DTE · 1DTE · Week · All (0-31 d) and OI · OI + vol ·
+#     Vol, walls by the house rule (was 0DTE + OI only, put wall = biggest positive net gamma below price). Display only.
+rep('  const el=document.getElementById("mapPos"); if(!el) return; mapPosFetch(); const F=MPOS.d;\n',
+    '  const el=document.getElementById("mapPos"); if(!el) return; if(st.sym!=="SPX"){ try{ tgMpIdx(el); }catch(e){ console.error(e); } return; }   /* TEST SX */ mapPosFetch(); const F=MPOS.d;\n')
+rep('  exViewBar(); if(exView==="greek"){ exGreekRender(); return; } if(exView==="far"){ exFarRender(); return; }   // 2026-12-05\n',
+    '  exViewBar(); if(exView==="greek"){ exGreekRender(); return; } if(exView==="far"){ exFarRender(); return; }   // 2026-12-05\n  if(exView==="index"){ try{ tgExIdx(); }catch(e){ console.error(e); } return; }   // TEST SX\n')
+rep('<p class="what">Dealer exposure at each strike for today&rsquo;s expiry, about &plusmn;100 points around price.</p>',
+    '<p class="what">Dealer exposure at each strike for today&rsquo;s expiry, about &plusmn;100 points around price.</p>\n        <p class="what"><b>TEST (12/17):</b> By index now has two extra rows of buttons. <b>Expiries</b>: 0DTE (today) &middot; 1DTE (the next listed expiry) &middot; Week (to this Friday; on a Friday to next Friday) &middot; All (every expiry to 31 days). <b>Basis</b>: OI (contracts open at the start of the day) &middot; OI + vol (plus today&rsquo;s volume) &middot; Vol (today&rsquo;s volume only, where today&rsquo;s action is). Gamma is worked out at the live price. <b>CW / PW</b> on the strike labels = call wall / put wall by the house rule: biggest call gamma &times; OI at or above price, biggest put gamma &times; OI at or below, on the expiries picked (always on OI). Dealers are assumed long calls / short puts &mdash; not measured.</p>')
+rep('<dt>Breakdown by strike</dt><dd>', '<dt>Middle panel with SPY or QQQ (TEST, 12/17)</dt><dd>Net dealer gamma at each strike, in dollars per 1% move, like Convex&rsquo;s gxoi chart: <b>green right</b> = dealers long gamma there (they damp moves), <b>red left</b> = short (they push moves). Worked out at the live price, so the strike next to price stands out. Yellow band = &plusmn;1 expected move (today&rsquo;s straddle); white line = price; dotted yellow = where the sign flips; <b>CW / PW</b> dashed lines = call and put walls (house rule). Buttons: <b>0DTE</b> or <b>+ next expiry</b>; <b>OI &middot; OI + vol &middot; Vol</b>. Hover a bar for calls / puts and contracts. SPX keeps the positions-by-strike view.</dd>\n          <dt>Breakdown by strike</dt><dd>')
+# 35. (2026-12-17 night, Mithil 23:19-23:40 "Same definition across board") ONE DEFINITION FOR EVERY MAP BOOK
+#     (tg_books.js, TG flag bx, on in the standard): every book = OI (wide morning book) + today's volume (book30 minute
+#     pull, contract by contract), each contract on its own clock. New "0+1" book button; Week = today through Friday
+#     (with 0DTE); the "+ next expiry vol" switch is not used while the books carry volume. Original = production exactly.
+rep('function nearRows(){ return nearRowsConvex(); }', 'function nearRows(){ return tgbNear(nearRowsConvex()); }   /* TEST BX */')
+rep('if(!cp&&!pp) continue; out.push({k:r.k,sg,cp,pp,dte:r.dte,e:r.e,set:r.set||"PM",exp_t:r.exp_t||(r.e+"T16:00"),cal_ok:r.cal_ok!==false,fb,s0:S}); }',
+    'if(!cp&&!pp&&!tgbHasVol(r)) continue; out.push({k:r.k,sg,cp,pp,dte:r.dte,e:r.e,set:r.set||"PM",exp_t:r.exp_t||(r.e+"T16:00"),cal_ok:r.cal_ok!==false,fb,s0:S}); }   /* TEST BX: a strike opened today has volume, no OI yet */')
+rep('  const book=bookArg||st.mapBook||"all"; const near=book==="0dte"?null:nearRows(); const use0=book!=="week";',
+    '  const book=bookArg||st.mapBook||"all"; TGB_CUR=book; const near=book==="0dte"?null:nearRows(); const use0=book!=="week"||tgbOn();   /* TEST BX: Week includes today */')
+rep('  if(book==="week"&&!near) return null;', '  if(book==="week"&&!near&&!tgbOn()) return null;')
+rep('const nr=near||(book==="0dte"?nearRows():null);', 'const nr=near||(book==="0dte"?((TGB_CUR="raw"),nearRows()):null);')
+rep('  const live=book!=="week"?mapRowsAt(null,series(st.sym),d):[], near=book!=="0dte"?(nearRows()||[]):[];',
+    '  const live=(book!=="week"||tgbOn())?mapRowsAt(null,series(st.sym),d):[], near=book!=="0dte"?((TGB_CUR=book),nearRows()||[]):[];   /* TEST BX */')
+rep('near=nearRows()||[], ty=Math.max(MAP_T1-t0,1)/525600, step=d.step||5;', 'near=((TGB_CUR="raw"),nearRows()||[]), ty=Math.max(MAP_T1-t0,1)/525600, step=d.step||5;   /* TEST BX: Density keeps the morning OI book */')
+rep('function v1On(){ return st.vol1==="1"&&', 'function v1On(){ return !tgbOn()&&st.vol1==="1"&&')
+rep('(st.mapBook||"0dte")==="0dte"?"0DTE":(st.mapBook==="week"?"1–7 DTE book":"0DTE + 1–7 DTE")',
+    '(tgbLabel(st.mapBook)||((st.mapBook||"0dte")==="0dte"?"0DTE":(st.mapBook==="week"?"1–7 DTE book":"0DTE + 1–7 DTE")))')
+rep('<button data-v="0dte" aria-pressed="false">0DTE</button><button data-v="week" aria-pressed="false">Week</button><button data-v="all" aria-pressed="true">All</button>',
+    '<button data-v="0dte" aria-pressed="false">0DTE</button><button data-v="p1" aria-pressed="false" hidden>0+1</button><button data-v="week" aria-pressed="false">Week</button><button data-v="all" aria-pressed="true">All</button>')
+rep('<button data-v="0dte" aria-pressed="false">0DTE</button><button data-v="week" aria-pressed="false">Week</button><button data-v="all" aria-pressed="false">All</button>',
+    '<button data-v="0dte" aria-pressed="false">0DTE</button><button data-v="p1" aria-pressed="false" hidden>0+1</button><button data-v="week" aria-pressed="false">Week</button><button data-v="all" aria-pressed="false">All</button>')
+rep('  syncSeg("mapBookSeg",st.mapBook||"all"); syncSeg("mapBookRSeg",bookR);', '  syncSeg("mapBookSeg",st.mapBook||"all"); syncSeg("mapBookRSeg",bookR); try{ tgbSync(); }catch(e){}   /* TEST BX */')
+rep('<dt>Original switch (yellow bar)</dt><dd>', '<dt>Map books (TEST standard, 12/17)</dt><dd>Every book follows <b>one definition</b>: open interest + today&rsquo;s volume for the expiries in its window, each contract on its own clock (AM monthlies 9:30, weeklies 4:00). <b>0DTE</b> = today. <b>0+1</b> = today + the next listed date (AM and PM). <b>Week</b> = today through this Friday (on a Friday: through next Friday). <b>All</b> = today + the morning book (1&ndash;7 days). Open interest comes from the wide morning book; today&rsquo;s volume from the minute pull (about &plusmn;4.2% of price, contract by contract) &mdash; far strikes get theirs in the next morning&rsquo;s open interest. Today&rsquo;s volume starts at the overnight session (8:15 PM the night before). Nothing is counted twice: today&rsquo;s expiry only comes from the live chain, and the &ldquo;+ next expiry vol&rdquo; switch is not used with these books. Past minutes on the map use the week book as it is now (the 0DTE part keeps its minute-by-minute history). <b>Original</b> = the main MAP (week books on morning open interest only).</dd>\n          <dt>Original switch (yellow bar)</dt><dd>')
 # 12. UI script before </body>
 rep("\n})();\n</script>\n</body>", "\n" + UI + "\n})();\n</script>\n</body>")
 open(out, "w", encoding="utf-8", newline="\n").write(H)

@@ -23,6 +23,7 @@ from typing import Any
 import httpx
 
 from trading_intel.config import Settings
+from trading_intel.greeks.wall_def import Raw, walls_from_rows
 from trading_intel.timeutils import eastern_now
 
 _TIMEOUT = 6.0
@@ -107,6 +108,23 @@ def _sum(rows: list[dict], key: str) -> float | None:
     return sum(vals) if vals else None
 
 
+def _wall_raw(rows: list[dict], exp: Any) -> list[Raw]:
+    """0DTE rows -> wall_def input. cGEX / pGEX are gamma x OI (same per-contract gamma for the call and put at a
+    strike); a strike with no OI takes its gamma from gexV / (cV - pV), the volume-based exposure."""
+    out: list[Raw] = []
+    for r in rows:
+        k = _num(r.get("k"))
+        if k is None:
+            continue
+        coi, poi = _num(r.get("cOI")) or 0.0, _num(r.get("pOI")) or 0.0
+        cv, pv = _num(r.get("cV")) or 0.0, _num(r.get("pV")) or 0.0
+        cg, pg = _num(r.get("cGEX")) or 0.0, _num(r.get("pGEX")) or 0.0
+        gv = _num(r.get("gexV")) or 0.0
+        g1 = cg / coi if coi > 0 else pg / poi if poi > 0 else (gv / (cv - pv) if cv != pv else 0.0)
+        out += [Raw(exp, k, "C", cg, coi, cv, g1), Raw(exp, k, "P", pg, poi, pv, g1)]
+    return out
+
+
 def summarize_live(live: dict, symbol: str = "SPX", now: datetime | None = None) -> dict[str, Any]:
     sym = symbol.upper()
     d = live.get(sym) or {}
@@ -127,8 +145,10 @@ def summarize_live(live: dict, symbol: str = "SPX", now: datetime | None = None)
     prof = gamma_profile(rows, spot, t, iv0, step)
     g_now = min(prof, key=lambda p: abs(p[0] - spot))[1] if prof else None
     flip = _flip(prof, spot)
-    cw = max(rows, key=lambda r: _num(r.get("cGEX")) or 0)
-    pw = max(rows, key=lambda r: _num(r.get("pGEX")) or 0)
+    # 2026-12-17 (Mithil: "put wall above the price is not possible" + "live volume for 0DTE and live call wall put
+    # wall calculation"): walls go through THE definition (greeks/wall_def D7) - weight = gamma x (OI + today's
+    # volume), call wall at / above spot, put wall at / below. The biggest pile on either side is the magnet.
+    wl = walls_from_rows(_wall_raw(rows, d.get("exp")), spot=spot)
     straddle = _num(d.get("straddle"))
 
     # today's 0DTE flow - measured buy / sell where the vendor sent it
@@ -177,7 +197,10 @@ def summarize_live(live: dict, symbol: str = "SPX", now: datetime | None = None)
         "gamma": {"book": "0DTE, strikes within +-20 steps; naive sign (dealers long calls, short puts) = cockpit OI basis",
                   "at_spot_bn_per_1pct": round(g_now, 3) if g_now is not None else None,
                   "regime": None if g_now is None else ("long gamma - moves get damped" if g_now > 0 else "short gamma - moves can run"),
-                  "flip": flip, "call_wall": _num(cw.get("k")), "put_wall": _num(pw.get("k")),
+                  "flip": flip, "call_wall": wl.get("call_wall"), "put_wall": wl.get("put_wall"),
+                  "magnet": (wl.get("magnet") or {}).get("strike"),
+                  "wall_rule": "OI + today's volume; call wall at / above price, put wall at / below (greeks/wall_def D7); "
+                               "magnet = biggest pile",
                   "net_gex_bn": round(sum(_num(r.get("gex")) or 0 for r in rows), 3),
                   "net_dex_bn": round(sum(_num(r.get("dex")) or 0 for r in rows), 3)},
         "gamma_trend": trend,
