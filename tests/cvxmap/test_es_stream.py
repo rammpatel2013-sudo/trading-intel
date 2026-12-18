@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 import sys
+import time
 from datetime import date, datetime
 from pathlib import Path
 
@@ -22,6 +23,7 @@ import es_stream as es  # noqa: E402
 
 os.chdir(_cwd)
 
+from trading_intel.memory.models import Signal  # noqa: E402
 from trading_intel.memory.models_flow import FLOW_TABLES, Bars1m, FuturesL1s  # noqa: E402
 
 
@@ -30,6 +32,7 @@ def col(tmp_path, monkeypatch):
     eng = create_engine("sqlite://")
     for t in FLOW_TABLES:
         t.__table__.create(eng)
+    Signal.__table__.create(eng)
     monkeypatch.setattr(es, "OUT", str(tmp_path / "es_live.json"))
     monkeypatch.setattr(es, "LOGF", str(tmp_path / "es_stream.log"))
     monkeypatch.setattr(es, "PAGE_OUT", str(tmp_path / "auction_live.html"))
@@ -69,6 +72,7 @@ def test_events_to_db_and_json_then_reload(col, monkeypatch) -> None:
     js = json.load(open(es.OUT, encoding="utf-8"))
     assert js["status"] == "live" and js["symbols"]["ES"]["cvd"] == 30 and js["symbols"]["ES"]["last"] == 7090.75
     assert js["symbols"]["ES"]["rth"]["vol"] and "NQ" in js["symbols"]
+    assert js["absorb"]["ES"]["events"] == [] and "NQ" in js["absorb"]
 
     again = es.Collector(col.factory)
     _clock(monkeypatch, datetime(2026, 12, 10, 9, 31))
@@ -182,3 +186,33 @@ def test_write_carries_opt_and_basis(col) -> None:
     col.write(datetime(2026, 12, 10, 10, 1))
     js = json.load(open(es.OUT, encoding="utf-8"))
     assert js["opt"]["SPX"]["spot"] == 7000.0 and js["basis"]["ES"] == 5.0
+
+
+def test_absorption_alert_writes_signal_and_survives_a_restart(col, monkeypatch) -> None:
+    """2026-12-17: an absorption event -> one signals row + one Telegram send; after a restart it is shown, not re-sent."""
+    sent = []
+
+    class _TG:
+        def send_message(self, text: str) -> bool:
+            sent.append(text)
+            return True
+
+    col.tg = _TG()
+    _clock(monkeypatch, datetime(2026, 12, 10, 11, 30))
+    t = datetime(2026, 12, 10, 11, 21, 55)
+    ev = {"kind": "confirmed", "symbol": "ES", "side": "put", "wall": 7199.0, "idx": 7130.0, "book": "0DTE",
+          "ext": 7199.0, "t_ext": t, "net": 2059, "share": 0.67, "stall_s": 86, "px": 7217.5, "ts": t,
+          "invalid": 7196.0}
+    col.alert(ev)
+    for _ in range(50):
+        if sent:
+            break
+        time.sleep(0.02)
+    assert sent and "trapped" in sent[0] and "put wall" in sent[0]
+    with col.factory() as s:
+        rows = s.execute(select(Signal)).scalars().all()
+        assert [(r.symbol, r.signal_type) for r in rows] == [("ES", "wall_absorption")]
+    again = es.Collector(col.factory)
+    again.load_today()
+    det = again.absorb["ES"]
+    assert len(det.events) == 1 and det.seen == [("put", 7199.0)]

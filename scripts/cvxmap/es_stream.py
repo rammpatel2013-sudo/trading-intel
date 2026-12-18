@@ -12,6 +12,9 @@ WHAT IT DOES (one container, cvxmap-es, 08:00 -> 17:00 ET on trading days)
   3. Every second -> one row per symbol in futures_l1_1s (volume added + rough buy / sell split, market/es_tape.py).
   4. Every 5 s -> DB upsert + data/es_live.json (price, overnight + cash-session volume profiles with VAH / POC / VAL
      and buy / sell at each price, CVD, 1-minute trail). The cockpit reads that file; the MAP is not touched.
+  5. 2026-12-17: every 5 s, the absorption-at-a-wall detector (strategies/wall_absorption.py) on the same 1-second rows
+     and the Auction tab's walls -> "absorb" block in es_live.json (zone + markers on the tab), and on each new event a
+     ``signals`` row (wall_absorption) + a Telegram alert. Mithil 12/17: "we need to see alert or live action".
   Restarts are safe: today's rows are read back from the DB at start-up, writes are upserts (rule 5).
   No Convex calls. Schwab: 1 socket + ~2 history calls a day. Weekly phone login (ADR-010); without it the file says
   "Schwab login needed" and it retries every 5 minutes.
@@ -46,8 +49,9 @@ from trading_intel.config import get_settings  # noqa: E402
 from trading_intel.equity.store import upsert  # noqa: E402
 from trading_intel.market import es_tape as et  # noqa: E402
 from trading_intel.market import opt_levels as ol  # noqa: E402
+from trading_intel.strategies import wall_absorption as wa  # noqa: E402
 from trading_intel.memory.db import make_session_factory  # noqa: E402
-from trading_intel.memory.models import GreeksChain  # noqa: E402
+from trading_intel.memory.models import GreeksChain, Signal  # noqa: E402
 from trading_intel.memory.models_flow import Bars1m, FuturesL1s  # noqa: E402
 from trading_intel.timeutils import eastern_now, is_trading_session  # noqa: E402
 
@@ -216,6 +220,8 @@ class Collector:
         self.last_write = 0.0
         self.n_secs = 0
         self.worker: OptionsWorker | None = None
+        self.absorb = {s: wa.Detector(s) for s in SYMS}      # 2026-12-17 absorption-at-a-wall alert
+        self.tg = None
 
     # ── DB ──────────────────────────────────────────────────────────────────────────────────────────────
     def load_today(self) -> None:
@@ -229,6 +235,16 @@ class Collector:
                                                         FuturesL1s.ts >= t0).order_by(FuturesL1s.ts)).scalars():
                 self.secs[r.symbol].append({"symbol": r.symbol, "ts": r.ts, **{c: getattr(r, c) for c in L1_COLS}})
         log("loaded today: " + ", ".join(f"{s} {len(self.bars[s])} bars / {len(self.secs[s])} seconds" for s in SYMS))
+        try:                           # absorption events already alerted today: shown again, never re-sent
+            with self.factory() as s:
+                for sig in s.execute(select(Signal).where(Signal.signal_type == wa.SIGNAL_TYPE, Signal.ts >= t0)
+                                     .order_by(Signal.ts)).scalars():
+                    det = self.absorb.get(sig.symbol)
+                    if det is not None and sig.payload:
+                        det.events.append(dict(sig.payload))
+                        det.seen.extend(wa.seen_from_rows([sig.payload]))
+        except Exception as exc:  # never stop the stream over the alert history; log it
+            log(f"absorption history not loaded: {type(exc).__name__}: {str(exc)[:160]}")
 
     def save(self) -> None:
         if not (self.pend_secs or self.pend_bars):
@@ -295,10 +311,39 @@ class Collector:
         opt = self.worker.snapshot() if self.worker else {}
         payload["opt"] = opt
         payload["basis"] = basis(payload["symbols"], opt)
+        payload["absorb"] = self.absorption(now, opt, payload["basis"])
         tmp = OUT + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(payload, fh, separators=(",", ":"), allow_nan=False)
         os.replace(tmp, OUT)
+
+    def absorption(self, now: datetime, opt: dict, bas: dict) -> dict:
+        """Run the detector for ES and NQ; each new event -> signals row + Telegram (in the background)."""
+        out = {}
+        for sym, det in self.absorb.items():
+            try:
+                evs = det.step(self.secs[sym], now, wa.walls_from_opt(sym, opt, bas, now))
+            except Exception as exc:  # the detector must never stop the stream; log and carry on
+                log(f"absorption {sym}: {type(exc).__name__}: {str(exc)[:200]}")
+                evs = []
+            for ev in evs:
+                self.alert(ev)
+            out[sym] = det.status()
+        return out
+
+    def alert(self, ev: dict) -> None:
+        text = wa.alert_text(ev, wa.INDEX[ev["symbol"]])
+        log("ABSORPTION " + text.replace("\n", " | "))
+        try:
+            with self.factory() as s:
+                wa.record(s, ev)
+                s.commit()
+        except Exception as exc:  # DB hiccup: the alert still goes out; never silent
+            log(f"absorption signal write failed: {type(exc).__name__}: {str(exc)[:160]}")
+        if self.tg is None:
+            from trading_intel.clients.telegram import TelegramClient
+            self.tg = TelegramClient(get_settings())
+        threading.Thread(target=self.tg.send_message, args=(text,), daemon=True).start()
 
     def close(self, why: str) -> None:
         self._flush(None)

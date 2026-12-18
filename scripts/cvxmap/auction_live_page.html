@@ -9,7 +9,11 @@
      mapping on off toggle" + "es spx nq ndx on one tab like this will help a lot".
      Reads es_live.json every 5 s (scripts/cvxmap/es_stream.py: Schwab ES / NQ 1-min bars + 1-second buy / sell,
      SPX levels from live.json, NDX levels from optionsdata.ai, basis) and auction_read.json every 5 min (the 08:10
-     auction read: value areas, overnight, THE LINE, scenarios, level ladder). Display only; nothing here is a signal. -->
+     auction read: value areas, overnight, THE LINE, scenarios, level ladder).
+     2026-12-17: absorption-at-a-wall alert (Mithil: "we need to see alert or live action") - es_live.json "absorb"
+     (strategies/wall_absorption.py in es_stream): gold band = watching (sellers / buyers soaked up at a wall, extreme
+     holding), green ▲ / red ▼ = ALERT (price back off the extreme, the other side trapped), orange ✕ = it failed.
+     The alert itself goes to Telegram; this page only shows it. -->
 <style>
 :root{--bg:#06162b;--ink:#F2F6FA;--dim:#C9D4E0;--grid:#12304f;--up:#4a90e2;--dn:#f2b632;--buy:#3d8fe0;--sell:#d64545;
 --gpos:#1fbf5a;--gneg:#e8312a;--font:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
@@ -21,7 +25,7 @@
 .seg button:last-child{border-right:0}.seg button[aria-pressed=true]{background:#2b4a70;color:#fff}
 .lab{color:var(--dim);font:600 13px var(--font)}
 .chip{border:1px solid #33506f;border-radius:6px;padding:4px 9px;font:600 13px var(--font);background:#0e2440;color:var(--ink)}
-.chip.ok{border-color:#2f8f5b}.chip.warn{border-color:#d99a1f;color:#ffd27a}.chip.bad{border-color:#d64545;color:#ff9a9a}
+.chip.ok{border-color:#2f8f5b}.chip.abs{border-color:#ffd27a;color:#ffd27a;background:#2a2410}.chip.warn{border-color:#d99a1f;color:#ffd27a}.chip.bad{border-color:#d64545;color:#ff9a9a}
 a.chip{text-decoration:none}
 .panes{flex:1;display:flex;min-height:0}
 .pane{flex:1;display:flex;flex-direction:column;min-width:0;border-right:1px solid var(--grid)}
@@ -48,6 +52,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
     <span class="seg" id="segLay" title="Which lines to draw"><button data-v="opt" aria-pressed="true">Options</button><button data-v="auc" aria-pressed="true">Auction</button></span>
     <span class="chip" id="cEs">ES stream …</span><span class="chip" id="cSpx">SPX map …</span><span class="chip" id="cNdx">NDX …</span>
     <span class="chip" id="cBasis">basis …</span>
+    <span class="chip" id="cAbs" title="Absorption at a wall: heavy selling (buying) at the lows (highs) right at a put (call) wall, the extreme holds, price comes back = those sellers (buyers) are trapped. Gold band on the chart = watching; ▲ / ▼ = alert (also sent to Telegram); ✕ = failed (price went through the wall).">Absorption …</span>
     <a class="chip" href="auction.html" target="_blank" rel="noopener" title="The 08:10 morning auction and options read (static page)">Morning read ↗</a>
     <a class="chip" href="auction.html#value-es" target="_blank" rel="noopener" title="Where the value went: the last cash session against the 30 before it - nodes, thinnest price, zone filled, POC move rank, rally given back, half-hour facilitation, TTWD tells, what SPX options did (built 08:10)">Where the value went ↗</a>
   </div>
@@ -78,12 +83,22 @@ async function poll(){
  chips();heads();draw();
 }
 function chip(id,txt,cls){const c=document.getElementById(id);c.textContent=txt;c.className="chip "+(cls||"");}
+function absTxt(){
+ const A=(S.L||{}).absorb||{},ev=[],wt=[];
+ for(const m of ["ES","NQ"]){const a=A[m]||{};(a.events||[]).forEach(e=>ev.push([m,e]));(a.watch||[]).filter(w=>w.state==="armed").forEach(w=>wt.push([m,w]));}
+ if(wt.length)return [`Watching: ${wt.map(([m,w])=>`${m} ${w.side} wall ${f0(w.wall)}`).join(", ")}`,"abs"];
+ const c=ev.filter(([,e])=>e.kind==="confirmed");
+ if(!c.length)return ["Absorption: none today",""];
+ const [m,e]=c[c.length-1],f=ev.some(([mm,x])=>mm===m&&x.kind==="failed"&&x.wall===e.wall);
+ return [`Absorption ${c.length}: last ${m} ${e.side} wall ${f0(e.wall)} ${String(e.ts).slice(0,5)}${f?" ✕ failed":" ✓"}`,f?"bad":"ok"];
+}
 function chips(){
  const L=S.L||{};const st=L.status||(S.err?"no file":"…");
  chip("cEs","ES stream: "+st+(L.asof?" "+L.asof.slice(11,19):""),st==="live"?"ok":(String(st).startsWith("Schwab")||S.err?"bad":"warn"));
  const sp=(L.opt||{}).SPX||{};chip("cSpx","SPX map "+(sp.asof?sp.asof.slice(11,16):"–"),sp.found?"ok":"warn");
  const nd=(L.opt||{}).NDX||{};const a=nd.age_s;
  chip("cNdx","NDX "+(a==null?"–":(a<90?Math.round(a)+" s old":Math.round(a/60)+" min old")),a==null?"warn":a<=60?"ok":a<=300?"warn":"bad");
+ const [at,ac]=absTxt();chip("cAbs",at,ac);
  const b=L.basis||{};chip("cBasis","ES−SPX "+(b.ES==null?"–":(b.ES>=0?"+":"")+b.ES.toFixed(1))+" · NQ−NDX "+(b.NQ==null?"–":(b.NQ>=0?"+":"")+b.NQ.toFixed(1)));
 }
 function mkt(m){return ((S.A||{}).markets||{})[m]||{};}
@@ -196,6 +211,19 @@ function drawPane(m){
  // gamma numbers last, on a dark backing, so level lines never cross them
  x.font="600 11px system-ui";for(const [t,pos,y] of gLab){const w=x.measureText(t).width+6,x0=pos?mid-3-w:mid+3;
   x.fillStyle="rgba(6,22,43,.9)";x.fillRect(x0,y-7,w,14);x.fillStyle="#e8eef5";x.fillText(t,x0+3,y+4);}
+ // 2026-12-17 absorption: gold band while watching, ▲ / ▼ at each alert, ✕ where it failed
+ const AB=(((S.L||{}).absorb||{})[m])||{};
+ for(const w of (AB.watch||[])){if(w.state!=="armed"||w.ext==null||w.wall==null)continue;
+  const y1=Y(Math.max(w.ext,w.wall)-shift),y2=Y(Math.min(w.ext,w.wall)-shift);x.fillStyle="rgba(255,210,122,.28)";x.fillRect(0,y1-3,chartW,Math.max(6,y2-y1+6));
+  x.fillStyle="#ffd27a";x.font="700 14px system-ui";x.fillText(`WATCHING: ${w.side==="put"?"sellers":"buyers"} soaked up at the ${w.side} wall (${w.book})`,8,Math.max(top+14,y1-8));}
+ const tIdx=t=>{const hm=String(t).slice(0,5);let k=-1;C.forEach((c,i)=>{if(c.t<=hm)k=i;});return k;};
+ for(const e of (AB.events||[])){const i=tIdx(e.ts);if(i<0||e.px==null)continue;const cx=i*bw+bw/2,yy=Y(e.px-shift),put=e.side==="put";
+  x.lineWidth=2;
+  if(e.kind==="failed"){x.strokeStyle="#ff9f43";x.beginPath();x.moveTo(cx-8,yy-8);x.lineTo(cx+8,yy+8);x.moveTo(cx+8,yy-8);x.lineTo(cx-8,yy+8);x.stroke();}
+  else{x.fillStyle=put?"#1fbf5a":"#e8312a";x.strokeStyle="#fff";x.beginPath();
+   if(put){x.moveTo(cx,yy+4);x.lineTo(cx-10,yy+22);x.lineTo(cx+10,yy+22);}else{x.moveTo(cx,yy-4);x.lineTo(cx-10,yy-22);x.lineTo(cx+10,yy-22);}
+   x.closePath();x.fill();x.stroke();x.fillStyle="#ffd27a";x.font="700 13px system-ui";x.fillText("ABSORBED "+String(e.ts).slice(0,5),Math.min(cx+12,chartW-110),put?yy+20:yy-10);}
+  x.lineWidth=1;}
  // labels (2026-12-17): groups of tags that would overlap are spread evenly around the middle of their lines
  // (half above, half below), then kept inside the chart - each tag stays next to its own line
  const GAP=20,ys=spread(vis.map(l=>Y(l.y)),GAP,top+10,bot-10);
@@ -236,7 +264,10 @@ function niceStep(r){const raw=r/6,p=Math.pow(10,Math.floor(Math.log10(raw))),n=
   const i=Math.floor((e.clientX-r.left)/h.bw),c=h.C[i];
   const px=e.clientX-r.left;let lg="";if(h.lad&&px>=h.xL&&px<=h.xL+h.ladW&&h.lad.length){const q=h.lad.reduce((a,b)=>Math.abs(b[0]-p)<Math.abs(a[0]-p)?b:a);
    lg=`<br>dealer gamma at strike ${f0(q[0]-(h.kb||0))}: ${fmtG(q[1])} (${q[1]>=0?"long - leans against moves":"short - adds to moves"})`;}
-  tip.innerHTML=`<b>${m} ${f2(p)}</b>`+(c&&e.clientX-r.left<h.chartW?`<br>${c.t} O ${f2(c.o)} H ${f2(c.h)} L ${f2(c.l)} C ${f2(c.c)}<br>volume ${f0(c.v)}`:"")+lg+(near?"<br>"+near:"");
+  const ab=((((S.L||{}).absorb||{})[m]||{}).events||[]).filter(v=>c&&String(v.ts).slice(0,5)>=c.t&&(!h.C[i+1]||String(v.ts).slice(0,5)<h.C[i+1].t))
+   .map(v=>v.kind==="failed"?`<b style="color:#ff9f43">FAILED ${String(v.ts).slice(0,5)}</b>: traded ${f2(v.px)}, through the ${v.side} wall ${f2(v.wall)}`
+   :`<b style="color:#ffd27a">ABSORBED ${String(v.ts).slice(0,5)}</b> at the ${v.side} wall ${f2(v.wall)} (${IDX[m]} ${f0(v.idx)}, ${v.book})<br>~${f0(v.net)} net ${v.side==="put"?"sold at the low":"bought at the high"} ${f2(v.ext)} (${Math.round(v.share*100)}% of the volume there), held, back to ${f2(v.px)}<br>wrong if ${f2(v.invalid)} trades`).join("<br>");
+  tip.innerHTML=`<b>${m} ${f2(p)}</b>`+(c&&e.clientX-r.left<h.chartW?`<br>${c.t} O ${f2(c.o)} H ${f2(c.h)} L ${f2(c.l)} C ${f2(c.c)}<br>volume ${f0(c.v)}`:"")+lg+(near?"<br>"+near:"")+(ab?"<br>"+ab:"");
   tip.style.display="block";tip.style.left=Math.min(innerWidth-350,e.clientX+14)+"px";tip.style.top=(e.clientY+12)+"px";});
  cv.addEventListener("mouseleave",()=>tip.style.display="none");});
 addEventListener("resize",()=>draw());
