@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Date, DateTime, Float, Integer, String, UniqueConstraint
+from sqlalchemy import Boolean, Date, DateTime, Float, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from trading_intel.memory.models import Base
@@ -57,6 +57,10 @@ class PosPackage(Base):
     roll_key: Mapped[str | None] = mapped_column(String(96))      # the other half of a roll
     source: Mapped[str] = mapped_column(String(16), default="convex_tape")
     ingested_at: Mapped[datetime | None] = mapped_column(DateTime)  # naive Eastern
+    # 2026-12-19 (0113): source 'structure' rows = whole packages (fly / condor / ratio / iron / calendar ...);
+    # legs = JSON [[root, expiry, strike, cp, lots, vwap, sign]], position_key links adds / closes of one structure.
+    legs: Mapped[str | None] = mapped_column(Text)
+    position_key: Mapped[str | None] = mapped_column(String(200), index=True)
 
 
 class DecayLineMark(Base):

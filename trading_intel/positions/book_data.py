@@ -167,7 +167,8 @@ SELECT root, expiry, strike, cp,
 def load_packages(session: Session, d: date) -> list[dict]:
     q = text(
         "SELECT pkg_key, structure, cp, dear_root, dear_expiry, dear_strike, cheap_root, cheap_expiry, "
-        "cheap_strike, lots, net, side, action FROM pos_packages WHERE symbol = 'SPX' AND trade_date = :d"
+        "cheap_strike, lots, net, side, action FROM pos_packages WHERE symbol = 'SPX' AND trade_date = :d "
+        "AND (source IS NULL OR source <> 'structure')"
     )
     try:
         rows = [dict(r._mapping) for r in session.execute(q, {"d": d})]

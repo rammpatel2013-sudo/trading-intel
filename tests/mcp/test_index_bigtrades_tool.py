@@ -1,4 +1,4 @@
-"""index_bigtrades_tool: same-second merge, size-matched structures, financing rule (2026-11-21)."""
+"""index_bigtrades_tool: same-second merge, structures on a whole-number size ratio, financing rule (2026-11-21, 12/19)."""
 from __future__ import annotations
 
 from datetime import date, datetime
@@ -57,3 +57,17 @@ def test_size_matched_roll_stays_a_structure(session: Session):
                                            (0.75, 400, True), (0.6, 400, False)])
 def test_financing_rule(delta, dte, fin):
     assert _is_financing("P" if delta < 0 else "C", delta, dte) is fin
+
+
+def test_fly_1_2_1_is_one_structure_and_dust_leg_is_loose(session: Session):
+    """2026-12-19: the Dec 31 7200/7250/7300 call fly (1,700 / 3,400 / 1,700 on 12/14) was dropped by the old
+    'every leg within 75%' rule; a 3-lot 0DTE call glued into the vendor group is a loose print."""
+    d31, d14 = date(2026, 12, 31), date(2026, 12, 14)
+    for k, size, px in ((7200.0, 1700, 45.02), (7250.0, 3400, 30.17), (7300.0, 1700, 19.07)):
+        _p(session, 101, d31, k, "C", size, px, 0.3, "fly", side="buy")
+    _p(session, 101, d14, 7010.0, "C", 3, 9.0, 0.5, "fly", side="buy")
+    session.commit()
+    out = ibt.get_index_bigtrades(session, trade_date=DAY.isoformat())
+    s = out["structures"]
+    assert len(s) == 1 and s[0]["n_legs"] == 3 and s[0]["strikes"] == [7200.0, 7250.0, 7300.0]
+    assert any(o["strike"] == 7010.0 for o in out["outrights"])

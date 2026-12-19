@@ -58,8 +58,20 @@ def _row(p: TasPrint) -> dict[str, Any]:
 
 #: rows read before merging; the merged list is cut to ``limit`` afterwards.
 _FETCH = 3000
-#: legs of one structure must trade within this size ratio (else they are separate trades).
-_SIZE_MATCH = 0.75
+#: 2026-12-19: a leg under this share of the structure's biggest leg is a loose print (listed as an outright).
+#: Replaces the old rule "every leg within 75% of the biggest", which threw every 1:2:1 fly and 1x2 ratio out of the
+#: structures (the Dec 31 7200/7250/7300 fly, 1,700 x 3,400 x 1,700 on 12/14, $21M, never showed).
+_DUST = 0.05
+#: ... and the other legs must sit on a small whole-number ratio of the smallest leg (n/m, n and m 1-4, within 3%):
+#: keeps 1:1 spreads, 1:2:1 flies, 1x2 / 2x3 ratios; a leg glued on by the vendor group (11/17: 13,113 7,500P sale
+#: vs an unrelated 4,576 7,320C, 2.87x) is not one trade.
+_RATIO_TOL = 0.03
+_RATIOS = sorted({n / m for n in range(1, 5) for m in range(1, 5)})
+
+
+def _on_ratio(size: float, base: float) -> bool:
+    r = size / base if base else 0.0
+    return any(abs(r - q) <= _RATIO_TOL * q for q in _RATIOS)
 
 
 def _fin(p: TasPrint) -> bool:
@@ -117,8 +129,15 @@ def _structures(blocks: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], lis
     structures: list[dict[str, Any]] = []
     outrights: list[dict[str, Any]] = []
     for legs in comps.values():
-        sizes = [l["size"] for l in legs]
-        if len(legs) < 2 or min(sizes) < _SIZE_MATCH * max(sizes):
+        mx = max(l["size"] for l in legs)
+        loose = [l for l in legs if l["size"] < _DUST * mx]
+        legs = [l for l in legs if l["size"] >= _DUST * mx]
+        if legs:
+            base = min(l["size"] for l in legs)
+            loose += [l for l in legs if not _on_ratio(l["size"], base)]
+            legs = [l for l in legs if _on_ratio(l["size"], base)]
+        outrights.extend(loose)
+        if len(legs) < 2:
             outrights.extend(legs)
             continue
         legs_sorted = sorted(legs, key=lambda x: (x["expiry"] or "", x["strike"] or 0.0))

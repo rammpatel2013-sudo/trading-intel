@@ -289,3 +289,14 @@ def test_spx_prints_from_1000_dollars_are_kept(session: Session) -> None:
     tas_capture_job.run(session, _StubSource(df), settings=_settings(), force=True)
     rows = _rows(session)
     assert [(r.strike, r.size) for r in rows] == [(5900.0, 10)]
+
+
+def test_keeps_the_prints_own_quote(session: Session) -> None:
+    """2026-12-19 (0113): bid_price / ask_price at the print are stored, not only turned into quote_loc."""
+    df = _raw_tape()
+    df["bid_price"] = [2.40, 0.05, 4.9]
+    df["ask_price"] = [2.50, 0.15, 5.1]
+    tas_capture_job.run(session, _StubSource(df), settings=_settings(), force=True)
+    r = _rows(session)[0]
+    assert (r.bid, r.ask, r.quote_loc) == (2.40, 2.50, "at_ask")
+    tas_capture_job.run(session, _StubSource(_raw_tape()), settings=_settings(), force=True)  # no quote columns: fine

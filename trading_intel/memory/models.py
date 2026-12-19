@@ -1159,6 +1159,10 @@ class TasPrint(Base):
     quote_loc: Mapped[str | None] = mapped_column(String(8))
     spread_leg: Mapped[bool | None] = mapped_column(Boolean)
     source: Mapped[str] = mapped_column(String(32), default="convex")
+    # 2026-12-19 (0113): the print's own quote at trade time (vendor bid_price / ask_price) - was read only to
+    # set quote_loc and dropped. Gives every leg of a package its exact mid at the print, any strike.
+    bid: Mapped[float | None] = mapped_column(Float)
+    ask: Mapped[float | None] = mapped_column(Float)
 
 
 class TasSessionFlow(Base):

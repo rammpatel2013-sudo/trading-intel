@@ -245,6 +245,8 @@ def _row_record(
         "is_financing": _is_financing(cp, delta, dte),
         "leg_group": None,  # filled by _assign_leg_groups over the whole poll
         "quote_loc": quote_loc(price, _f(row.get("bid_price")), _f(row.get("ask_price"))),
+        "bid": _f(row.get("bid_price")),   # 2026-12-19: keep the quote at the print (package mid, any strike)
+        "ask": _f(row.get("ask_price")),
         "spread_leg": _flag(row.get("spread_leg")),
         "source": source,
     }
