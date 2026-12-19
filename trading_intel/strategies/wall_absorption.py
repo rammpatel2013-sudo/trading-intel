@@ -21,6 +21,9 @@ THE PATTERN (at a low; a high is the mirror)
 Buy / sell comes from the Schwab 1-second feed (rough: each second's lumped volume goes to the side its last trade sat
 on; no true footprint). Cash session only (09:30-16:00 ET). Pure Python except ``record``. Only ``strategies/``
 modules write to ``signals`` (CLAUDE.md rule 4) - signal_type ``wall_absorption`` (kept so history stays in one place).
+2026-12-18 night: hitting-side share 60% -> 55% (Mithil). Replay 12/11-12/18: ES 7 alerts / 5 won -> 9 / 6
+(added 12/14 12:16 won +31/-0.75, 12/16 12:47 lost; 12/16 14:03 now 13:57), NQ 5 / 1 -> 6 / 2 (added 12/14 12:01 won).
+The 12/18 09:34 low at the 12/17 POC still does not fire: a fast drop and V-turn (range 1.6x normal), not a stall.
 Side names: "low" = absorption at a low (bullish), "high" = at a high (bearish).
 Record: project doc claude/absorption-put-wall-20261217.md.
 """
@@ -45,7 +48,7 @@ class Params:
     near: float         # the extreme sits within this of the level
     fail: float         # a 5-minute close this far beyond the level counts against it
     vol_x: float = 1.5  # 5-minute volume vs normal for the time of day
-    min_share: float = 0.60
+    min_share: float = 0.55   # 2026-12-18 Mithil 'yes' (was 0.60): replay 12/11-12/18 ES 9 alerts 6 won, NQ 6 / 2
     ext_rows: int = 2
     range_x: float = 1.2
     turn_rows: int = 2

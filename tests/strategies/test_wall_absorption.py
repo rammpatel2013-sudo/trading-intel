@@ -123,3 +123,13 @@ def test_normal_5m_from_15m_bars():
             bars.append({"ts": t, "volume": 9000.0, "high": 10.0, "low": 0.0})
     n = wa.normal_5m(bars, DAY)
     assert n["days"] == 7 and n["vol"][570] == 3000.0 and round(n["rng"][570], 2) == 5.77
+
+
+def test_share_threshold_is_55pct():
+    """2026-12-18 night (Mithil 'yes'): the hitting side needs 55% at the extreme, no longer 60%."""
+    assert wa.PARAMS["ES"].min_share == 0.55 and wa.PARAMS["NQ"].min_share == 0.55
+    t0 = datetime(2026, 12, 18, 11, 0)
+    _, evs = _run(_tape(t0, _absorb_path(), sell_share=0.58))     # 58% sellers: alerts now
+    assert [e["kind"] for e in evs] == ["confirmed"]
+    _, evs = _run(_tape(t0, _absorb_path(), sell_share=0.52))     # 52%: still no alert
+    assert evs == []
