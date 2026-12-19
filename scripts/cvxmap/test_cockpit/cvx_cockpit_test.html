@@ -143,7 +143,7 @@ body.phone #tabLedger{grid-template-rows:auto 1fr}
 #tabPremium{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);grid-template-rows:auto minmax(320px,1fr) auto auto;min-height:0;overflow:auto}
 #premReadPane{grid-column:1/-1;display:block;height:auto;max-height:32vh;overflow:auto}
 #premBigPane{grid-column:1/-1;display:block;height:auto}
-#premDayPane{grid-column:1/-1;display:block;height:auto;overflow:visible;min-height:420px}.pnbox{position:relative;padding:4px 12px 0}#premDayOld[hidden],#premDayNew[hidden]{display:none}#premDayN{width:100%;height:560px;display:block;cursor:crosshair}.pnleg{font-size:15px;color:#E6EDF5;margin:2px 0 4px}.pnleg i{display:inline-block;width:22px;height:5px;vertical-align:middle;margin:0 6px 0 12px}.pnguide{position:absolute;top:4px;bottom:28px;width:1px;background:#ffffff70;pointer-events:none}.pntip{position:absolute;top:8px;background:#0F1B30F2;border:1px solid #3A5378;border-radius:8px;padding:8px 11px;font-size:14px;line-height:1.5;color:#E6EDF5;pointer-events:none;white-space:nowrap;z-index:3}.pntip b{color:#fff}.pntip b.up,.pdread b.up{color:#58D68D}.pntip b.dn,.pdread b.dn{color:#FF7B72}.premday{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:4px 12px 0}.pdbox{min-width:0}.pdbox canvas{width:100%;height:320px;display:block}.pdt{font-size:14px;color:#fff;font-weight:600;margin:2px 0 4px}.pdt span{color:#9DB0CA;font-weight:400}.pdread{padding:6px 12px 10px;font-size:14px;line-height:1.5;color:#E6EDF5}.pdread b{color:#fff}
+#premDayPane{grid-column:1/-1;display:block;height:auto;overflow:visible;min-height:420px}.pnbox{position:relative;padding:4px 12px 0}#premDayOld[hidden],#premDayNew[hidden],#premDayRiv[hidden]{display:none}#premDayRv{width:100%;height:640px;display:block;cursor:crosshair}.rvbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0 6px}.rvbar input[type=range]{flex:1;min-width:160px;accent-color:#39D7FF}.rvb{background:#14253D;color:#E6EDF5;border:1px solid #3A5378;border-radius:6px;padding:5px 12px;font-size:14px;font-weight:600;cursor:pointer}.rvb:hover{border-color:#39D7FF}.rvclk{font-size:18px;font-weight:700;color:#39D7FF;min-width:64px;text-align:center}.rvtiles{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 6px}.rvtile{background:#0F1B30;border:1px solid #23395A;border-bottom:3px solid var(--rc,#23395A);border-radius:8px;padding:4px 12px;font-size:13px;color:#B9C7D8;min-width:120px}.rvtile b{display:block;font-size:21px;color:#fff;font-variant-numeric:tabular-nums}.rvtile b.up{color:#58D68D}.rvtile b.dn{color:#FF7B72}#premDayN{width:100%;height:560px;display:block;cursor:crosshair}.pnleg{font-size:15px;color:#E6EDF5;margin:2px 0 4px}.pnleg i{display:inline-block;width:22px;height:5px;vertical-align:middle;margin:0 6px 0 12px}.pnguide{position:absolute;top:4px;bottom:28px;width:1px;background:#ffffff70;pointer-events:none}.pntip{position:absolute;top:8px;background:#0F1B30F2;border:1px solid #3A5378;border-radius:8px;padding:8px 11px;font-size:14px;line-height:1.5;color:#E6EDF5;pointer-events:none;white-space:nowrap;z-index:3}.pntip b{color:#fff}.pntip b.up,.pdread b.up{color:#58D68D}.pntip b.dn,.pdread b.dn{color:#FF7B72}.premday{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:4px 12px 0}.pdbox{min-width:0}.pdbox canvas{width:100%;height:320px;display:block}.pdt{font-size:14px;color:#fff;font-weight:600;margin:2px 0 4px}.pdt span{color:#9DB0CA;font-weight:400}.pdread{padding:6px 12px 10px;font-size:14px;line-height:1.5;color:#E6EDF5}.pdread b{color:#fff}
 body.phone .premday{grid-template-columns:1fr}
 #premLinesPane{overflow:auto}
 #premMinPane .body{position:relative;min-height:0}#premMinPane canvas{width:100%;height:100%;display:block}
@@ -1614,9 +1614,9 @@ body.phone #tabDtrade .dtgrid{grid-template-columns:1fr}
     <section class="pane" id="premReadPane"><div class="phead"><h2>Premium read</h2><span class="hint">signed premium only &middot; regular hours &middot; where today&rsquo;s money actually went (key $)</span></div><div class="premread" id="premRead"></div><div class="premtot" id="premTotals"></div></section>
     <section class="pane" id="premLinesPane"><div class="phead"><h2>Premium lines</h2><span class="hint">top 6 strikes a side by total $ &middot; solid edge = mostly bought &middot; dashed = mostly sold &middot; click to open the strike</span></div><div id="premLines"></div></section>
     <section class="pane" id="premMinPane"><div class="phead"><h2>By the minute</h2><span class="hint">calls up &middot; puts down &middot; shared scale &middot; dashed guide = big-minute cutoff (top 5%, $0.85m floor)</span></div><div class="body"><canvas id="premMinC"></canvas></div></section>
-    <section class="pane" id="premDayPane"><div class="phead"><h2>Through the day</h2><div class="seg" role="group" id="premDayVSeg" title="Net flow = one line for where the last hour's net trading sits, coloured by which way it leans, with the Map's vanna flip and dealer gamma at price. Totals = the running bought / sold totals and the tilt."><button data-v="net" aria-pressed="true">Net flow</button><button data-v="tot" aria-pressed="false">Totals</button></div><div class="seg" role="group" id="premDaySeg" title="Count dollars of premium or number of contracts"><button data-v="usd" aria-pressed="true">$ premium</button><button data-v="n" aria-pressed="false">Contracts</button></div><div class="seg" role="group" id="premSideSeg" title="Who decides buy vs sell — the same setting as the Flow tab. Quote = last price vs the minute's bid/ask (stale or at-mid trades left unsigned). Trade tag = each trade's own buy/sell tag. Per trade = at the ask buy, at the bid sell, in between by the tick rule."><button data-v="cockpit" aria-pressed="true">Side: Quote</button><button data-v="convex" aria-pressed="false">Trade tag</button><button data-v="trade" aria-pressed="false">Per trade</button></div><span class="hint" id="premDayHint">running totals from 9:30 &middot; unsigned trades left out</span></div>
+    <section class="pane" id="premDayPane"><div class="phead"><h2>Through the day</h2><div class="seg" role="group" id="premDayVSeg" title="Net flow = one line for where the last hour's net trading sits, coloured by which way it leans, with the Map's vanna flip and dealer gamma at price. Totals = the running bought / sold totals and the tilt. River = each strike's money drawn as a line into price, with buyer / seller dots and net bars; play it back through the day."><button data-v="net" aria-pressed="true">Net flow</button><button data-v="tot" aria-pressed="false">Totals</button><button data-v="riv" aria-pressed="false">River</button></div><div class="seg" role="group" id="premDaySeg" title="Count dollars of premium or number of contracts"><button data-v="usd" aria-pressed="true">$ premium</button><button data-v="n" aria-pressed="false">Contracts</button></div><div class="seg" role="group" id="premSideSeg" title="Who decides buy vs sell — the same setting as the Flow tab. Quote = last price vs the minute's bid/ask (stale or at-mid trades left unsigned). Trade tag = each trade's own buy/sell tag. Per trade = at the ask buy, at the bid sell, in between by the tick rule."><button data-v="cockpit" aria-pressed="true">Side: Quote</button><button data-v="convex" aria-pressed="false">Trade tag</button><button data-v="trade" aria-pressed="false">Per trade</button></div><span class="hint" id="premDayHint">running totals from 9:30 &middot; unsigned trades left out</span></div>
       <div class="pnbox" id="premDayNew"><div class="pnleg"><i style="background:#fff;margin-left:0"></i>SPX<i style="background:#F2B632"></i>vanna flip (Map, 0DTE, OI + volume)<i style="background:#34D17A"></i><i style="background:#FF4D4D;margin-left:0"></i>net flow line: where the last hour's net trading sits &middot; green = customers lean long (bullish), red = lean short</div><canvas id="premDayN"></canvas><div class="pnguide" id="premDayG" hidden></div><div class="pntip" id="premDayT" hidden></div></div>
-      <div class="premday" id="premDayOld"><div class="pdbox"><div class="pdt">Who did what <span>&mdash; calls bought / sold, puts bought / sold</span></div><canvas id="premDayA"></canvas></div><div class="pdbox"><div class="pdt">The tilt <span>&mdash; bullish minus bearish, net delta, and SPX</span></div><canvas id="premDayB"></canvas></div></div><div class="pdread" id="premDayRead"></div></section>
+      <div class="premday" id="premDayOld"><div class="pdbox"><div class="pdt">Who did what <span>&mdash; calls bought / sold, puts bought / sold</span></div><canvas id="premDayA"></canvas></div><div class="pdbox"><div class="pdt">The tilt <span>&mdash; bullish minus bearish, net delta, and SPX</span></div><canvas id="premDayB"></canvas></div></div><div class="pnbox" id="premDayRiv" hidden><div class="rvbar"><button id="rvPlay" class="rvb" title="Play the session from 9:30">&#9654; Play</button><div class="seg" role="group" id="rvSpdSeg" title="Replay speed: minutes of the session per second"><button data-v="1" aria-pressed="false">1&times;</button><button data-v="5" aria-pressed="true">5&times;</button><button data-v="20" aria-pressed="false">20&times;</button></div><input type="range" id="rvT" min="570" max="960" step="1" value="960" aria-label="Replay time"><span class="rvclk" id="rvClock">live</span><button id="rvLive" class="rvb" title="Back to the live minute">Live</button></div><div class="rvtiles" id="rvTiles"></div><div class="pnleg"><i style="background:#34D17A;margin-left:0"></i>buyer side (call bought / put sold)<i style="background:#FF4D4D"></i>seller side (call sold / put bought)<i style="background:#8E9AAB"></i>side not sure (kept)<i style="background:#F2B632"></i>vanna flip<i style="background:#C59BFF"></i>walls &middot; dot size = money &middot; bars = net since 9:30</div><canvas id="premDayRv"></canvas><div class="pntip" id="premDayRvT" hidden></div></div><div class="pdread" id="premDayRead"></div></section>
     <section class="pane" id="premBigPane"><div class="phead"><h2>Big minutes</h2><span class="hint">minutes in the top 5% for their own side</span></div><div class="prembig" id="premBig"></div></section>
   </main>
   <main id="tabDensity" class="tab" hidden>
@@ -2074,7 +2074,7 @@ body.phone #tabDtrade .dtgrid{grid-template-columns:1fr}
           <dt>By the minute</dt><dd>Call dollars up, put dollars down, minute by minute. Dashed guide = the big-minute cut-off.</dd>
           <dt>Big minutes</dt><dd>Minutes in the top 5% for their own side.</dd>
           <dt>Through the day &mdash; Net flow (default)</dt><dd>One picture of the session. <b>White</b> = SPX. <b>Net flow line</b> = where the last hour&rsquo;s net option trading sits (strikes weighted by contracts bought minus sold). Its <b>colour is the direction</b>: <b class="up">green</b> = customers lean long (bullish delta), <b class="dn">red</b> = they lean short. <b>Gold</b> = the Map&rsquo;s vanna flip for each past minute (0DTE book, OI + today&rsquo;s volume &mdash; the same number the Map shows). <b>Strip</b> = each 15 minutes, the share customers <b>sold</b>: red = sold more, green = bought more. <b>Bottom</b> = dealer gamma at price: above zero dealers are long gamma and calm moves, below zero they are short and moves can run. Why a &ldquo;sold&rdquo; day can be green: selling puts under price is a bullish bet (12/17: 53% sold, line green, price pinned up into the flip). Fri 12/11: the line turned red about 2 hours before dealers flipped short gamma and the flip fell under price. Tap or hover the chart for each minute&rsquo;s numbers. Follows the Side and $ / Contracts settings. Display only.</dd>
-          <dt>Through the day &mdash; Totals</dt><dd><b>Who did what</b>: running totals since 9:30 of calls bought, calls sold, puts bought and puts sold (solid = bought, dashed = sold). <b>The tilt</b>: bullish minus bearish (white, green above zero, red below) and customers&rsquo; net delta (yellow dashed), both on their own scale with zero lined up, plus SPX in grey. <b>$ premium / Contracts</b> switches the unit. When price moves a lot but the tilt stays near zero, the move is not coming from option buying.</dd>
+          <dt>Through the day &mdash; River</dt><dd>Each strike&rsquo;s money drawn as a line flowing into the price box &mdash; the 0DTE flow replay view (idea: Judah Rhodie). Strikes run down the left in rows (each strike goes to the nearest row; the row size is shown under the chart). A row&rsquo;s line is <b class="up">green</b> when buyer-side money leads there since 9:30 (calls bought or puts sold) and <b class="dn">red</b> when seller-side money leads (calls sold or puts bought); thicker = bigger. <b>Dots</b> = the last 30 minutes of trading, one per minute and strike, riding the lines toward price (newest nearest price); size = money; <b>grey</b> = side not sure &mdash; kept, never dropped. <b>Bars</b> on the right = each row&rsquo;s net since 9:30. Dashed lines = today&rsquo;s call / put walls (0DTE, house rule: call wall at or above price, put wall at or below) and the vanna flip at that minute. Bottom = price with the day&rsquo;s high and low. <b>Play</b> replays the session (1&times; / 5&times; / 20&times; = minutes per second), the slider jumps to any minute, <b>Live</b> goes back to now. Tiles = calls and puts traded, buyer minus seller side, side not sure, high / low at that minute. Tap a dot or a bar for its numbers. Follows the Side and $ / Contracts settings. A picture of who traded where, not a signal. Display only.</dd><dt>Through the day &mdash; Totals</dt><dd><b>Who did what</b>: running totals since 9:30 of calls bought, calls sold, puts bought and puts sold (solid = bought, dashed = sold). <b>The tilt</b>: bullish minus bearish (white, green above zero, red below) and customers&rsquo; net delta (yellow dashed), both on their own scale with zero lined up, plus SPX in grey. <b>$ premium / Contracts</b> switches the unit. When price moves a lot but the tilt stays near zero, the move is not coming from option buying.</dd>
         </dl>
 
         <h4>On different days</h4>
@@ -2680,7 +2680,7 @@ st.bubRidge=load("bubRidge","0")==="1";
 st.bubBg=load("bubBg","off"); if(!["off","gamma","oi"].includes(st.bubBg)) st.bubBg="off";
 st.bubOpa=Math.max(10,Math.min(100,+load("bubOpa","85")||85));
 st.seqOn=load("seqOn","1")!=="0"; st.seqSnd=load("seqSnd","0")==="1";
-st.premDayU=load("premDayU","usd"); st.premDayV=load("premDayV","net"); st.volEdge=load("volEdge","1")!=="0"; st.volCol=load("volCol","cp"); st.volWin=load("volWin","day"); if(!["5","15","30","day"].includes(st.volWin)) st.volWin="day"; st.volCol30=load("volCol30","cp"); st.volColD=load("volColD","cp"); st.coneAm=load("coneAm","1")!=="0"; st.coneLive=load("coneLive","1")!=="0"; st.gapOn=load("gapOn","1")!=="0"; st.mapLed=load("mapLed","0")==="1"; st.zoomOn=load("zoomOn","0")==="1"; st.zoomW=+load("zoomW","50")||50; st.zoomT=load("zoomT","rth"); st.zoomOff=0;
+st.premDayU=load("premDayU","usd"); st.premDayV=load("premDayV","net"); st.rvSpd=load("rvSpd","5"); st.volEdge=load("volEdge","1")!=="0"; st.volCol=load("volCol","cp"); st.volWin=load("volWin","day"); if(!["5","15","30","day"].includes(st.volWin)) st.volWin="day"; st.volCol30=load("volCol30","cp"); st.volColD=load("volColD","cp"); st.coneAm=load("coneAm","1")!=="0"; st.coneLive=load("coneLive","1")!=="0"; st.gapOn=load("gapOn","1")!=="0"; st.mapLed=load("mapLed","0")==="1"; st.zoomOn=load("zoomOn","0")==="1"; st.zoomW=+load("zoomW","50")||50; st.zoomT=load("zoomT","rth"); st.zoomOff=0;
 st.mapCol=load("mapCol","classic"); st.mapScale=load("mapScale","day"); st.speedOn=load("speedOn","0")==="1"; st.smileOn=load("smileOn","0")==="1"; st.clockVar=load("clockVar","0")==="1";
 if(st.tab==="fuse") st.tab="riskp";
 if(!["riskp","flow","orbs","strikes","skew","plan","map","vol","premium","help","density","vix","exposure","ledger","voleod","straddle","constel","risk","tenor","levels","surface","bets","unusual","whales","stock","stages","diverge","jaguar","norseman","esmap","auction","safety","read","vixmap","compass","fuse","focus","desk","dtrade"].includes(st.tab)) st.tab="flow";
@@ -8100,9 +8100,11 @@ function premDayData(se){
   return {U,P};
 }
 function drawPremDay(se){
-  { const net=st.premDayV!=="tot", nw=document.getElementById("premDayNew"), od=document.getElementById("premDayOld"), hn=document.getElementById("premDayHint");
-    if(nw) nw.hidden=!net; if(od) od.hidden=net; { const pn=document.getElementById("premDayPane"); if(pn) pn.style.minHeight=net?"700px":""; } if(hn) hn.innerHTML=net?"line = last 60 min &middot; strip = each 15 min &middot; tap the chart for numbers":"running totals from 9:30 &middot; unsigned trades left out";
-    if(net){ drawPremNet(se); return; } }
+  { const v=st.premDayV==="tot"?"tot":st.premDayV==="riv"?"riv":"net", nw=document.getElementById("premDayNew"), od=document.getElementById("premDayOld"), rv=document.getElementById("premDayRiv"), hn=document.getElementById("premDayHint");
+    if(nw) nw.hidden=v!=="net"; if(od) od.hidden=v!=="tot"; if(rv) rv.hidden=v!=="riv"; if(v!=="riv") rvStop();
+    { const pn=document.getElementById("premDayPane"); if(pn) pn.style.minHeight=v==="net"?"700px":v==="riv"?"820px":""; }
+    if(hn) hn.innerHTML=v==="net"?"line = last 60 min &middot; strip = each 15 min &middot; tap the chart for numbers":v==="riv"?"each strike's money flows into price &middot; dots = last 30 min &middot; Play to replay the day":"running totals from 9:30 &middot; unsigned trades left out";
+    if(v==="net"){ drawPremNet(se); return; } if(v==="riv"){ drawPremRiver(se); return; } }
   const ca=document.getElementById("premDayA"), cb=document.getElementById("premDayB"), rd=document.getElementById("premDayRead"); if(!ca||!cb) return;
   const D=se?premDayData(se):null;
   const A=fitCanvas(ca), B=fitCanvas(cb); A.ctx.clearRect(0,0,A.w,A.h); B.ctx.clearRect(0,0,B.w,B.h);
@@ -8260,6 +8262,137 @@ function premNetRead(D){
       +(g&&g[1]!=null?`<br>Dealer gamma <b class="${g[1]>=0?"up":"dn"}">${(g[1]/1000).toFixed(1)}k ${g[1]>=0?"long":"short"}</b>`:"");
     tip.hidden=false; const pw=cv.parentElement.getBoundingClientRect().width, tw=tip.offsetWidth, cx=x+12;
     tip.style.left=Math.max(4,Math.min(pw-tw-4,cx+tw>pw-4?x-tw-12:cx))+"px"; if(gd){ gd.hidden=false; gd.style.left=x+"px"; } };
+  cv.addEventListener("mousemove",show); cv.addEventListener("mouseleave",hide); cv.addEventListener("touchstart",show,{passive:true}); cv.addEventListener("touchmove",show,{passive:true});
+})();
+/* 2026-12-19 "Through the day - River" (Mithil 12/18 22:42 "I like this video a lot and visual of this" - Judah Rhodie's 0DTE SPX
+   flow view; 12/19 02:46 "yes" to Premium -> Through the day). Display only - no maths changed, no new data: it reads the same
+   signedRows(se) as the rest of the tab (regular hours, the Side setting, $ premium / Contracts).
+   - Strikes run down the left in rows; each row draws a curve into the price box. Colour = that row's net since 9:30
+     (buyer side = call bought or put sold, seller side = call sold or put bought); width = how big.
+   - Dots = minute x strike groups from the last 30 minutes, riding the curves toward price as they age in (newest nearest price).
+     Green = buyer side, red = seller side, grey = side not sure - kept, never dropped (house rule 12/11). Size = money.
+   - Right: net bar per row since 9:30. Bottom: price with the day's high / low. Walls = house rule (ruleWalls: 0DTE + week),
+     vanna flip = the Net flow view's own (the Map's 0DTE book, OI + today's volume) at the replay minute.
+   - Play / slider replay the session; Live returns to the latest minute. */
+const RV={key:null,D:null,T:null,timer:null,draw:null};
+function premRiverData(se){
+  const sr=(typeof signedRows==="function")?signedRows(se):null; if(!sr||!sr.rows.length) return null;
+  const rows=premSessionRows(sr); if(!rows.length) return null;
+  const U=st.premDayU==="n"?"n":"usd", val=r=>U==="n"?r.n:r.prem;
+  const key=st.sym+"|"+se.m+"|"+se.T[se.m-1]+"|"+rows.length+"|"+st.sideSrc+"|"+U;
+  if(RV.key===key) return RV.D;
+  const g=new Map(), cp=new Map(); let t1=RTH_OPEN;
+  for(const r of rows){ if(r.t<RTH_OPEN||r.t>16*60) continue; const v=val(r); if(!(v>0)) continue; t1=Math.max(t1,r.t);
+    const kk=r.t+"|"+r.k; let o=g.get(kk); if(!o){ o={t:r.t,k:r.k,b:0,s:0,u:0}; g.set(kk,o); }
+    if(r.bullish>0) o.b+=v; else if(r.bullish<0) o.s+=v; else o.u+=v;
+    let c=cp.get(r.t); if(!c){ c={C:0,P:0}; cp.set(r.t,c); } c[r.cp]+=v; }
+  const grp=[...g.values()].sort((a,b)=>a.t-b.t), ks=[...new Set(grp.map(o=>o.k))].sort((a,b)=>a-b);
+  let ds=Infinity; for(let i=1;i<ks.length;i++) ds=Math.min(ds,ks[i]-ks[i-1]); if(!isFinite(ds)) ds=1;
+  const px=[]; for(let j=0;j<se.m;j++){ const t=se.T[j]; if(t>=RTH_OPEN&&t<=16*60&&se.spot[j]>0) px.push([t,se.spot[j]]); }
+  const D={U,grp,cp:[...cp.entries()].sort((a,b)=>a[0]-b[0]),px,t1:Math.max(t1,px.length?px[px.length-1][0]:t1),ds};
+  RV.key=key; RV.D=D; return D;
+}
+function rvStep(span,ds){ for(const s of [1,2,5,10,20,50,100,200]) if(s>=ds&&span/s<=13) return s; return 200; }
+function drawPremRiver(se){
+  const cv=document.getElementById("premDayRv"), rd=document.getElementById("premDayRead"), tl=document.getElementById("rvTiles"), sl=document.getElementById("rvT"), ck=document.getElementById("rvClock"); if(!cv) return;
+  RV.se=se; const G=fitCanvas(cv), c=G.ctx; c.clearRect(0,0,G.w,G.h); RV.draw=null;
+  const D=se?premRiverData(se):null;
+  if(!D||D.px.length<2){ if(rd) rd.innerHTML="No trades yet this session."; if(tl) tl.innerHTML=""; return; }
+  const T=RV.T==null?D.t1:Math.min(RV.T,D.t1), Tm=Math.floor(T);
+  if(sl){ sl.min=RTH_OPEN; sl.max=D.t1; if(document.activeElement!==sl) sl.value=Tm; }
+  const tlab=m=>{ const H=m/60|0, M=m%60|0; return (H>12?H-12:H)+":"+String(M).padStart(2,"0"); };
+  if(ck) ck.textContent=RV.T==null?"live "+tlab(D.t1):tlab(Tm);
+  const pxT=D.px.filter(q=>q[0]<=Tm); if(!pxT.length) pxT.push(D.px[0]); const S=pxT[pxT.length-1][1];
+  // rows
+  const pv=pxT.map(q=>q[1]), plo=Math.min(...pv), phi=Math.max(...pv);
+  const step=rvStep(Math.max(phi-plo,D.ds*4)+4*D.ds,D.ds), pad=step*1.5;
+  const lo=Math.floor((plo-pad)/step)*step, hi=Math.ceil((phi+pad)/step)*step, rows=[]; for(let k=hi;k>=lo-1e-9;k-=step) rows.push(k);
+  const rowOf=k=>{ const r=Math.round(k/step)*step; return (r<lo-1e-9||r>hi+1e-9)?null:r; };
+  const fmtV=v=>D.U==="n"?(Math.abs(v)>=1e6?(v/1e6).toFixed(1)+"M":Math.abs(v)>=1e3?(v/1e3).toFixed(0)+"K":String(Math.round(v))):money(v);
+  const sgn=v=>(v>=0?"+":"−")+fmtV(Math.abs(v));
+  const net=new Map(), gross=new Map(); let cC=0,cP=0,B=0,Sd=0,Un=0;
+  for(const o of D.grp){ if(o.t>Tm) break; B+=o.b; Sd+=o.s; Un+=o.u; const r=rowOf(o.k); if(r==null) continue;
+    net.set(r,(net.get(r)||0)+o.b-o.s); const q=gross.get(r)||{b:0,s:0,u:0}; q.b+=o.b; q.s+=o.s; q.u+=o.u; gross.set(r,q); }
+  for(const [t,v] of D.cp){ if(t>Tm) break; cC+=v.C; cP+=v.P; }
+  // geometry
+  const F=C("--font"), ph=G.w<700, padL=ph?56:76, BW=ph?Math.round(G.w*0.22):Math.round(G.w*0.2), SBW=ph?86:140;
+  const RB=G.w-BW-14, Xs=RB-SBW-16, X0=padL, top=10, Hr=Math.round(G.h*0.72), Y=k=>top+(hi-k)/((hi-lo)||1)*(Hr-top-10);
+  const ys=Math.max(top+14,Math.min(Hr-14,Y(S)));
+  // levels
+  const lv=[]; try{ const W=ruleWalls(st.live&&st.live[st.sym],S); if(W){ if(W.c0!=null) lv.push([W.c0,"call wall 0DTE","#C59BFF"]); if(W.p0!=null) lv.push([W.p0,"put wall 0DTE","#C59BFF"]); } }catch(e){}
+  try{ const N=premNetData(se); if(N&&N.flip){ const f=pnAt(N.flip,Tm); if(f&&f[1]!=null) lv.push([f[1],"vanna flip","#F2B632"]); } }catch(e){}
+  c.font="13px "+F; c.textAlign="left";
+  const off=[], labs=[];
+  for(const [k,nm,col] of lv){ if(k<lo-step/2||k>hi+step/2){ off.push(nm+" "+Math.round(k).toLocaleString()); continue; }
+    c.strokeStyle=col; c.globalAlpha=0.7; c.setLineDash([6,6]); c.lineWidth=1.5; c.beginPath(); c.moveTo(X0,Y(k)); c.lineTo(G.w-6,Y(k)); c.stroke(); c.setLineDash([]); c.globalAlpha=1;
+    labs.push([Y(k)-5,nm+" "+Math.round(k).toLocaleString(),col]); }
+  labs.sort((a,b)=>a[0]-b[0]); let ly=-1e9; for(const [y0,tx,col] of labs){ const y=Math.max(y0,ly+15); ly=y; c.fillStyle=col; c.fillText(tx,X0+6,y); }
+  if(off.length){ c.fillStyle="#9C7BD6"; c.fillText("off the chart: "+off.join(" · "),X0+6,Hr+2); }
+  // curves + labels + bars
+  let mx=1; for(const k of rows) mx=Math.max(mx,Math.abs(net.get(k)||0));
+  for(const k of rows){ const y=Y(k), v=net.get(k)||0, a=Math.abs(v)/mx, col=v>0?"#34D17A":v<0?"#FF4D4D":"#3A4656";
+    c.fillStyle="#E6EDF5"; c.font=(ph?"bold 13px ":"bold 15px ")+F; c.textAlign="right"; c.fillText(Math.round(k).toLocaleString(),padL-12,y+5);
+    c.fillStyle=col; c.beginPath(); c.arc(X0-4,y,3.5,0,7); c.fill();
+    c.strokeStyle=col; c.globalAlpha=0.3+0.6*a; c.lineWidth=1+5*a; c.beginPath(); c.moveTo(X0,y); c.bezierCurveTo(X0+(Xs-X0)*0.55,y,X0+(Xs-X0)*0.45,ys,Xs,ys); c.stroke(); c.globalAlpha=1;
+    const bw=a*(BW-8); c.fillStyle=col; c.fillRect(RB+6,y-8,Math.max(bw,v?2:0),16);
+    if(!ph&&a>0.18){ c.font="13px "+F; c.textAlign="left"; c.fillStyle="#E6EDF5"; const tx=sgn(v), tw=c.measureText(tx).width; c.fillText(tx,RB+6+bw+5+tw>G.w-2?RB+6+bw-tw-5:RB+6+bw+5,y+5); } }
+  c.font="13px "+F; c.textAlign="right"; c.fillStyle="#B9C7D8"; c.fillText(ph?"net":"net since 9:30",G.w-6,top+2);
+  // dots: last 30 min, newest nearest price
+  const dots=[]; for(const o of D.grp){ if(o.t>Tm||T-o.t>=30) continue; const r=rowOf(o.k); if(r==null) continue;
+    if(o.b>0) dots.push([o,r,o.b,1]); if(o.s>0) dots.push([o,r,o.s,-1]); if(o.u>0) dots.push([o,r,o.u,0]); }
+  dots.sort((a,b)=>b[2]-a[2]); const dd=dots.slice(0,90), dm=Math.max(1e-9,...dd.map(x=>x[2])), keep=[];
+  const bz=(y0,s)=>{ const x1=X0+(Xs-X0)*0.55, x2=X0+(Xs-X0)*0.45, u=1-s; return [u*u*u*X0+3*u*u*s*x1+3*u*s*s*x2+s*s*s*Xs, u*u*u*y0+3*u*u*s*y0+3*u*s*s*ys+s*s*s*ys]; };
+  for(let i=dd.length-1;i>=0;i--){ const [o,r,v,sd]=dd[i], s=Math.max(0,Math.min(1,1-(T-o.t)/30))*0.97, [x,y]=bz(Y(r),s), rad=3+10*Math.sqrt(v/dm);
+    c.fillStyle=sd>0?"#34D17A":sd<0?"#FF4D4D":"#8E9AAB"; c.globalAlpha=0.88; c.beginPath(); c.arc(x,y,rad,0,7); c.fill(); c.globalAlpha=1; c.strokeStyle="#000"; c.lineWidth=0.7; c.stroke();
+    keep.push({x,y,rad,o,v,sd}); }
+  // price box
+  c.fillStyle="#06222E"; c.strokeStyle="#39D7FF"; c.lineWidth=2; c.beginPath(); c.rect(Xs+4,ys-17,SBW,34); c.fill(); c.stroke();
+  c.fillStyle="#39D7FF"; c.font=(ph?"bold 15px ":"bold 19px ")+F; c.textAlign="center"; c.fillText((ph?"":st.sym+" ")+S.toFixed(2),Xs+4+SBW/2,ys+7);
+  // price strip
+  const s0=Hr+16, s1=G.h-26, ta=RTH_OPEN, tb=16*60, XT=m=>padL+(m-ta)/(tb-ta)*(G.w-padL-14), all=D.px.map(q=>q[1]);
+  const qlo=Math.min(...all), qhi=Math.max(...all), qp=Math.max(qhi-qlo,D.ds*2), YP=p=>s0+(qhi+qp*0.08-p)/(qp*1.16)*(s1-s0);
+  c.strokeStyle="#16294A"; c.lineWidth=1; c.textAlign="center"; c.font="13px "+F; c.fillStyle="#B9C7D8";
+  for(let m=600;m<=tb;m+=60){ c.beginPath(); c.moveTo(XT(m),s0); c.lineTo(XT(m),s1); c.stroke(); c.fillText(tlab(m),XT(m),G.h-8); }
+  for(const [k,,col] of lv){ if(k<qlo-qp*0.08||k>qhi+qp*0.08) continue; c.strokeStyle=col; c.globalAlpha=0.55; c.setLineDash([4,6]); c.beginPath(); c.moveTo(padL,YP(k)); c.lineTo(G.w-14,YP(k)); c.stroke(); c.setLineDash([]); c.globalAlpha=1; }
+  c.strokeStyle="#FFFFFF33"; c.lineWidth=1.4; c.beginPath(); D.px.forEach((q,i)=>i?c.lineTo(XT(q[0]),YP(q[1])):c.moveTo(XT(q[0]),YP(q[1]))); c.stroke();
+  c.strokeStyle="#FFFFFF"; c.lineWidth=2.2; c.beginPath(); pxT.forEach((q,i)=>i?c.lineTo(XT(q[0]),YP(q[1])):c.moveTo(XT(q[0]),YP(q[1]))); c.stroke();
+  let hiP=-Infinity,loP=Infinity,ht=0,lt=0; for(const [m,p] of pxT){ if(p>hiP){ hiP=p; ht=m; } if(p<loP){ loP=p; lt=m; } }
+  c.fillStyle="#39D7FF"; c.beginPath(); c.arc(XT(Tm),YP(S),5,0,7); c.fill();
+  c.font="bold 13px "+F; c.fillStyle="#58D68D"; c.textAlign="center"; c.fillText("high "+hiP.toFixed(0),XT(ht),Math.max(s0+10,YP(hiP)-6)); c.fillStyle="#FF7B72"; c.fillText("low "+loP.toFixed(0),XT(lt),Math.min(s1-2,YP(loP)+16));
+  RV.draw={dots:keep,rows,Y,step,gross,net,RB,X0};
+  // tiles + read
+  const p0=D.px[0][1], ch=(S/p0-1)*100, nt=B-Sd, un=D.U==="n"?"contracts":"$";
+  if(tl) tl.innerHTML=`<div class="rvtile" style="--rc:#39D7FF">${st.sym} at ${tlab(Tm)}<b>${S.toFixed(2)} <span style="font-size:14px;color:${ch>=0?"#58D68D":"#FF7B72"}">${ch>=0?"+":"−"}${Math.abs(ch).toFixed(2)}%</span></b></div>`
+    +`<div class="rvtile" style="--rc:#3FC1E8">calls traded (${un})<b>${fmtV(cC)}</b></div><div class="rvtile" style="--rc:#FF5FA2">puts traded (${un})<b>${fmtV(cP)}</b></div>`
+    +`<div class="rvtile" style="--rc:${nt>=0?"#34D17A":"#FF4D4D"}">buyer side − seller side<b class="${nt>=0?"up":"dn"}">${sgn(nt)}</b></div>`
+    +`<div class="rvtile" style="--rc:#8E9AAB">side not sure<b>${fmtV(Un)}</b></div>`
+    +`<div class="rvtile" style="--rc:#F2B632">high / low<b>${hiP.toFixed(0)} / ${loP.toFixed(0)}</b>${tlab(ht)} / ${tlab(lt)} &middot; range ${(hiP-loP).toFixed(0)} pts</div>`;
+  if(rd){ const srt=[...net.entries()].sort((a,b)=>b[1]-a[1]), up=srt[0], dn=srt[srt.length-1], near=rows.filter(k=>Math.abs(k-S)<=step*1.5).map(k=>[k,(gross.get(k)||{b:0,s:0,u:0})]).sort((a,b)=>(b[1].b+b[1].s+b[1].u)-(a[1].b+a[1].s+a[1].u))[0];
+    rd.innerHTML=`<b>${RV.T==null?"Now":"At "+tlab(Tm)}:</b> buyer side minus seller side since 9:30 is <b class="${nt>=0?"up":"dn"}">${sgn(nt)}</b> (green dots = calls bought or puts sold, red = calls sold or puts bought; grey ${fmtV(Un)} kept but side not sure).`
+      +(up&&up[1]>0?` Biggest buyer-side row <b class="up">${Math.round(up[0]).toLocaleString()}</b> (${sgn(up[1])}).`:"")
+      +(dn&&dn[1]<0?` Biggest seller-side row <b class="dn">${Math.round(dn[0]).toLocaleString()}</b> (${sgn(dn[1])}).`:"")
+      +(near?` Busiest row near price: <b>${Math.round(near[0]).toLocaleString()}</b>.`:"")
+      +` Rows are ${step}-point groups (each strike goes to the nearest row). Follows the Side and $ / Contracts settings. A picture of who traded where, not a signal.`; }
+}
+function rvStop(){ if(RV.timer){ clearInterval(RV.timer); RV.timer=null; } const b=document.getElementById("rvPlay"); if(b) b.innerHTML="&#9654; Play"; }
+(function(){ const cv=document.getElementById("premDayRv"), tip=document.getElementById("premDayRvT"), sl=document.getElementById("rvT"), pb=document.getElementById("rvPlay"), lb=document.getElementById("rvLive"); if(!cv) return;
+  const redraw=()=>{ if(RV.se) drawPremRiver(RV.se); };
+  if(sl) sl.addEventListener("input",()=>{ rvStop(); const D=RV.D, v=+sl.value; RV.T=D&&v>=D.t1?null:v; redraw(); });
+  if(lb) lb.addEventListener("click",()=>{ rvStop(); RV.T=null; redraw(); });
+  if(pb) pb.addEventListener("click",()=>{ if(RV.timer){ rvStop(); return; } const D=RV.D; if(!D) return;
+    if(RV.T==null||RV.T>=D.t1) RV.T=RTH_OPEN; pb.innerHTML="&#10074;&#10074; Pause";
+    RV.timer=setInterval(()=>{ const D2=RV.D; if(!D2){ rvStop(); return; } RV.T+=(+st.rvSpd||5)/5; if(RV.T>=D2.t1){ RV.T=null; rvStop(); } redraw(); },200); });
+  syncSeg("rvSpdSeg",st.rvSpd); document.querySelectorAll("#rvSpdSeg button[data-v]").forEach(b=>b.addEventListener("click",()=>{ st.rvSpd=b.dataset.v; save("rvSpd",st.rvSpd); syncSeg("rvSpdSeg",st.rvSpd); }));
+  const hide=()=>{ if(tip) tip.hidden=true; };
+  const show=e=>{ const P=RV.draw; if(!P||!tip){ hide(); return; } const r=cv.getBoundingClientRect(), x=(e.touches?e.touches[0].clientX:e.clientX)-r.left, y=(e.touches?e.touches[0].clientY:e.clientY)-r.top;
+    const fm=v=>RV.D&&RV.D.U==="n"?Math.round(v).toLocaleString()+" contracts":money(v);
+    let best=null, bd=1e9; for(const d of P.dots){ const q=Math.hypot(d.x-x,d.y-y); if(q<=d.rad+4&&q<bd){ bd=q; best=d; } }
+    let html=null;
+    if(best){ const t=best.o.t, H=t/60|0; html=`<b>${(H>12?H-12:H)}:${String(t%60).padStart(2,"0")}</b> &middot; strike <b>${best.o.k.toLocaleString()}</b><br><b class="${best.sd>0?"up":best.sd<0?"dn":""}">${best.sd>0?"buyer side":best.sd<0?"seller side":"side not sure"}</b> ${fm(best.v)}`; }
+    else if(x>=P.RB){ let rk=null, rd=1e9; for(const k of P.rows){ const q=Math.abs(P.Y(k)-y); if(q<rd){ rd=q; rk=k; } }
+      if(rk!=null&&rd<14){ const g=P.gross.get(rk)||{b:0,s:0,u:0}, n=P.net.get(rk)||0; html=`Row <b>${rk.toLocaleString()}</b> (±${P.step/2}) since 9:30<br>buyer side ${fm(g.b)} &middot; seller side ${fm(g.s)}<br>net <b class="${n>=0?"up":"dn"}">${n>=0?"+":"−"}${fm(Math.abs(n))}</b> &middot; side not sure ${fm(g.u)}`; } }
+    if(!html){ hide(); return; } tip.innerHTML=html; tip.hidden=false; const pw=cv.parentElement.getBoundingClientRect().width, tw=tip.offsetWidth;
+    tip.style.left=Math.max(4,Math.min(pw-tw-4,x+14+tw>pw-4?x-tw-14:x+14))+"px"; tip.style.top=Math.max(4,y-10+cv.offsetTop)+"px"; };
   cv.addEventListener("mousemove",show); cv.addEventListener("mouseleave",hide); cv.addEventListener("touchstart",show,{passive:true}); cv.addEventListener("touchmove",show,{passive:true});
 })();
 function premSessionRows(sr){
