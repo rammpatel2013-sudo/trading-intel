@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from trading_intel.market import clean_book as cb
 from trading_intel.market.book_spot import book_spot
+from trading_intel.market.expiry_floor import am_dead_through
 from trading_intel.mcp import event_tools as ev
 from trading_intel.mcp import profile_tool as pt
 from trading_intel.memory.models import GreeksSnapshot, IvTenorSnapshot
@@ -99,6 +100,19 @@ def if_then(centre: float, lv: dict[str, Any], switch: float | None, board: floa
                                 if flo < min(x for x in (switch, board, centre) if x is not None)
                                 else "Dealers' hedging still cushions it.")})
     return rows
+
+
+def drop_dead_am(sms: dict, bdt: datetime) -> dict:
+    """Smiles keyed (expiry, is_am) without the AM-settled ones gone for the session priced at
+    ``bdt`` (2026-12-18): a close book (16:00+) serves the next session, a live read after 09:30
+    its own day; the 08:35 morning book keeps them (board switch shown with and after the open)."""
+    if bdt.hour >= 16:
+        dead = am_dead_through(bdt)
+    elif bdt.time() >= time(9, 30):
+        dead = bdt.date()
+    else:
+        return sms
+    return {k: v for k, v in sms.items() if not (k[1] and k[0] <= dead)}
 
 
 def _oi_by_strike(smiles: dict, lo: date, hi: date) -> dict[float, dict[str, float]]:
@@ -208,6 +222,9 @@ def build_odte_card(session: Session, symbol: str = "SPX", as_of: date | None = 
         rows, bdt, floor = stored, cb.book_time(kind, day), live_expiry_floor(day)
         label = f"{day:%a %m/%d} {'08:35' if kind == 'am' else 'close'} book"
     sms = cb.build_smiles(rows, bdt)
+    # 2026-12-18: AM-settled contracts settling at this session's open carry no hedge in it
+    # (on the 12/17 close book the Dec quarterly monthly sat in the board switch: 7,282).
+    sms = drop_dead_am(sms, bdt)
     fr = cb.front(sms, floor)
     if fr is None or fr.forward is None or abs(fr.forward - prior) > 0.05 * prior:
         return {"symbol": sym, "found": False, "reason": "no clean front-expiry prices in the book"}

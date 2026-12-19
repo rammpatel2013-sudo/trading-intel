@@ -12,6 +12,7 @@ bot once and read the chat id from ``https://api.telegram.org/bot<token>/getUpda
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 from pathlib import Path
@@ -154,3 +155,43 @@ class TelegramClient:
         except (httpx.HTTPError, OSError) as exc:
             log.warning("telegram.send_photo_error", err=str(exc))
             return False
+
+    def send_album(self, paths: list[str | Path], *, caption: str = "") -> bool:
+        """Send 2-10 images as ONE album (sendMediaGroup), caption on the first image.
+
+        2026-12-18, two-books card. One image falls back to ``send_photo``."""
+        if is_muted():
+            log.info("telegram.muted", job=job_name())
+            return False
+        ps = [Path(x) for x in paths if Path(x).is_file()][:10]
+        if not self.enabled or not ps:
+            return False
+        if len(ps) == 1:
+            return self.send_photo(ps[0], caption=caption)
+        media = [{"type": "photo", "media": f"attach://p{i}"} for i in range(len(ps))]
+        media[0].update({"caption": caption[:_MAX_CAPTION], "parse_mode": "HTML"})
+        url = _API.format(token=self._token, method="sendMediaGroup")
+        handles = []
+        try:
+            handles = [p.open("rb") for p in ps]
+            with httpx.Client(timeout=90.0) as client:
+                resp = client.post(
+                    url,
+                    data={"chat_id": self._chat_id, "media": json.dumps(media)},
+                    files={
+                        f"p{i}": (p.name, fh)
+                        for i, (p, fh) in enumerate(zip(ps, handles, strict=True))
+                    },
+                )
+            ok = resp.status_code == 200
+            if not ok:
+                log.warning(
+                    "telegram.send_album_failed", status=resp.status_code, body=resp.text[:200]
+                )
+            return ok
+        except (httpx.HTTPError, OSError) as exc:
+            log.warning("telegram.send_album_error", err=str(exc))
+            return False
+        finally:
+            for fh in handles:
+                fh.close()

@@ -80,3 +80,24 @@ def test_expired_rolloff_reports_the_share_that_settled() -> None:
 
 def test_expired_rolloff_none_without_a_prior_book() -> None:
     assert pt.expired_rolloff(_two_expiry_book(), "SPX", today=date(2026, 10, 23)) is None
+
+
+def test_profile_drops_am_monthly_settling_at_next_open() -> None:
+    """2026-12-18: the Thu 12/17 close book serves Fri 12/18; the Dec AM monthly settles at that open."""
+    from trading_intel.memory.models import GreeksSnapshot
+
+    engine = create_engine("sqlite://")
+    OiChainEod.__table__.create(engine)
+    GreeksSnapshot.__table__.create(engine)
+    s = Session(engine)
+    ts = datetime(2026, 12, 17, 16, 0)
+    for src in ("convex_eod", "convex_eod_set"):
+        for k, cp in ((7150.0, "P"), (7250.0, "C")):
+            s.add(OiChainEod(symbol="SPX", ts=ts, expiry=date(2026, 12, 18), strike=k, cp=cp, dte=1,
+                             oi=50000 if src.endswith("_set") else 1000, iv=0.18, source=src))
+    s.add(GreeksSnapshot(symbol="SPX", ts=ts, spot=7194.0, source="convex"))
+    s.commit()
+    chain = pt._book_chain(s, "SPX", ts, date(2026, 12, 18))
+    assert sorted(chain["oi"]) == [1000, 1000]                      # only the PM (SPXW) rows
+    kept = pt._book_chain(s, "SPX", ts, date(2026, 12, 18), drop_dead_am=False)
+    assert len(kept) == 4

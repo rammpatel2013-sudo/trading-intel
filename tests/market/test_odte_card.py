@@ -133,3 +133,15 @@ def test_regime_words():
     assert oc.regime(7561, 7601, 7643)["key"] == "neg"
     assert oc.regime(7700, 7601, 7643)["key"] == "pos"
     assert oc.regime(7620, 7601, 7643)["key"] == "mid"
+
+
+def test_close_book_drops_am_monthly_settling_next_open():
+    """2026-12-18: the Thu 12/17 close book serves Fri 12/18; the Dec quarterly AM monthly settles at that
+    open, so it must not sit in the board switch (it put the 12/17 board switch at 7,282)."""
+    sms = {(date(2026, 12, 18), True): "am_dec", (date(2026, 12, 18), False): "pm_0dte",
+           (date(2027, 1, 15), True): "am_jan"}
+    close = oc.drop_dead_am(sms, datetime(2026, 12, 17, 16, 0))
+    assert set(close.values()) == {"pm_0dte", "am_jan"}
+    assert oc.drop_dead_am(sms, datetime(2026, 12, 18, 8, 35)) == sms          # morning book keeps them
+    live = oc.drop_dead_am(sms, datetime(2026, 12, 18, 9, 45))
+    assert set(live.values()) == {"pm_0dte", "am_jan"}

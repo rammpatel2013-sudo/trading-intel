@@ -2,7 +2,8 @@
 
 Reads one ``oi_chain_eod`` book (the same rows ``get_profile`` prices: every
 ``convex%`` source on that ``ts``, so the AM-settled monthlies stored as
-``convex_am_set`` are included) and the spot ``get_profile`` uses (latest
+``convex_am_set`` are included - except the ones settling at the open of the
+session the book serves, 2026-12-18) and the spot ``get_profile`` uses (latest
 ``greeks_snapshots`` spot on/before the book day). Pure maths lives in
 ``greeks.tenor_buckets``. History is a JSON file (no new table):
 ``reports/tenor/history_<SYM>.json`` - one row per book day, idempotent upsert.
@@ -32,7 +33,7 @@ from trading_intel.greeks.tenor_buckets import (
     tenor_gamma,
     tenor_vega,
 )
-from trading_intel.market.expiry_floor import first_live_expiry
+from trading_intel.market.expiry_floor import first_live_expiry, is_dead_am
 from trading_intel.memory.models import GreeksSnapshot, OiChainEod
 
 REPO = Path(__file__).resolve().parents[2]
@@ -94,7 +95,8 @@ def spot_on(session: Session, symbol: str, day: date) -> float | None:
 def load_book(session: Session, symbol: str, ts: datetime) -> pd.DataFrame:
     rows = session.execute(
         select(
-            OiChainEod.strike, OiChainEod.cp, OiChainEod.iv, OiChainEod.oi, OiChainEod.expiry
+            OiChainEod.strike, OiChainEod.cp, OiChainEod.iv, OiChainEod.oi, OiChainEod.expiry,
+            OiChainEod.source,
         ).where(
             OiChainEod.symbol == symbol.upper(),
             OiChainEod.source.like("convex%"),
@@ -104,7 +106,9 @@ def load_book(session: Session, symbol: str, ts: datetime) -> pd.DataFrame:
             OiChainEod.expiry >= first_live_expiry(ts),  # 2026-12-05: no settled same-day rows (16:00 book)
         )
     ).all()
-    return pd.DataFrame(rows, columns=["strike", "cp", "iv", "oi", "expiry"])
+    # 2026-12-18: AM-settled contracts settling at the open of the session served carry no hedge
+    rows = [r for r in rows if not is_dead_am(r.source, _as_day(r.expiry), ts)]
+    return pd.DataFrame([r[:5] for r in rows], columns=["strike", "cp", "iv", "oi", "expiry"])
 
 
 def compute_day(

@@ -28,7 +28,16 @@ from sqlalchemy.orm import Session
 from trading_intel.greeks.exposure_profile import greek_profiles
 from trading_intel.memory.models import GreeksSnapshot, OiChainEod
 from trading_intel.market.clean_iv import book_fix
+from trading_intel.market.expiry_floor import is_dead_am
 from trading_intel.timeutils import eastern_now, live_expiry_floor, same_day_years
+
+
+def _day(x: Any) -> date:  # noqa: ANN401 - DB value (date, datetime or text)
+    if isinstance(x, datetime):
+        return x.date()
+    if isinstance(x, date):
+        return x
+    return datetime.fromisoformat(str(x)).date()
 
 
 def _latest_oi_ts(session: Session, sym: str, as_of: date | None = None):
@@ -47,12 +56,22 @@ def _latest_spot(session: Session, sym: str, as_of: date | None = None) -> float
 
 
 def _book_chain(
-    session: Session, sym: str, ts: datetime, floor: date, dte_max: int = 400
+    session: Session,
+    sym: str,
+    ts: datetime,
+    floor: date,
+    dte_max: int = 400,
+    *,
+    drop_dead_am: bool = True,
 ) -> pd.DataFrame:
-    """One ``oi_chain_eod`` book shaped for the BS engine, expiries ``>= floor``."""
+    """One ``oi_chain_eod`` book shaped for the BS engine, expiries ``>= floor``.
+
+    ``drop_dead_am`` (2026-12-18): leave out AM-settled contracts settling at the open of the
+    session the book serves (on 12/17 the Dec quarterly monthly was priced as a full day)."""
     rows = session.execute(
         select(
-            OiChainEod.strike, OiChainEod.cp, OiChainEod.iv, OiChainEod.oi, OiChainEod.expiry
+            OiChainEod.strike, OiChainEod.cp, OiChainEod.iv, OiChainEod.oi, OiChainEod.expiry,
+            OiChainEod.source,
         ).where(
             OiChainEod.symbol == sym,
             OiChainEod.source.like("convex%"),
@@ -62,6 +81,8 @@ def _book_chain(
             OiChainEod.iv.isnot(None),
         )
     ).all()
+    if drop_dead_am:
+        rows = [r for r in rows if not is_dead_am(r.source, _day(r.expiry), ts)]
     # The same-day expiry expires at 16:00, not at midnight: give it the real time
     # left so its gamma isn't priced at the 1-hour floor.
     book_day = ts.date()
@@ -112,7 +133,7 @@ def expired_rolloff(
     spot = _latest_spot(session, sym, book_day)
     if spot is None:
         return None
-    chain = _book_chain(session, sym, ts, book_day)
+    chain = _book_chain(session, sym, ts, book_day, drop_dead_am=False)  # measures what settled
     if chain.empty:
         return None
     prof = greek_profiles(chain, float(spot), span=0.001, n_points=3, ref=book_day,

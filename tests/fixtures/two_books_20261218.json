@@ -1,0 +1,89 @@
+{
+ "_note": "MCP outputs for the Fri 12/18/2026 close book (get_odte_card / get_gamma_by_tenor / get_hedge_response), trimmed",
+ "card": {
+  "symbol": "SPX",
+  "found": true,
+  "session": "2026-12-21",
+  "book_day": "2026-12-18",
+  "label": "Fri 12/18 close book",
+  "centre": 7306.3,
+  "prior_close": 7304.71,
+  "latest": {
+   "spot": 7304.71
+  },
+  "switch_0dte": 7111.3,
+  "board_switch": 7273.8,
+  "levels": {
+   "cap": {
+    "strike": 7400.0,
+    "call_oi": 4297,
+    "put_oi": 0
+   },
+   "floor": {
+    "strike": 7260.0,
+    "call_oi": 826,
+    "put_oi": 1566
+   }
+  },
+  "one_sigma": [
+   7246.5,
+   7366.1
+  ]
+ },
+ "tenor": {
+  "found": true,
+  "as_of": "2026-12-18",
+  "spot": 7304.71,
+  "gamma": {
+   "total": {
+    "at_spot": -2.9563,
+    "zero_cross": 7316.031935668281
+   }
+  }
+ },
+ "hedge": {
+  "symbol": "SPX",
+  "as_of": "2026-12-18",
+  "spot": 7304.71,
+  "found": true,
+  "front_expiry": "2026-12-21",
+  "rows": [
+   {
+    "move_pct": -2.0,
+    "spx": 7158.6,
+    "es_k": -106.7,
+    "es_k_ex_front": -129.8
+   },
+   {
+    "move_pct": -1.0,
+    "spx": 7231.7,
+    "es_k": -32.2,
+    "es_k_ex_front": -43.8
+   },
+   {
+    "move_pct": -0.5,
+    "spx": 7268.2,
+    "es_k": -10.4,
+    "es_k_ex_front": -16.3
+   },
+   {
+    "move_pct": 0.5,
+    "spx": 7341.2,
+    "es_k": -2.4,
+    "es_k_ex_front": 4.8
+   },
+   {
+    "move_pct": 1.0,
+    "spx": 7377.8,
+    "es_k": -17.2,
+    "es_k_ex_front": -1.7
+   },
+   {
+    "move_pct": 2.0,
+    "spx": 7450.8,
+    "es_k": -76.6,
+    "es_k_ex_front": -44.6
+   }
+  ]
+ }
+}
