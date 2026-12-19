@@ -43,7 +43,10 @@ CSS = """
 .lad .r span{white-space:nowrap}.now{background:#221f38;border-radius:6px;padding:6px 8px;border-top:none}
 .now span,.now b{color:#cfc9ff}.ab{color:#ff8a7e}.be{color:#5fd3a0}
 .small{font-size:12.5px;color:#aab4c0}
-@media(max-width:700px){.bl h1{font-size:22px}.ch{grid-template-columns:minmax(0,1fr)}.g3{order:2}.g5{order:3}.top{order:0}.bl{order:1}}
+.st{background:#151a24;border:1px solid #33405a;border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+.st h2{margin:0;font-size:21px;font-weight:600;color:#fff}.st p{margin:0;font-size:16px;line-height:1.5;color:#e8ecf1}
+.st p b{color:#9fd0ff}.st ol{margin:0;padding-left:22px;font-size:16px;line-height:1.5}.st .small{font-size:13px}
+@media(max-width:700px){.bl h1{font-size:22px}.ch{grid-template-columns:minmax(0,1fr)}.g3{order:2}.g5{order:3}.top{order:0}.st{order:1}.bl{order:1}}
 """
 
 
@@ -141,6 +144,18 @@ tick(); setInterval(tick,60000);
 """
 
 
+def _story(d: Mapping) -> str:
+    """2026-12-18 plain story read (synthesis/story_read.py) - the evening run's words, kept through the morning."""
+    st = d.get("story") or {}
+    if not st.get("parts"):
+        return ""
+    ps = "".join(f'<p><b>{esc(p.get("k"))}:</b> {esc(p.get("text"))}</p>' for p in st["parts"])
+    wl = "".join(f"<li>{esc(w)}</li>" for w in st.get("watch") or [])
+    return (f'<div class="st"><h2>The story: {esc(st.get("title"))}</h2>{ps}'
+            + (f'<p><b>Watch next:</b></p><ol>{wl}</ol>' if wl else "")
+            + '<div class="small">Plain read of what the numbers mean, built after the close (also posted to Discord). Not a trade call.</div></div>')
+
+
 def render(d: Mapping) -> str:
     b = d.get("bottom") or {}
     fg, bg, bd = COL.get(b.get("c"), COL["n"])
@@ -156,6 +171,7 @@ def render(d: Mapping) -> str:
         f'<title>SPX one-page read</title><style>{CSS}</style></head><body><div class="w">'
         f'<div class="top"><span>SPX one-page read · built {esc(str(d.get("built") or "").replace("T", " "))} ET from the {esc(d.get("asof"))} close</span>'
         f'<span>close {_num(d.get("spot"))} · {esc(d.get("version"))}</span></div>'
+        f'{_story(d)}'
         f'<div class="bl" style="background:{bg};border-color:{bd}"><div class="bt">'
         f'<h1 style="color:{fg if b.get("c") != "r" else "#fff"}">{esc(b.get("title"))}</h1><p>{esc(b.get("text"))}</p></div>'
         f'<div class="ch">{chips}</div></div>'

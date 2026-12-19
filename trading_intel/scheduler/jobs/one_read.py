@@ -8,6 +8,8 @@ scripts/cvxmap/data/oneread.json + oneread.html (cockpit "Read" tab, :8899/onere
 scripts off) and a dated copy oneread/<YYYYMMDD>.json. The page's own small script updates the live lines every
 minute from files the cockpit already writes (live.json, es_live.json, test/sd_live.json) - no vendor calls here or
 there. No new table, no Telegram (Mithil 12/16 "No telegram"). Descriptor only (rule 4).
+2026-12-18: the evening run (after 16:00) also builds the plain story read (synthesis/story_read.py), puts it at the
+top of the page and posts it once a day to Discord ("internal" channel).
 """
 from __future__ import annotations
 
@@ -117,7 +119,15 @@ def run(session: Any, now: datetime | None = None, out_dir: Path = DATA) -> dict
     from trading_intel.synthesis import one_read_html as oh
 
     now = now or eastern_now().replace(tzinfo=None)
-    data = orr.assemble(collect(session, now))
+    inp = collect(session, now)
+    data = orr.assemble(inp)
+    if now.time() >= time(16, 0):  # 2026-12-18 story read: evening run only (the day is done)
+        data["story"] = story(session, now, inp, out_dir)
+    else:  # morning run keeps showing last night's story
+        try:
+            data["story"] = json.loads((out_dir / "story" / "latest.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data["story"] = None
     text = json.dumps(data, default=str, indent=1)
     out_dir.mkdir(parents=True, exist_ok=True)
     for path, body in ((out_dir / "oneread.json", text), (out_dir / "oneread.html", oh.render(data)),
@@ -127,6 +137,39 @@ def run(session: Any, now: datetime | None = None, out_dir: Path = DATA) -> dict
         tmp.write_text(body, encoding="utf-8", newline="\n")
         tmp.replace(path)
     return data
+
+
+def story(session: Any, now: datetime, inp: dict[str, Any], out_dir: Path, post: bool = True) -> dict[str, Any] | None:  # noqa: ANN401
+    """2026-12-18 (Mithil "Discord post going forward"): the plain story read for the day - what happened, what's
+    behind it, why it matters, vol, the key line, what to watch. Shown at the top of the Read tab and posted once a
+    day to Discord ("internal" channel, DISCORD_INTERNALS_WEBHOOK_URL). A failure never stops the page."""
+    from trading_intel.synthesis import story_read as sr
+
+    try:
+        st = sr.compose(sr.collect(session, now.date(), out_dir, inp.get("house")))
+    except Exception as exc:  # noqa: BLE001
+        log.warning("one_read.story_failed", error=str(exc)[:160])
+        return None
+    sdir = out_dir / "story"
+    sdir.mkdir(parents=True, exist_ok=True)
+    mark = sdir / f"{now:%Y%m%d}.posted"
+    if post and st.get("parts") and not mark.exists():
+        try:
+            from trading_intel.clients.discord import post_text, webhook
+            from trading_intel.config import get_settings
+
+            url = webhook(get_settings(), "DISCORD_INTERNALS_WEBHOOK_URL")
+            if not url:
+                log.warning("one_read.story_no_webhook")
+            elif post_text(url, st["text"], username="trading-intel story"):
+                mark.write_text(now.isoformat(timespec="minutes"), encoding="utf-8")
+                st["posted"] = True
+        except Exception as exc:  # noqa: BLE001
+            log.warning("one_read.story_post_failed", error=type(exc).__name__)
+    body = json.dumps(st, default=str, indent=1)
+    (sdir / "latest.json").write_text(body, encoding="utf-8", newline="\n")
+    (sdir / f"{now:%Y%m%d}.json").write_text(body, encoding="utf-8", newline="\n")
+    return st
 
 
 def main(argv: list[str] | None = None) -> int:
