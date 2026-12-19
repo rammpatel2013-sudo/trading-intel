@@ -1608,7 +1608,7 @@ body.phone #tabDtrade .dtgrid{grid-template-columns:1fr}
     <section class="pane"><div class="phead"><h2 id="volDayH">Today</h2><div class="seg" role="group" id="volWinSeg" title="Recent activity (2026-11-09): show only the contracts added in the last 5 / 15 / 30 minutes at each strike, from the minute log (now minus then), split bought / sold by the Flow tab's Side setting. Day = everything traded today (default)."><button data-v="5" aria-pressed="false">Last 5 min</button><button data-v="15" aria-pressed="false">15 min</button><button data-v="30" aria-pressed="false">30 min</button><button data-v="day" aria-pressed="true">Day</button></div><div class="seg" role="group" id="volColSeg" title="Colour the volume ladders by option type (calls / puts) or by direction (green = calls bought + puts sold, red = calls sold + puts bought). Sides follow the Flow tab's Side setting (Quote or Trade tag)."><button data-v="cp" aria-pressed="true">Calls|Puts</button><button data-v="bb" aria-pressed="false">Bull|Bear</button><button data-v="net" aria-pressed="false">Net</button></div><span class="hint">top 5 per side labelled</span><span class="sp"></span><button class="btn" id="volHowBtn" aria-pressed="true" title="Show / hide the plain-English how-to-read lines under each ladder">How to read</button></div><div class="volhow"><b>Bar length</b> = contracts traded today at that strike. <b>Solid</b> = bought · <b>striped</b> = sold. <b>Calls|Puts</b>: <span class="pu">pink, left = puts</span> · <span class="ca">blue, right = calls</span> · %B = share bought (40–60% = no signal). <b>Bull|Bear</b>: <span class="gr">right = bullish</span> (calls bought + puts sold) · <span class="rd">left = bearish</span> (puts bought + calls sold). <b>Net</b>: one bar = bullish minus bearish. Dotted vertical lines = size guides. <b>CW / PW</b> = call / put wall · <b>PIN</b> = pin magnet · <b>yellow dashed</b> = gamma flip · white dotted = price now. <b>This panel = where the money went today.</b> <b>Last 5 / 15 / 30 min</b>: only the contracts added in that window; the 3 strikes with the most new contracts get a yellow frame.</div><div class="volwin" id="volWinLine" hidden></div><div class="body"><canvas id="volDayC"></canvas></div></section>
     <section class="pane"><div class="phead"><h2>Last 30 min</h2><div class="seg" role="group" id="volCol30Seg"><button data-v="cp" aria-pressed="true">Calls|Puts</button><button data-v="bb" aria-pressed="false">Bull|Bear</button><button data-v="net" aria-pressed="false">Net</button></div><span class="hint">own scale</span></div><div class="volhow">Same bars, but <b>only the last 30 minutes</b>. Own scale: compare strikes <b>inside this panel only</b>, not with Today. <b>This panel = where trading is happening now.</b></div><div class="body"><canvas id="vol30C"></canvas></div></section>
     <div id="volTip" role="tooltip" hidden></div>
-    <section class="pane"><div class="phead"><h2>Last 30 vs prior 30</h2><div class="seg" role="group" id="volColDSeg"><button data-v="cp" aria-pressed="true">Calls|Puts</button><button data-v="bb" aria-pressed="false">Bull|Bear</button><button data-v="net" aria-pressed="false">Net</button></div><span class="hint">bright = heating up · dark = cooling off</span></div><div class="volhow">Last 30 min <b>compared with the 30 before</b>. <b>Bright</b> bar = heating up · <b>dark</b> bar = cooling off (Calls|Puts: <span class="pu">coral = puts</span>, <span class="ca">teal = calls</span>; Bull|Bear: <span class="gr">green = bullish</span>, <span class="rd">red = bearish</span>; Net: change in bullish minus bearish). <b>+13K</b> = 13,000 more contracts than before · <b>×9+</b> = 9× the earlier volume (strike just woke up) · <b>×0.3</b> = only 30% of before (dying). <b>This panel = where the tape is heading.</b></div><div class="body"><canvas id="volDC"></canvas></div></section>
+    <section class="pane"><div class="phead"><h2>Last 30 vs prior 30</h2><div class="seg" role="group" id="volColDSeg"><button data-v="cp" aria-pressed="true">Calls|Puts</button><button data-v="bb" aria-pressed="false">Bull|Bear</button><button data-v="net" aria-pressed="false">Net</button></div><button class="btn" id="volEdgeBtn" aria-pressed="true" title="2026-12-18 fix (Mithil: give me toggle). ON: a strike that was not in the logged strike window 30 / 60 min ago gets a short grey stub (no reading then, so no +K or ×) instead of a fake &quot;woke up ×9+&quot; bar built from its whole day's volume; calls cooling off are dark teal, not red. OFF = the old panel.">Edge fix: ON</button><span class="hint">bright = heating up · dark = cooling off</span></div><div class="volhow">Last 30 min <b>compared with the 30 before</b>. <b>Bright</b> bar = heating up · <b>dark</b> bar = cooling off (Calls|Puts: <span class="pu">coral = puts</span>, <span class="ca">teal = calls</span>; Bull|Bear: <span class="gr">green = bullish</span>, <span class="rd">red = bearish</span>; Net: change in bullish minus bearish). <b>+13K</b> = 13,000 more contracts than before · <b>×9+</b> = 9× the earlier volume (strike just woke up) · <b>×0.3</b> = only 30% of before (dying). <b>This panel = where the tape is heading.</b></div><div class="body"><canvas id="volDC"></canvas></div></section>
   </main>
   <main id="tabPremium" class="tab" hidden>
     <section class="pane" id="premReadPane"><div class="phead"><h2>Premium read</h2><span class="hint">signed premium only &middot; regular hours &middot; where today&rsquo;s money actually went (key $)</span></div><div class="premread" id="premRead"></div><div class="premtot" id="premTotals"></div></section>
@@ -2052,7 +2052,7 @@ body.phone #tabDtrade .dtgrid{grid-template-columns:1fr}
           <dt>Today</dt><dd>Everything traded today. <b>%B</b> = share bought; 40&ndash;60% is no signal. <b>Where the money went today.</b></dd>
           <dt>Last 5 min / 15 min / 30 min / Day</dt><dd>Switch on the first ladder (Day to start). In a window mode each bar shows only the contracts <b>added in that window</b> at that strike (now minus then, from the minute log), split calls bought / calls sold / puts bought / puts sold in the usual colours, using the Flow page&rsquo;s <b>Side</b> setting. The 3 strikes with the most new contracts get a yellow frame, and one sentence on top names the busiest, for example &ldquo;Last 15 min: most new activity at 7400 puts bought (+3.2k), then 7450 calls sold (+2.1k)&rdquo;. Hovering any ladder shows that strike&rsquo;s day totals and its last 5, 15 and 30 minutes.</dd>
           <dt>Last 30 min</dt><dd>Only the last 30 minutes, with its own scale. <b>Where trading is happening now.</b></dd>
-          <dt>Last 30 vs prior 30</dt><dd>Bright bar = heating up, dark bar = cooling off. <b>+13K</b> = 13,000 more contracts than the 30 minutes before. <b>&times;9+</b> = 9 times as many (the strike just woke up). <b>&times;0.3</b> = 30% of before (dying). <b>Where the tape is heading.</b></dd>
+          <dt>Last 30 vs prior 30</dt><dd><b>Edge fix (ON by default, 2026-12-18)</b>: the log keeps about 41 strikes around price; a strike that came into that window in the last hour has no reading from 30 / 60 min ago, so it shows a short <b>grey stub</b> instead of a fake &ldquo;woke up &times;9+&rdquo; bar made of its whole day (on 12/11 the biggest bar was such a fake 50 of 67 times). Calls cooling off are dark teal. Press <b>Edge fix</b> to see the old panel. Bright bar = heating up, dark bar = cooling off. <b>+13K</b> = 13,000 more contracts than the 30 minutes before. <b>&times;9+</b> = 9 times as many (the strike just woke up). <b>&times;0.3</b> = 30% of before (dying). <b>Where the tape is heading.</b></dd>
           <dt>Calls|Puts / Bull|Bear / Net</dt><dd>Each ladder has its own switch. <b>Calls|Puts</b> = puts left, calls right. <b>Bull|Bear</b> = <b class="dn">bearish left</b> (puts bought solid, calls sold striped), <b class="up">bullish right</b> (calls bought solid, puts sold striped); the label shows how much came from calls (C %) or puts (P %). <b>Net</b> = one bar per strike, bullish minus bearish. On the last-30-vs-prior-30 ladder these show the change.</dd>
           <dt>Dotted vertical lines</dt><dd>Size guides at round steps (for example every 10K), labelled at the bottom. Each ladder picks its own step.</dd>
           <dt>How to read</dt><dd>Show or hide the plain-English line under each ladder.</dd>
@@ -2679,7 +2679,7 @@ st.bubRidge=load("bubRidge","0")==="1";
 st.bubBg=load("bubBg","off"); if(!["off","gamma","oi"].includes(st.bubBg)) st.bubBg="off";
 st.bubOpa=Math.max(10,Math.min(100,+load("bubOpa","85")||85));
 st.seqOn=load("seqOn","1")!=="0"; st.seqSnd=load("seqSnd","0")==="1";
-st.premDayU=load("premDayU","usd"); st.premDayV=load("premDayV","net"); st.volCol=load("volCol","cp"); st.volWin=load("volWin","day"); if(!["5","15","30","day"].includes(st.volWin)) st.volWin="day"; st.volCol30=load("volCol30","cp"); st.volColD=load("volColD","cp"); st.coneAm=load("coneAm","1")!=="0"; st.coneLive=load("coneLive","1")!=="0"; st.gapOn=load("gapOn","1")!=="0"; st.mapLed=load("mapLed","0")==="1"; st.zoomOn=load("zoomOn","0")==="1"; st.zoomW=+load("zoomW","50")||50; st.zoomT=load("zoomT","rth"); st.zoomOff=0;
+st.premDayU=load("premDayU","usd"); st.premDayV=load("premDayV","net"); st.volEdge=load("volEdge","1")!=="0"; st.volCol=load("volCol","cp"); st.volWin=load("volWin","day"); if(!["5","15","30","day"].includes(st.volWin)) st.volWin="day"; st.volCol30=load("volCol30","cp"); st.volColD=load("volColD","cp"); st.coneAm=load("coneAm","1")!=="0"; st.coneLive=load("coneLive","1")!=="0"; st.gapOn=load("gapOn","1")!=="0"; st.mapLed=load("mapLed","0")==="1"; st.zoomOn=load("zoomOn","0")==="1"; st.zoomW=+load("zoomW","50")||50; st.zoomT=load("zoomT","rth"); st.zoomOff=0;
 st.mapCol=load("mapCol","classic"); st.mapScale=load("mapScale","day"); st.speedOn=load("speedOn","0")==="1"; st.smileOn=load("smileOn","0")==="1"; st.clockVar=load("clockVar","0")==="1";
 if(st.tab==="fuse") st.tab="riskp";
 if(!["riskp","flow","orbs","strikes","skew","plan","map","vol","premium","help","density","vix","exposure","ledger","voleod","straddle","constel","risk","tenor","levels","surface","bets","unusual","whales","stock","stages","diverge","jaguar","norseman","esmap","auction","safety","read","vixmap","compass","fuse","focus","desk","dtrade"].includes(st.tab)) st.tab="flow";
@@ -3475,14 +3475,26 @@ function renderLadder(se,book){
   ctx.fillStyle=C("--faint"); ctx.fillText("puts −",mid-half,h-4); ctx.fillText("calls +",mid+half-34,h-4); ctx.fillText("IV",w-16,12);
 
 }
+/* 2026-12-18 Edge fix helpers (Last 30 vs prior 30): seen = strike logged within 2 snapshots of j; volCumE = nearest logged
+   cumulative volume (back 5, forward 2) instead of 0 when a window-edge strike skipped that minute. */
+function volSeen(se,k,j){ if(j<0||!se||!se.idx.has(k)) return false; const i=se.idx.get(k); for(let q=Math.max(0,j-2);q<=Math.min(se.m-1,j+2);q++){ if(se.cuC[i][q]!=null||se.cuP[i][q]!=null) return true; } return false; }
+function volCumE(se,k,c,j){ if(j<0||!se||!se.idx.has(k)) return 0; const a=(c?se.cuC:se.cuP)[se.idx.get(k)];
+  for(let q=j;q>=Math.max(0,j-5);q--) if(a[q]!=null) return a[q]; for(let q=j+1;q<=Math.min(se.m-1,j+2);q++) if(a[q]!=null) return a[q]; return 0; }
 let ladY=null;
 function drawVolLadder(ctx,w,h,vis,Y,mid,half,bh,se,book,modeArg,topN,noLegend,colArg){
+  { const _eb=document.getElementById("volEdgeBtn"); if(_eb){ _eb.textContent="Edge fix: "+(st.volEdge!==false?"ON":"OFF"); _eb.setAttribute("aria-pressed",st.volEdge!==false); } }
   const mode=modeArg||st.ladMode||"vol"; // vol = day · vol30 = last 30 min · vold = last 30 vs prior 30 · vol5 / vol15 (2026-11-09) = last 5 / 15 min
   const NT=topN||3;
   const jAt=(mins)=>{ if(!se||se.m<2) return -1; const tNow=se.T[se.m-1]; for(let j=se.m-1;j>=0;j--){ if(tNow-se.T[j]>=mins) return j; } return -1; };
   const wm=/^vol(\d+)$/.exec(mode), WIN=wm?+wm[1]:0, isWin=WIN>0;
   const j30=jAt(30), j60=jAt(60), jW=isWin?jAt(WIN):j30;
   const cum=(k,c,j)=>{ if(j<0||!se.idx.has(k)) return 0; const v=(c?se.cuC:se.cuP)[se.idx.get(k)][j]; return v==null?0:v; };
+  // 2026-12-18 Edge fix (toggle, ON by default): the minute log keeps ~41 strikes around price, so a strike that came into that
+  // window after j30 / j60 has no reading then and the old maths counted its whole day as "last 30 min" (12/11: the biggest
+  // heating bar was such a fake 50 of 67 checks). ON = those strikes are marked unknown (grey stub, no +K / ×), not guessed.
+  const EDGE=mode==="vold"&&st.volEdge!==false;
+  const unk=k=>EDGE&&!(volSeen(se,k,j30)&&volSeen(se,k,j60));
+  const cumE=(k,c,j)=>EDGE?volCumE(se,k,c,j):cum(k,c,j);
   // 2026-11-05: colour mode per ladder — cp = calls right / puts left · bb = bullish right (calls bought solid, puts sold striped) /
   // bearish left (puts bought solid, calls sold striped) · net = bullish minus bearish. Sides follow the Flow tab's Side setting; unsigned prints excluded.
   const CM=["cp","bb","net"].includes(colArg)?colArg:(["bb","net"].includes(st.volCol)?st.volCol:"cp");
@@ -3496,13 +3508,16 @@ function drawVolLadder(ctx,w,h,vis,Y,mid,half,bh,se,book,modeArg,topN,noLegend,c
   const Z={cB:0,cS:0,pB:0,pS:0}, bull=o=>o.cB+o.pS, bear=o=>o.pB+o.cS;
   const rows=vis.map(r=>{ const cv=r.cv||0, pv=r.pv||0; const c30=Math.max(0,cv-cum(r.k,true,j30)), p30=Math.max(0,pv-cum(r.k,false,j30));
     const cW=Math.max(0,cv-cum(r.k,true,jW)), pW=Math.max(0,pv-cum(r.k,false,jW));
-    const cPrev=Math.max(0,cum(r.k,true,j30)-cum(r.k,true,j60)), pPrev=Math.max(0,cum(r.k,false,j30)-cum(r.k,false,j60));
+    const cPrev=Math.max(0,cumE(r.k,true,j30)-cumE(r.k,true,j60)), pPrev=Math.max(0,cumE(r.k,false,j30)-cumE(r.k,false,j60));
     const o=bs.get(r.k)||Z;
     const fb=(B,S)=>(B+S)>0?B/(B+S):null;
+    if(unk(r.k)) return {k:r.k,unk:true,c:0,p:0,bu:0,be:0,nt:0,cr:null,pr:null,br:null,er:null};
     if(CM!=="cp"){
       if(mode==="vold"){ const L=bsL.get(r.k)||Z, P=bsP.get(r.k)||Z, bL=bull(L), bP=bull(P), eL=bear(L), eP=bear(P);
         return {k:r.k,bu:bL-bP,be:eL-eP,br:bP>0?bL/bP:(bL>0?9:null),er:eP>0?eL/eP:(eL>0?9:null),nt:(bL-eL)-(bP-eP)}; }
       return {k:r.k,o,bu:bull(o),be:bear(o),nt:bull(o)-bear(o)}; }
+    if(mode==="vold"&&EDGE){ const cL=Math.max(0,cv-cumE(r.k,true,j30)), pL=Math.max(0,pv-cumE(r.k,false,j30));
+      return {k:r.k,c:cL-cPrev,p:pL-pPrev,cr:cPrev>0?cL/cPrev:(cL>0?9:null),pr:pPrev>0?pL/pPrev:(pL>0?9:null)}; }
     if(mode==="vold") return {k:r.k,c:c30-cPrev,p:p30-pPrev,cr:cPrev>0?c30/cPrev:(c30>0?9:null),pr:pPrev>0?p30/pPrev:(p30>0?9:null)};
     const c=isWin?cW:cv, p=isWin?pW:pv; return {k:r.k,c,p,cb:fb(o.cB,o.cS),pb:fb(o.pB,o.pS)}; });
   // window modes: the 3 strikes with the most NEW contracts (calls + puts) get a yellow frame
@@ -3524,6 +3539,7 @@ function drawVolLadder(ctx,w,h,vis,Y,mid,half,bh,se,book,modeArg,topN,noLegend,c
     ctx.restore(); }
   for(const r of rows){ const y=Y(r.k);
     if(r.k===st.sel){ ctx.fillStyle="#ffffff0d"; ctx.fillRect(0,y-rowH/2,w,rowH); }
+    if(r.unk){ ctx.fillStyle="#6B7A90"; ctx.fillRect(mid-6,y-vh/2,12,vh); continue; }
     if(hot.includes(r.k)){ ctx.save(); ctx.fillStyle="#FFD23F22"; ctx.fillRect(18,y-rowH/2,w-48,rowH); ctx.strokeStyle="#FFD23F"; ctx.lineWidth=2; ctx.strokeRect(18,y-rowH/2,w-48,rowH); ctx.restore(); }
     if(CM==="net"){
       const v=r.nt, wv=half*Math.abs(v)/vmax;
@@ -3546,7 +3562,7 @@ function drawVolLadder(ctx,w,h,vis,Y,mid,half,bh,se,book,modeArg,topN,noLegend,c
     } else {
     if(mode==="vold"){
       const wc=half*Math.abs(r.c)/vmax, wp=half*Math.abs(r.p)/vmax;
-      ctx.fillStyle=r.c>=0?C("--call"):"#c0392b"; ctx.fillRect(mid,y-vh/2,wc,vh);
+      ctx.fillStyle=r.c>=0?C("--call"):(EDGE?"#1F5F6E":"#c0392b"); ctx.fillRect(mid,y-vh/2,wc,vh);
       ctx.fillStyle=r.p>=0?"#ff6b5a":"#7a3a3a"; ctx.fillRect(mid-wp,y-vh/2,wp,vh);
       if(topC.includes(r.k)&&Math.abs(r.c)>0) labs.push({side:1,x:mid+wc+4,y,t:`${r.c>0?"+":""}${fmtK(r.c)}${r.cr!=null?" ×"+(r.cr>=9?"9+":r.cr.toFixed(1)):""}`});
       if(topP.includes(r.k)&&Math.abs(r.p)>0) labs.push({side:-1,x:mid-wp-4,y,t:`${r.p>0?"+":""}${fmtK(r.p)}${r.pr!=null?" ×"+(r.pr>=9?"9+":r.pr.toFixed(1)):""}`});
@@ -3573,8 +3589,8 @@ function drawVolLadder(ctx,w,h,vis,Y,mid,half,bh,se,book,modeArg,topN,noLegend,c
   const ys=Y(book.S); ctx.fillStyle="#fff"; ctx.beginPath(); ctx.moveTo(w-24,ys); ctx.lineTo(w-30,ys-4); ctx.lineTo(w-30,ys+4); ctx.fill();
   { ctx.fillStyle=C("--faint"); const lt=CM==="cp"?"puts ◂":"bearish ◂", rt=CM==="cp"?"▸ calls":"▸ bullish"; if(half>=140){ ctx.fillText(lt,Math.max(2,mid-half-ctx.measureText(lt).width-8),h-4); ctx.fillText(rt,Math.min(w-ctx.measureText(rt).width-2,mid+half+8),h-4); } }
   const winTxt=isWin?`last ${WIN} min`:"today";
-  const leg = CM!=="cp" ? `${mode==="vold"?"last 30 min − prior 30":winTxt} · ${CM==="net"?"net = bullish − bearish contracts":"right = bullish (calls bought solid, puts sold striped) · left = bearish (puts bought solid, calls sold striped)"}${mode==="vold"&&j60<0?" · needs 60 min of log":""}`
-            : mode==="vold" ? `last 30 min − prior 30 · teal / coral = accelerating, dark = fading · ×ratio · ${j60<0?"needs 60 min of log":""}`
+  const leg = CM!=="cp" ? `${mode==="vold"?"last 30 min − prior 30"+(EDGE&&rows.some(r=>r.unk)?" · grey stub = new in the logged window":""):winTxt} · ${CM==="net"?"net = bullish − bearish contracts":"right = bullish (calls bought solid, puts sold striped) · left = bearish (puts bought solid, calls sold striped)"}${mode==="vold"&&j60<0?" · needs 60 min of log":""}`
+            : mode==="vold" ? `last 30 min − prior 30 · teal / coral = accelerating, dark = fading · ×ratio${EDGE&&rows.some(r=>r.unk)?" · grey stub = strike new in the logged window, no reading 30/60 min ago":""} · ${j60<0?"needs 60 min of log":""}`
             : `${winTxt} · solid = bought, hatched = sold (per the Flow tab's Side setting), %B = bought share${sr&&sr.rows?"":" · no buy/sell sides in this log"}`;
   if(!noLegend) ctx.fillText(leg,4,12);
 }
@@ -3588,6 +3604,9 @@ function volStats(se,book,mode){ // same numbers the ladders draw, per strike
   const fb=(B,S)=>(B+S)>0?B/(B+S):null;
   return book.rows.map(r=>{ const cv=r.cv||0, pv=r.pv||0; const c30=Math.max(0,cv-cum(r.k,true,j30)), p30=Math.max(0,pv-cum(r.k,false,j30));
     const cPrev=Math.max(0,cum(r.k,true,j30)-cum(r.k,true,j60)), pPrev=Math.max(0,cum(r.k,false,j30)-cum(r.k,false,j60)); const o=bs.get(r.k)||{cB:0,cS:0,pB:0,pS:0};
+    if(mode==="vold"&&st.volEdge!==false){ if(!(volSeen(se,r.k,j30)&&volSeen(se,r.k,j60))) return null;   // 2026-12-18 Edge fix
+      const e=(c,j)=>volCumE(se,r.k,c,j), cL=Math.max(0,cv-e(true,j30)), pL=Math.max(0,pv-e(false,j30)), cP=Math.max(0,e(true,j30)-e(true,j60)), pP=Math.max(0,e(false,j30)-e(false,j60));
+      return {k:r.k,c:cL-cP,p:pL-pP,cr:cP>0?cL/cP:null,pr:pP>0?pL/pP:null}; }
     if(mode==="vold") return {k:r.k,c:c30-cPrev,p:p30-pPrev,cr:cPrev>0?c30/cPrev:null,pr:pPrev>0?p30/pPrev:null};
     const c=mode==="vol30"?c30:cv, p=mode==="vol30"?p30:pv; return {k:r.k,c,p,cb:fb(o.cB,o.cS),pb:fb(o.pB,o.pS)}; }).filter(Boolean);
 }
@@ -4758,7 +4777,7 @@ for(const [id,k,num] of [["zoomWSeg","zoomW",1],["zoomTSeg","zoomT",0],["mapColS
 for(const [id,k] of [["speedBtn","speedOn"],["smileBtn","smileOn"],["vclockBtn","clockVar"]]) document.getElementById(id).addEventListener("click",()=>{ st[k]=!st[k]; save(k,st[k]?"1":"0"); render(); });
 document.getElementById("bubRidgeBtn").addEventListener("click",()=>{ st.bubRidge=!st.bubRidge; save("bubRidge",st.bubRidge?"1":"0"); render(); });
 bindSeg("basisSeg","basis",()=>syncSeg("mapBasisSeg",st.basis));
-bindSeg("premDaySeg","premDayU"); bindSeg("premDayVSeg","premDayV"); bindSeg("volColSeg","volCol"); bindSeg("volWinSeg","volWin"); bindSeg("volCol30Seg","volCol30"); bindSeg("volColDSeg","volColD");
+bindSeg("premDaySeg","premDayU"); bindSeg("premDayVSeg","premDayV"); { const _eb=document.getElementById("volEdgeBtn"); if(_eb) _eb.addEventListener("click",()=>{ st.volEdge=!st.volEdge; save("volEdge",st.volEdge?"1":"0"); render(); }); } bindSeg("volColSeg","volCol"); bindSeg("volWinSeg","volWin"); bindSeg("volCol30Seg","volCol30"); bindSeg("volColDSeg","volColD");
 (()=>{ const b=document.getElementById("volHowBtn"); if(!b) return; // 2026-11-05: plain-English read lines on the Volume tab, hideable
   const set=on=>{ document.body.classList.toggle("vhoff",!on); b.setAttribute("aria-pressed",on?"true":"false"); save("volHow",on?"1":"0"); window.dispatchEvent(new Event("resize")); };
   set(load("volHow","1")==="1"); b.addEventListener("click",()=>set(b.getAttribute("aria-pressed")!=="true")); })();
@@ -7686,7 +7705,7 @@ function mapRead(g,ch,va,se,d){
     if(hits.length) L.push(`<div class="l">Report ∩ book: ${[...new Set(hits)].slice(0,4).join(" · ")}.</div>`); }
   // spiking strikes (last 30 vs prior 30 from the minute log)
   if(se&&se.m>3){ const jAt=(mins)=>{ const tNow=se.T[se.m-1]; for(let j=se.m-1;j>=0;j--){ if(tNow-se.T[j]>=mins) return j; } return -1; }; const j30=jAt(30), j60=jAt(60);
-    if(j60>=0){ const sp=[]; for(let i=0;i<se.n;i++){ const c=se.cuC[i], p=se.cuP[i]; const v=x=>x==null?0:x; const last=v(c[se.m-1])-v(c[j30])+v(p[se.m-1])-v(p[j30]), prev=v(c[j30])-v(c[j60])+v(p[j30])-v(p[j60]); if(last>=300&&prev>0&&last/prev>=2) sp.push({k:se.ks[i],r:last/prev,last}); }
+    if(j60>=0){ const sp=[]; for(let i=0;i<se.n;i++){ const c=se.cuC[i], p=se.cuP[i]; const v=x=>x==null?0:x; if(st.volEdge!==false&&((c[j30]==null&&p[j30]==null)||(c[j60]==null&&p[j60]==null))) continue; const last=v(c[se.m-1])-v(c[j30])+v(p[se.m-1])-v(p[j30]), prev=v(c[j30])-v(c[j60])+v(p[j30])-v(p[j60]); if(last>=300&&prev>0&&last/prev>=2) sp.push({k:se.ks[i],r:last/prev,last}); }
       sp.sort((a,b)=>b.last-a.last); if(sp.length) L.push(`<div class="l">Volume spiking (last 30 vs prior 30): ${sp.slice(0,4).map(x=>`<b>${f(x.k)}</b> ×${x.r.toFixed(1)}`).join(" · ")}.</div>`); } }
   { const sh=x=>x&&x.share&&x.share.p0!=null?Math.round(x.share.p0*100):null; const parts=[]; const nm={gamma:"gamma",charm:"charm",vanna:"vanna",chg:"gamma change"};
     for(const m of [g,ch,va]) if(m&&sh(m)!=null) parts.push(`${nm[m.kind]} <b>${sh(m)}%</b> 0DTE / ${100-sh(m)}% week`);
