@@ -194,12 +194,21 @@ def kind(legs: dict) -> str:
     return "multi"
 
 
+KEY_MAX = 200  # pos_packages.position_key is String(200)
+
+
 def position_key(legs: dict) -> str:
-    """Rule 7: expiry + strike + cp + size ratio per leg, no side."""
+    """Rule 7: expiry + strike + cp + size ratio per leg, no side. 2026-12-19 fix: keys over KEY_MAX (8%+ of
+    packages - big multi-leg groups, up to 2,232 chars) made Postgres refuse the whole day; they are cut to fit and
+    end in a hash of the full key, so the same structure still gets the same key."""
     base = min(x["sz"] for x in legs.values())
     parts = [f"{r}|{e:%Y-%m-%d}|{k:g}{cp}x{max(1, round(x['sz'] / base))}"
              for (r, e, k, cp), x in sorted(legs.items(), key=lambda kv: (kv[0][1], kv[0][3], kv[0][2], kv[0][0]))]
-    return " ".join(parts)
+    key = " ".join(parts)
+    if len(key) <= KEY_MAX:
+        return key
+    tag = " #" + hashlib.sha1(key.encode()).hexdigest()[:16]
+    return key[: KEY_MAX - len(tag)] + tag
 
 
 def orientation(legs: dict, k: str) -> tuple[tuple, float] | None:
@@ -305,7 +314,7 @@ def build(prints: list[dict], quotes: dict | None = None, doi: dict | None = Non
             "position_key": position_key(legs), "gross": round(sum(x["prem"] for x in legs.values()), 2),
             "prints": sum(x["prints"] for x in legs.values()),
         })
-    out.sort(key=lambda s: s["t0"])
+    out.sort(key=lambda s: (s["t0"], s["position_key"], s["base"]))   # stable order -> stable keys on re-runs
     return out
 
 

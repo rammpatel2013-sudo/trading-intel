@@ -55,6 +55,7 @@ SELECT p.ts, p.root, p.expiry, p.strike, p.cp, p.side, p.price, p.size, p.quote_
 STRUCT_SQL = """
 SELECT ts, root, expiry, strike, cp, price, size, spot, leg_group, bid, ask FROM tas_prints
  WHERE trade_date = :d AND root IN ('SPX', 'SPXW') AND leg_group IS NOT NULL AND size > 0
+ ORDER BY ts, symbol, price, size
 """
 QUOTE_SQL = """
 SELECT ts, root, expiry, strike, cp, bid, ask, delta, spot FROM greeks_chain
@@ -95,11 +96,17 @@ def load_quotes(session: Session, d: date) -> dict:
 
 
 def structure_rows(d: date, structs: list[dict], now: datetime) -> list[dict]:
-    rows = []
+    """2026-12-19 fix: two packages with the same legs can start in the same millisecond (3-18 a day); the second
+    gets '#2' on its key - one upsert batch may not touch the same key twice."""
+    rows, seen = [], {}
     for st in structs:
         (r1, e1, k1, c1), (r2, e2, k2, _c2) = S.main_legs(st)
         cps = {k[3] for k in st["legs"]}
-        rows.append({"symbol": "SPX", "trade_date": d, "pkg_key": S.pkg_key(st), "structure": S.SHORT[st["kind"]],
+        key = S.pkg_key(st)
+        seen[key] = seen.get(key, 0) + 1
+        if seen[key] > 1:
+            key = f"{key}#{seen[key]}"
+        rows.append({"symbol": "SPX", "trade_date": d, "pkg_key": key, "structure": S.SHORT[st["kind"]],
                      "cp": c1 if len(cps) == 1 else "X", "dear_root": r1, "dear_expiry": e1, "dear_strike": k1,
                      "cheap_root": r2, "cheap_expiry": e2, "cheap_strike": k2, "first_ts": st["t0"], "last_ts": st["t1"],
                      "lots": st["base"], "fills": st["prints"], "net": st["debit"], "side": st["side"],

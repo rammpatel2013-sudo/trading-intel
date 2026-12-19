@@ -170,3 +170,39 @@ def test_side_from_the_prints_own_quotes_beats_the_snapshot():
     t = datetime(2026, 12, 14, 15, 46, 53)
     snap = _quotes({7200: 45.05, 7250: 30.15, 7300: 19.10}, t)
     assert S.build(pr, snap)[0]["side"] == 0                                     # falls back to the snapshot
+
+
+def test_long_keys_fit_the_columns():
+    """2026-12-19 ship check: a 10+ leg package's key overflowed position_key String(200) and Postgres refused the
+    day; every stored text must fit its column."""
+    t = datetime(2026, 12, 15, 10, 24, 19)
+    legs = [_p(t, 6000 + 100 * i, 1714, 50.0 + i, "big", date(2027, 5, 21), "C" if i % 2 else "P", spot=6978.0)
+            for i in range(14)]
+    st = S.build(legs)[0]
+    assert len(st["position_key"]) <= S.KEY_MAX
+    assert st["position_key"] == S.build(legs)[0]["position_key"]          # stable
+    row = J.structure_rows(D15, [st], datetime(2026, 12, 19, 4, 0))[0]
+    cols = {c.name: c.type for c in PosPackage.__table__.columns}
+    for k, v in row.items():
+        n = getattr(cols[k], "length", None)
+        if n and isinstance(v, str):
+            assert len(v) <= n, (k, len(v), n)
+    sight = J.structure_sightings(None, D15, [st], datetime(2026, 12, 19, 4, 0))
+    scols = {c.name: c.type for c in FlowPlayerSighting.__table__.columns}
+    for r in sight:
+        for k, v in r.items():
+            n = getattr(scols[k], "length", None)
+            if n and isinstance(v, str):
+                assert len(v) <= n, (k, len(v), n)
+
+
+def test_same_legs_same_millisecond_get_distinct_keys():
+    now = datetime(2026, 12, 19, 4, 0)
+    a = S.build(_fly())
+    b = S.build([dict(p, leg_group="fly2") for p in _fly()])
+    rows = J.structure_rows(D14, a + b, now)
+    assert len({r["pkg_key"] for r in rows}) == 2
+    with _db() as s:
+        assert J.save(s, rows) == 2
+        assert J.save(s, J.structure_rows(D14, a + b, now)) == 2               # re-run: same keys, no new rows
+        assert len(s.scalars(select(PosPackage)).all()) == 2
