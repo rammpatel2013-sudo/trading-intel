@@ -69,3 +69,34 @@ def post_text(url: str, text: str, username: str = "trading-intel") -> bool:
             log.warning("discord.post_failed", error=type(exc).__name__)
             ok = False
     return ok
+
+
+def post_files(url: str, text: str, files: list[Any], username: str = "trading-intel") -> bool:
+    """Post one message with images attached (2026-12-19, bottom watch cards; Discord allows up to 10 files).
+    ``files`` = paths. Falls back to text only when no file can be read. True when Discord accepted it."""
+    if not url:
+        return False
+    import json
+    from pathlib import Path
+
+    import httpx
+
+    parts = []
+    for i, f in enumerate(files[:10]):
+        try:
+            p = Path(f)
+            parts.append((f"files[{i}]", (p.name, p.read_bytes(), "image/png")))
+        except OSError:
+            continue
+    if not parts:
+        return post_text(url, text, username=username)
+    body = {"username": username, "content": text[:LIMIT]}
+    try:
+        r = httpx.post(url, data={"payload_json": json.dumps(body)}, files=parts, timeout=60)
+        if r.status_code >= 300:
+            log.warning("discord.post_failed", status=r.status_code)
+            return False
+        return True
+    except Exception as exc:  # noqa: BLE001 - a post must never stop the job
+        log.warning("discord.post_failed", error=type(exc).__name__)
+        return False

@@ -1,0 +1,264 @@
+{
+ "day": "2026-12-18",
+ "state": "trade",
+ "event": null,
+ "close": 7301.33,
+ "ma200": 7379.414499999997,
+ "below_200d": true,
+ "fires": [
+  "2026-12-07",
+  "2026-12-11",
+  "2026-12-14"
+ ],
+ "entry": {
+  "day": "2026-12-17",
+  "close": 7196.6,
+  "days_in": 1,
+  "pnl": 0.01455270544423759
+ },
+ "result": null,
+ "checks": {
+  "r5": 0.03327969748817239,
+  "dvix5": -5.859999999999999,
+  "fs5": -0.029650709332303654,
+  "dskew5": -0.015469148932894555,
+  "vvix": 87.58,
+  "vvix_hi10": 115.52,
+  "vvix_ok": true,
+  "fire": false,
+  "trigger": true,
+  "avg5": 7070.01,
+  "hi3": 7196.6
+ },
+ "fire_checks": {
+  "day": "2026-12-14",
+  "r5": -0.032946858030554305,
+  "dvix5": 1.3499999999999979,
+  "fs5": -0.0009597832898224357,
+  "dskew5": -0.034333354773243174,
+  "vvix": 105.09,
+  "vvix_hi10": 115.52,
+  "vvix_ok": true
+ },
+ "record": {
+  "years": "2019-2026",
+  "trades": 27,
+  "avg": 2.3,
+  "up": 63,
+  "worst": -9.9,
+  "base_f20": 1.1,
+  "above": {
+   "trades": 10,
+   "avg": 4.1,
+   "up": 90,
+   "worst": -2.7
+  },
+  "below": {
+   "trades": 17,
+   "avg": 1.3,
+   "up": 47,
+   "worst": -9.9
+  }
+ },
+ "chart": [
+  {
+   "day": "2026-11-04",
+   "close": 7688.62,
+   "fire": false,
+   "buy": false
+  },
+  {
+   "day": "2026-11-05",
+   "close": 7353.73,
+   "fire": false,
+   "buy": false
+  },
+  {
+   "day": "2026-11-06",
+   "close": 7376.86,
+   "fire": false,
+   "buy": false
+  },
+  {
+   "day": "2026-11-09",
+   "close": 7549.94,
+   "fire": false,
+   "buy": false
+  },
+  {
+   "day": "2026-11-10",
+   "close": 7520.93,
+   "fire": false,
+   "buy": false
+  },
+  {
+   "day": "2026-11-11",
+   "close": 7619.38,
+   "fire": false,
+   "buy": false
+  },
+  {
+   "day": "2026-11-12",
+   "close": 7592.4,
+   "fire": false,
+   "buy": false
+  },
+  {
+   "day": "2026-11-13",
+   "close": 7561.67,
+   "fire": false,
+   "buy": false
+  },
+  {
+   "day": "2026-11-16",
+   "close": 7416.59,
+   "fire": false,
+   "buy": false
+  },
+  {
+   "day": "2026-11-17",
+   "close": 7340.53,
+   "fire": false,
+   "buy": false
+  },
+  {
+   "day": "2026-11-18",
+   "close": 7323.63,
+   "fire": false,
+   "buy": false
+  },
+  {
+   "day": "2026-11-19",
+   "close": 7175.83,
+   "fire": false,
+   "buy": false
+  },
+  {
+   "day": "2026-11-20",
+   "close": 6910.39,
+   "fire": false,
+   "buy": false
+  },
+  {
+   "day": "2026-11-23",
+   "close": 7237.17,
+   "fire": false,
+   "buy": false
+  },
+  {
+   "day": "2026-11-24",
+   "close": 7201.09,
+   "fire": false,
+   "buy": false
+  },
+  {
+   "day": "2026-11-25",
+   "close": 7182.78,
+   "fire": false,
+   "buy": false
+  },
+  {
+   "day": "2026-11-27",
+   "close": 7297.49,
+   "fire": false,
+   "buy": false
+  },
+  {
+   "day": "2026-11-30",
+   "close": 7344.73,
+   "fire": false,
+   "buy": false
+  },
+  {
+   "day": "2026-12-01",
+   "close": 7404.2,
+   "fire": false,
+   "buy": false
+  },
+  {
+   "day": "2026-12-02",
+   "close": 7401.26,
+   "fire": false,
+   "buy": false
+  },
+  {
+   "day": "2026-12-03",
+   "close": 7405.98,
+   "fire": false,
+   "buy": false
+  },
+  {
+   "day": "2026-12-04",
+   "close": 7297.07,
+   "fire": false,
+   "buy": false
+  },
+  {
+   "day": "2026-12-07",
+   "close": 7222.54,
+   "fire": true,
+   "buy": false
+  },
+  {
+   "day": "2026-12-08",
+   "close": 7257.08,
+   "fire": false,
+   "buy": false
+  },
+  {
+   "day": "2026-12-09",
+   "close": 7258.07,
+   "fire": false,
+   "buy": false
+  },
+  {
+   "day": "2026-12-10",
+   "close": 7046.57,
+   "fire": false,
+   "buy": false
+  },
+  {
+   "day": "2026-12-11",
+   "close": 7066.17,
+   "fire": true,
+   "buy": false
+  },
+  {
+   "day": "2026-12-14",
+   "close": 6984.58,
+   "fire": true,
+   "buy": false
+  },
+  {
+   "day": "2026-12-15",
+   "close": 6893.46,
+   "fire": false,
+   "buy": false
+  },
+  {
+   "day": "2026-12-16",
+   "close": 6974.08,
+   "fire": false,
+   "buy": false
+  },
+  {
+   "day": "2026-12-17",
+   "close": 7196.6,
+   "fire": false,
+   "buy": true
+  },
+  {
+   "day": "2026-12-18",
+   "close": 7301.33,
+   "fire": false,
+   "buy": false
+  }
+ ],
+ "headline": "In trade, day 1: +1.5%.",
+ "status": "Bought 12/17 at 7,197, now 7,301. Cut if it fires again. SPX is below its 200-day (7,379): keep size small.",
+ "coverage": {
+  "days": 80,
+  "surface_days": 78,
+  "fs5_days": 73
+ }
+}

@@ -88,3 +88,10 @@ def test_page_shows_story():
     page = oh.render({"story": st, "bottom": {"title": "x", "text": "y"}, "chips": [], "panels": []})
     assert "The story: Rally on hedges coming off" in page and "Watch next" in page
     assert "The story" not in oh.render({"bottom": {}, "chips": [], "panels": []})
+
+
+def test_bottom_watch_line():
+    st = sr.compose(dict(D1218, bottom_watch="In trade, day 1: +1.5%. Bought 12/17 at 7,197."))
+    assert any(p["k"] == "Bottom watch" and "In trade" in p["text"] for p in st["parts"])
+    assert "**Bottom watch:** In trade" in st["text"]
+    assert not any(p["k"] == "Bottom watch" for p in sr.compose(D1218)["parts"])

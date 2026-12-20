@@ -199,6 +199,10 @@ def compose(inp: dict[str, Any]) -> dict[str, Any]:
     elif case == "calm_drop":
         watch.append("A sudden jump in put buying: that would turn a calm drop into a real one.")
 
+    bwl = inp.get("bottom_watch")
+    if bwl:  # 2026-12-19 SPX bottom watch status (strategies/bottom_watch.py), every night it is stored
+        parts.append({"k": "Bottom watch", "text": bwl})
+
     title = {"hedge_unwind": "Rally on hedges coming off, not new buyers",
              "real_demand": "Rally with real buyers",
              "fear": "Drop with real fear",
@@ -282,4 +286,22 @@ def collect(session: Any, day: date, data_dir: Path, house: dict | None = None) 
         "rv20": rv * 100 if rv is not None and rv < 3 else rv, "iv1m": iv * 100 if iv is not None and iv < 3 else iv,
         "beta_now": bser[-1] if bser else None, "beta_then": bser[0] if len(bser) >= 15 else None,
         "line": key_line(big, close), "flip": (house or {}).get("flip"),
+        "bottom_watch": safe(lambda: bottom_watch_line(session, day)),
     }
+
+
+def bottom_watch_line(session: Any, day: date) -> str | None:  # noqa: ANN401
+    """The newest SPX bottom watch status (signals BOTTOM_WATCH) for this session or the one before."""
+    from datetime import time, timedelta
+
+    from sqlalchemy import select
+
+    from trading_intel.memory.models import Signal
+    from trading_intel.strategies import bottom_watch as bw
+
+    row = session.execute(select(Signal).where(Signal.signal_type == bw.SIGNAL, Signal.symbol == "SPX",
+                                               Signal.ts <= datetime.combine(day, time(23, 59)))
+                          .order_by(Signal.ts.desc()).limit(1)).scalar_one_or_none()
+    if row is None or not row.payload or row.ts.date() < day - timedelta(days=4):
+        return None
+    return bw.story_line(row.payload)
