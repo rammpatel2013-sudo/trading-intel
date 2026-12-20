@@ -1,0 +1,343 @@
+{
+ "plan": {
+  "found": true,
+  "version": "v4-2026-12-17",
+  "when": "09:05",
+  "basis": "the morning OI (no volume yet)",
+  "spot": 7175.2,
+  "straddle": 55.2,
+  "regime": "neg",
+  "regime_word": "short gamma (moves feed themselves)",
+  "gamma_near_bn": -0.28,
+  "vanna_m": 69.0,
+  "roles": {
+   "lid": {
+    "lo": 7200.0,
+    "hi": 7200.0,
+    "why": "first sticky level above price (long gamma: dealers sell into it)",
+    "sign": "+",
+    "agree": {
+     "SPY": {
+      "k": 717,
+      "ok": true,
+      "z": [
+       715.0,
+       718.0
+      ]
+     },
+     "QQQ": {
+      "k": 665,
+      "ok": true,
+      "z": [
+       664.0,
+       664.0
+      ]
+     }
+    },
+    "tape": ""
+   },
+   "up": {
+    "lo": 7225.0,
+    "hi": 7225.0,
+    "why": "next sticky level above the lid",
+    "sign": "+",
+    "agree": {
+     "SPY": {
+      "k": 719,
+      "ok": true,
+      "z": [
+       715.0,
+       718.0
+      ]
+     },
+     "QQQ": {
+      "k": 667,
+      "ok": false,
+      "z": null
+     }
+    },
+    "tape": ""
+   },
+   "a": {
+    "lo": 7165.0,
+    "hi": 7165.0,
+    "why": "first test below (long gamma: dealers buy into it)",
+    "sign": "+",
+    "agree": {
+     "SPY": {
+      "k": 713,
+      "ok": true,
+      "z": [
+       712.0,
+       712.0
+      ]
+     },
+     "QQQ": {
+      "k": 662,
+      "ok": false,
+      "z": null
+     }
+    },
+    "tape": ""
+   },
+   "b": {
+    "lo": 7140.0,
+    "hi": 7140.0,
+    "why": "second test below",
+    "sign": "+",
+    "agree": {
+     "SPY": {
+      "k": 711,
+      "ok": true,
+      "z": [
+       706.0,
+       710.0
+      ]
+     },
+     "QQQ": {
+      "k": 660,
+      "ok": true,
+      "z": [
+       659.0,
+       659.0
+      ]
+     }
+    },
+    "tape": ""
+   },
+   "anchor": {
+    "lo": 7225.0,
+    "hi": 7225.0,
+    "sign": "+",
+    "why": "biggest long-gamma strike near price - price drifts back to it",
+    "agree": {
+     "SPY": {
+      "k": 719,
+      "ok": true,
+      "z": [
+       715.0,
+       718.0
+      ]
+     },
+     "QQQ": {
+      "k": 667,
+      "ok": false,
+      "z": null
+     }
+    },
+    "tape": ""
+   },
+   "fast": {
+    "lo": 7170.0,
+    "hi": 7175.0,
+    "why": "dealers short gamma here - moves speed up",
+    "sign": "-",
+    "agree": {},
+    "tape": ""
+   },
+   "gate": {
+    "lo": 7175.0,
+    "hi": 7175.0,
+    "sign": "0",
+    "why": "edge of the speed-up zone - through it, moves speed up",
+    "agree": {
+     "SPY": {
+      "k": 714,
+      "ok": true,
+      "z": [
+       713.0,
+       713.0
+      ]
+     },
+     "QQQ": {
+      "k": 663,
+      "ok": true,
+      "z": [
+       664.0,
+       664.0
+      ]
+     }
+    },
+    "tape": ""
+   },
+   "chop": {
+    "lo": 7165.0,
+    "hi": 7200.0,
+    "why": "between the first tests",
+    "sign": "",
+    "agree": {},
+    "tape": ""
+   },
+   "big": {
+    "lo": 7100.0,
+    "hi": 7100.0,
+    "sign": "",
+    "why": "most contracts today (34,581)",
+    "agree": {},
+    "tape": ""
+   }
+  },
+  "rails": [
+   7120,
+   7230
+  ],
+  "rails15": [
+   7092,
+   7258
+  ],
+  "half": [
+   7141,
+   7210
+  ],
+  "overnight": [
+   7145,
+   7203
+  ],
+  "context": [
+   [
+    7197,
+    "value high"
+   ],
+   [
+    7194,
+    "prior close"
+   ],
+   [
+    7168,
+    "POC"
+   ],
+   [
+    7147,
+    "yday VWAP"
+   ],
+   [
+    7123,
+    "value low"
+   ]
+  ],
+  "lean": "Trend risk - lean with the break of 7,175",
+  "scenarios": [
+   {
+    "icon": "\u25c6",
+    "c": "a",
+    "if": "BASE: moves feed themselves",
+    "then": "Short gamma: trade the break, not the fade. First stops 7,165 / 7,200."
+   },
+   {
+    "icon": "\u25b2",
+    "c": "g",
+    "if": "IF 7,200 clears (SPY 717) \u2192 THEN 7,225",
+    "then": "A rally with IV falling makes dealers buy (positive vanna) = tailwind."
+   },
+   {
+    "icon": "\u25bc",
+    "c": "r",
+    "if": "IF 7,175 gives way",
+    "then": "That is today's gamma flip: past it, dealer hedging adds to the move."
+   },
+   {
+    "icon": "\u25bc",
+    "c": "r",
+    "if": "IF A 7,165 gives way \u2192 THEN B 7,140",
+    "then": "A drop lifts IV and dealers sell (positive vanna) = adds to the drop."
+   },
+   {
+    "icon": "\ud83d\udc41",
+    "c": "a",
+    "if": "TELL: SPY 717 and QQQ 665",
+    "then": "A break counts only when SPX, SPY and QQQ break together; one alone is noise."
+   },
+   {
+    "icon": "!",
+    "c": "r",
+    "if": "CAVEAT",
+    "then": "Dealer side is the naive guess (calls long, puts short). Levels and 3-index agreement stand either way."
+   }
+  ],
+  "source": "convex_am"
+ },
+ "doc": {
+  "found": true,
+  "roles": {
+   "fast": {
+    "lo": 7250.0,
+    "hi": 7250.0,
+    "text": "7,250 fast zone above the playground"
+   },
+   "rails": {
+    "lo": 7175.0,
+    "hi": 7175.0,
+    "text": "7,175 the pin. Straddle seller lives here"
+   },
+   "a": {
+    "lo": 7100.0,
+    "hi": 7100.0,
+    "text": "7,100 first real cushion below"
+   },
+   "gate": {
+    "lo": 7050.0,
+    "hi": 7050.0,
+    "text": "7,050 big negative. Trap door"
+   }
+  },
+  "levels": [
+   {
+    "lo": 7250.0,
+    "hi": 7250.0,
+    "role": "fast",
+    "text": "7,250 fast zone above the playground"
+   },
+   {
+    "lo": 7200.0,
+    "hi": 7200.0,
+    "role": null,
+    "text": "7,200 the big one. 20-day right there too"
+   },
+   {
+    "lo": 7175.0,
+    "hi": 7175.0,
+    "role": "rails",
+    "text": "7,175 the pin. Straddle seller lives here"
+   },
+   {
+    "lo": 7150.0,
+    "hi": 7150.0,
+    "role": null,
+    "text": "7,150 bottom of the playground"
+   },
+   {
+    "lo": 7100.0,
+    "hi": 7100.0,
+    "role": "a",
+    "text": "7,100 first real cushion below"
+   }
+  ],
+  "scenarios": [
+   {
+    "icon": "\u25b2",
+    "c": "g",
+    "if": "Above: 7,200 converts \u2192 7,225 \u2192 7,250 in a hurry. Sticky slows it at 7,270 to 7,290, FOMC high right there",
+    "then": ""
+   },
+   {
+    "icon": "\u25bc",
+    "c": "r",
+    "if": "Below: 7,150 gives way \u2192 7,125 \u2192 7,100. Sticky at 7,100 catches it. If not, 7,050 is a trap door",
+    "then": ""
+   }
+  ],
+  "rails": [
+   7130,
+   7240
+  ],
+  "rails15": [
+   7100,
+   7270
+  ],
+  "half": [
+   7150,
+   7220
+  ],
+  "straddle": 55.0
+ }
+}

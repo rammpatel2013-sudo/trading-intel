@@ -1,4 +1,4 @@
-# ruff: noqa: E501, N806, N812, RUF001, RUF002, RUF003
+# ruff: noqa: E501, N806, N812
 """day_plan - our SPX day plan beside Doc's, inside the 0DTE card + a 12:00 / 14:00 text post. v4, 2026-12-17.
 
 Mithil 12/17: plan in the 0DTE card (morning card on the new OI, the 09:45 card on OI + volume), a plan-text post on
@@ -35,6 +35,7 @@ SYMS = ("SPX", "SPY", "QQQ")
 STEP = {"SPX": 5.0, "SPY": 1.0, "QQQ": 1.0}
 BOOKS = ("convex_am", "cvx_full")
 LIVE_FROM = time(9, 35)
+DISCORD_CHANNEL = "DISCORD_VEX_WEBHOOK_URL"   # the "map" channel: levels, like the roll-off card
 
 
 # ---------------------------------------------------------------- loaders
@@ -253,14 +254,38 @@ def attach(session: Any, card: dict, live: bool) -> dict[str, Any]:  # noqa: ANN
         if plan.get("found"):
             store(session, day, plan, doc)
         return {"ours": plan, "doc": doc}
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         session.rollback()
         log.warning("day_plan.attach_failed", error=str(exc)[:200])
         return {"ours": {"found": False, "why": str(exc)[:120]}, "doc": {}}
 
 
-def update(session: Any, at: datetime, send: bool = True, keep: bool = True) -> str:  # noqa: ANN401
-    """The 12:00 / 14:00 post: rebuild on the minute chain, say what changed since the last build, store, send."""
+def post_discord(plan: dict, doc: dict | None, prev: dict | None, png: str | None = None) -> bool:
+    """Draw the plan card and post it to the Discord map channel (2026-12-20, Mithil: "build and posted into
+    discord"). Never raises, never logs the URL (rule 2). With ``png`` the card is also written there."""
+    import tempfile
+    from pathlib import Path
+
+    from trading_intel.clients.discord import post_files, webhook
+    from trading_intel.config import get_settings
+    from trading_intel.report_pages import day_plan_card as card
+    from trading_intel.synthesis import day_plan as dp
+
+    changed = dp.changes(prev, plan)
+    out = Path(png) if png else Path(tempfile.mkdtemp()) / f"spx_plan_{(plan.get('when') or 'now').replace(':', '')}.png"
+    try:
+        card.render(plan, doc, out, changed)
+        return post_files(webhook(get_settings(), DISCORD_CHANNEL), card.discord_text(plan, changed), [out],
+                          username="trading-intel plan")
+    except Exception as exc:
+        log.warning("day_plan.discord_failed", error=type(exc).__name__)
+        return False
+
+
+def update(session: Any, at: datetime, send: bool = True, keep: bool = True, discord: bool = False,  # noqa: ANN401
+           png: str | None = None) -> str:
+    """The 12:00 / 14:00 post: rebuild on the minute chain, say what changed since the last build, store, send
+    (Telegram text, and the card to Discord when ``discord``; ``png`` = also write the card there, no post)."""
     from trading_intel.synthesis import day_plan as dp
 
     day = at.date()
@@ -278,6 +303,14 @@ def update(session: Any, at: datetime, send: bool = True, keep: bool = True) -> 
         from trading_intel.config import get_settings
 
         print("telegram=", TelegramClient(get_settings()).send_message(msg))
+    if discord:
+        print("discord=", post_discord(plan, doc, prev, png))
+    elif png:
+        from pathlib import Path
+
+        from trading_intel.report_pages import day_plan_card as card
+
+        print("png=", card.render(plan, doc, Path(png), dp.changes(prev, plan)))
     return msg
 
 
@@ -288,7 +321,9 @@ def main(argv: list[str] | None = None) -> int:
 
     ap = argparse.ArgumentParser(prog="day_plan")
     ap.add_argument("--update", action="store_true", help="12:00 / 14:00: rebuild, store, Telegram text")
-    ap.add_argument("--show", action="store_true", help="print the plan text, no Telegram")
+    ap.add_argument("--show", action="store_true", help="print the plan text, no Telegram, no Discord")
+    ap.add_argument("--no-discord", action="store_true", help="with --update: Telegram only")
+    ap.add_argument("--png", help="also write the card picture to this path (with --show: no post)")
     ap.add_argument("--day")
     ap.add_argument("--at", help="HH:MM (with --day)")
     a = ap.parse_args(argv)
@@ -298,7 +333,8 @@ def main(argv: list[str] | None = None) -> int:
         print("day_plan: no session today")
         return 0
     with make_session_factory(get_settings())() as s:
-        print(update(s, at, send=a.update and not a.show, keep=a.update))
+        print(update(s, at, send=a.update and not a.show, keep=a.update,
+                     discord=a.update and not a.show and not a.no_discord, png=a.png))
     return 0
 
 
