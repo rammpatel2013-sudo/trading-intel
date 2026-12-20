@@ -31,6 +31,7 @@ Manual run:
 """
 from __future__ import annotations
 
+import time as time_mod
 import uuid
 from datetime import date, datetime, time, timedelta
 
@@ -91,6 +92,7 @@ def run(
     window_days: int = DEFAULT_WINDOW_DAYS,
     symbols: list[str] | None = None,
     include_stocks: bool = True,
+    retry_wait: float = 60.0,
 ) -> None:
     """Snapshot the index roots' (and 0DTE stocks') per-strike AM chain into ``oi_chain_eod``.
 
@@ -118,21 +120,23 @@ def run(
     bound.info("index_walls_am.start", ts=ts.isoformat(), roots=roots, window_days=window_days)
 
     rows_written = 0
-    failed = 0
-    for symbol in roots:
+    failed: list[str] = []
+    index_roots = {r.upper() for r in getattr(settings, "index_roots", [])} if symbols is None else set()
+
+    def pull(symbol: str) -> bool:
+        nonlocal rows_written
         try:
             chain = source.chain_long(symbol)  # type: ignore[attr-defined]
         except (TradingIntelError, AttributeError) as exc:
-            failed += 1
             bound.warning("index_walls_am.symbol_failed", symbol=symbol, error=str(exc))
-            continue
+            return False
 
         records = _chain_to_records(
             chain, symbol=symbol, ts=ts, window_days=window_days, source=_SOURCE
         )
         if not records:
             bound.warning("index_walls_am.empty", symbol=symbol)
-            continue
+            return False
 
         dialect = session.bind.dialect.name if session.bind is not None else "postgresql"
         _insert = sqlite_insert if dialect == "sqlite" else pg_insert
@@ -142,11 +146,29 @@ def run(
                 index_elements=_UQ_COLS
             )
             session.execute(stmt)
+        session.commit()
         rows_written += len(records)
         bound.debug("index_walls_am.symbol", symbol=symbol, rows=len(records))
+        return True
 
+    for symbol in roots:
+        if not pull(symbol):
+            failed.append(symbol)
+    # 2026-12-19: on 12/16 every pull failed (44 min of vendor errors) and the job still logged "ok", so SPX had no
+    # morning book and no position row that day. One more try for the index roots after a pause; if one is still
+    # missing the job FAILS (pipeline_runs -> data_watch lists it that night). pos_book falls back to the same day's
+    # closing book (same OI) - book_data.load_book.
+    retry = [s_ for s_ in failed if s_.upper() in index_roots]
+    if retry:
+        time_mod.sleep(retry_wait)
+        for symbol in retry:
+            if pull(symbol):
+                failed.remove(symbol)
     session.commit()
-    bound.info("index_walls_am.done", rows=rows_written, failed=failed)
+    bound.info("index_walls_am.done", rows=rows_written, failed=len(failed), names=failed[:12])
+    lost = [s_ for s_ in failed if s_.upper() in index_roots]
+    if lost:
+        raise TradingIntelError(f"index_walls_am: no morning book for {', '.join(lost)} after a retry")
 
 
 def main() -> None:

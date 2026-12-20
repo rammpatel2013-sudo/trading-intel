@@ -117,6 +117,17 @@ VS_TENOR_SIGN = {"1-7": -1, "8-21": 1, "22-45": -1, "46-90": -1, "91-180": -1, "
 VS_TOTAL_GAMMA_BN = {date(2026, 11, 20): -3.7, date(2026, 11, 27): -4.3, date(2026, 12, 3): -1.45}  # dealer $bn per 1%
 # where VolSignals' all-expiry dealer gamma changes sign (next session's expiry left out), index points (2026-12-06 harvest)
 VS_FLIP = {date(2026, 12, 3): 7500.0}
+# 2026-12-19 (Mithil: "VolSignals is truth for now, keep scoring in background"): VolSignals' dealer vanna at the
+# close, as ES contracts dealers trade per +1 implied-vol point (our hedge sign: + = dealers BUY when vol rises).
+# Every one is negative = dealers LONG vanna = vol down -> dealers buy. Sources: claude/volsignals-image-findings.md
+# (9/04 Vol 006 +1.00bn, 9/11 +2.079bn, 9/14 +1.81bn per vol pt -> ES = bn / (50 x spot)), x7d-vs-alma-20261122
+# (11/20 ~1,000 ES), x7d-vs-alma-20261206 (11/30 ~5,000, 12/03 ~3,900 ES per vol pt lower).
+VS_VANNA_ES = {date(2026, 9, 4): -2579.0, date(2026, 9, 11): -5430.0, date(2026, 9, 14): -4754.0,
+               date(2026, 11, 20): -1000.0, date(2026, 11, 30): -5000.0, date(2026, 12, 3): -3900.0}
+# Our naive book (dealers long calls / short puts, all OI) gets the SIGN right on all six but is 14-43x too big;
+# the signed book covers <10% of OI and gets the sign wrong on all six (12/19 check). Until a book matches VS, the
+# read we show = naive x this scale (median VS / naive over the six). vs_reads re-scores it nightly (vanna_score.json).
+VANNA_VS_SCALE = 0.048
 # their single-line split on the same day: the Dec 31 7,250P alone vs everything else ($bn per 1%)
 VS_LINE_SPLIT = {date(2026, 12, 3): {"line": "2026-12-31 7250P", "line_bn": -1.60, "rest_bn": 0.15}}
 

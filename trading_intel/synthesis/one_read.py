@@ -53,15 +53,19 @@ def dealers(inp: Mapping) -> dict[str, Any]:
     short = spot is not None and flip is not None and spot < flip
     au = ((inp.get("auction") or {}).get("ES") or {}).get("levels") or {}
     hs = inp.get("hedge") or {}
-    per_pt = None
-    fs, vb = _f(hs.get("fixed_strike_vol_chg")), _f(hs.get("vol"))
-    if fs is not None and vb is not None and abs(fs) >= 0.2:
-        per_pt = vb / fs
+    # 2026-12-19: vanna = the naive book sized to VolSignals (VolSignals is the truth for now); the old
+    # vol-bucket / same-strike-change ratio used the signed book (<10% of OI, wrong sign vs VS 6 of 6) - dropped.
+    per_pt = _f(hs.get("vanna_vs_es_per_pt"))
+    vb = _f(hs.get("vol_vs"))
+    skipped = hs.get("skipped") or []
     rows = [["Gamma flip (house)", (_p(flip) + (" · spot under it" if short else " · spot over it")) if flip else "–"],
             ["Net gamma (auction book)", f"{_sg(au.get('net_bn'), 1)} $bn per 1%" if au.get("net_bn") is not None else "–"],
             ["Walls", f"{_p(au.get('call_wall'))} call · {_p(au.get('put_wall'))} put" if au.get("call_wall") else "–"],
-            ["Vanna: ES dealers trade per +1 vol pt", (f"{per_pt:+,.0f} (about)" if per_pt is not None else "–")],
-            ["Last vol bucket", f"{_sg(vb, 0)} ES ({str(hs.get('from', '?'))[5:]}→{str(hs.get('to', '?'))[5:]})" if vb is not None else "–"]]
+            ["Vanna (sized to VolSignals)", (f"vol −1 pt → dealers {'buy' if per_pt < 0 else 'sell'} ~{abs(per_pt):,.0f} ES"
+                                             if per_pt is not None else "–")],
+            ["Last vol bucket", (f"{_sg(vb, 0)} ES ({str(hs.get('from', '?'))[5:]}→{str(hs.get('to', '?'))[5:]})"
+                                 + (" · book missing " + ", ".join(x[5:] for x in skipped) if skipped else ""))
+             if vb is not None else "–"]]
     return {"id": "dealers", "n": 1, "title": "Dealers + vanna", "src": "house flip · auction levels · hedge split",
             "verdict": ("Moves run - dealers amplify" if short else "Moves damped - dealers absorb") if flip else "Flip n/a",
             "c": (RED if short else GREEN) if flip else GREY, "rows": rows, "short": short if flip else None,

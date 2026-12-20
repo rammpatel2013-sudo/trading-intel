@@ -87,11 +87,24 @@ def dealer_es(positions: dict[tuple, float], ivs: dict[tuple, float | None], spo
     return tot
 
 
+VOL_MIN_DAYS = 2  # 2026-12-19: an option expiring within a day of d1 keeps its d0 IV in the vol bucket - its last-day IV
+# is clock noise (12/17 close, Dec 18 quad-witching wings +25 vol pts OI-weighted = -13k ES of fake "vol" on the naive book)
+
+
+def vol_mix(iv0: dict, iv1: dict, d1: date) -> dict:
+    """d1's IV where the contract still has VOL_MIN_DAYS+ to run after d1, else d0's."""
+    out = {}
+    for k in set(iv0) | set(iv1):
+        v1 = iv1.get(k)
+        out[k] = v1 if (v1 is not None and (k[1] - d1).days >= VOL_MIN_DAYS) or iv0.get(k) is None else iv0.get(k)
+    return out
+
+
 def split(p0: dict, p1: dict, iv0: dict, iv1: dict, s0: float, s1: float, d0: date, d1: date) -> dict:
     """Four-bucket attribution of the change in dealers' ES hedge from session d0's close to d1's close.
     Order: price (index move), vol (each contract's own IV change), time (one less day, expiries roll off),
     new trades (positions made in session d1). Each bucket = the change when only that input moves."""
-    iv_mix = {k: (iv1.get(k) if iv1.get(k) is not None else iv0.get(k)) for k in set(iv0) | set(iv1)}
+    iv_mix = vol_mix(iv0, iv1, d1)
     a = dealer_es(p0, iv0, s0, d0)
     b = dealer_es(p0, iv0, s1, d0)
     c = dealer_es(p0, iv_mix, s1, d0)
@@ -243,33 +256,70 @@ def next_book(session: Session, d: date) -> dict[tuple, dict]:
     return {}
 
 
+def _skipped(d0: date, d1: date) -> list[str]:
+    """Trading sessions strictly between d0 and d1 (each one is a position-book day that is missing)."""
+    from trading_intel.timeutils import is_trading_session
+
+    out, k = [], d0 + timedelta(days=1)
+    while k < d1:
+        if is_trading_session(k):
+            out.append(k.isoformat())
+        k += timedelta(days=1)
+    return out
+
+
 def hedge_split(session: Session, upto: date | None = None) -> dict[str, Any]:
-    """R6 + R5 for the newest pair of position-book sessions <= upto."""
+    """R6 + R5 for the newest pair of position-book sessions <= upto.
+
+    2026-12-19 fix (claude/hedge-split-vanna-audit-20261219.md): IVs are each session's CLOSING IVs
+    (book_data.close_ivs), never the next morning's 08:35 marks and never another day's book; a skipped session is
+    said (``skipped``) instead of hidden; asking for a day with no book yet says so (``note``). ``vol_vs`` = the vol
+    bucket on the naive book sized to VolSignals (labels.VANNA_VS_SCALE) - VolSignals is the truth for now; ``vol``
+    (signed book) is kept for the background score."""
+    from trading_intel.positions import labels as LB
+    from trading_intel.positions import vanna_book as VB
     from trading_intel.timeutils import eastern_today
 
     ds = pos_dates(session, upto or eastern_today(), 2)
     if len(ds) < 2:
         return {"found": False, "why": "need two position-book sessions"}
-    d1, d0 = ds[0], ds[1]
+    d1, d0 = D._exp(ds[0]), D._exp(ds[1])
     p0, _ = load_positions(session, d0)
     p1, _ = load_positions(session, d1)
-    b0, b1 = next_book(session, d0), next_book(session, d1)
-    iv0 = {k: iv_dec(v.get("iv")) for k, v in b0.items()}
-    iv1 = {k: iv_dec(v.get("iv")) for k, v in b1.items()}
+    iv0, src0 = D.close_ivs(session, d0)
+    iv1, src1 = D.close_ivs(session, d1)
     s0, s1 = D.spot_on(session, d0), D.spot_on(session, d1)
     if not (s0 and s1 and p0 and p1):
         return {"found": False, "why": "missing spot or positions", "from": str(d0), "to": str(d1)}
+    if not (iv0 and iv1):
+        return {"found": False, "why": "no closing IVs for " + " / ".join(str(d) for d, iv in ((d0, iv0), (d1, iv1))
+                                                                         if not iv), "from": str(d0), "to": str(d1)}
     out = split(p0, p1, iv0, iv1, s0, s1, d0, d1)
     fs = fixed_strike_change(iv0, iv1, s1, d1)
     vix = _vix_change(session, d0, d1)
+    nb0 = VB.books(VB.load_rows(session, d0))["naive"]
+    nb1 = VB.books(VB.load_rows(session, d1))["naive"]
+    iv_mix = vol_mix(iv0, iv1, d1)
+    k = LB.VANNA_VS_SCALE
+    vol_vs = round(k * (dealer_es(nb0, iv_mix, s1, d0) - dealer_es(nb0, iv0, s1, d0)))
+    per_pt = round(k * VB.es_per_vol_pt(nb1, iv1, s1, d1))
+    skipped = _skipped(d0, d1)
+    note = None
+    if upto is not None and d1 < upto:
+        note = (f"no position book for {upto.isoformat()} yet - each session's book is built the next session's "
+                f"morning at 08:35; this is {d0.isoformat()} -> {d1.isoformat()}")
     out.update(found=True, fixed_strike_vol_chg=fs, vix_chg=vix,
                sticky_multiplier=(round(fs / vix, 2) if (fs is not None and vix) else None),
-               read=("Dealers %s %s ES: price %+d, vol %+d, time %+d, new trades %+d. "
+               iv_src={"from": src0, "to": src1}, skipped=skipped, note=note,
+               vol_vs=vol_vs, vanna_vs_es_per_pt=per_pt, vanna_scale=k,
+               read=("Dealers %s %s ES (signed book): price %+d, vol %+d, time %+d, new trades %+d. "
                      % ("bought" if out["total"] >= 0 else "sold", f"{abs(out['total']):,}", out["price"], out["vol"],
                         out["time"], out["new_trades"]))
                + ("" if fs is None or vix is None else
-                  "Same-strike vol moved %+.2f pts vs VIX %+.2f - the vol bucket uses the same-strike number." % (fs, vix)),
-               units="ES contracts; + = dealers bought", note="signed position book (pos_book_daily); descriptor only")
+                  "Same-strike vol moved %+.2f pts vs VIX %+.2f. " % (fs, vix))
+               + "Vol bucket sized to VolSignals: %+d ES; now %s." % (vol_vs, VB.plain(per_pt))
+               + (" Missing book: " + ", ".join(skipped) + " (two sessions in one step)." if skipped else ""),
+               units="ES contracts; + = dealers bought", note_src="signed position book (pos_book_daily); descriptor only")
     return out
 
 

@@ -63,6 +63,10 @@ WATCH: tuple[tuple[str, str, str, int, str], ...] = (
     # 16:00 closing book is missing they fall back to the 00:00 stamp, so watch it on its own.
     ("oi_chain_eod", "ts", "symbol = 'SPX' AND source LIKE 'convex_eod%'", 0,
      "EOD OI chain 17:15 - SPX closing book (16:00 stamp)"),
+    # 2026-12-19: the 08:35 morning book on its own - on 12/16 index_walls_am wrote nothing for SPX and logged ok,
+    # the other books hid it (claude/hedge-split-vanna-audit-20261219.md).
+    ("oi_chain_eod", "ts", "symbol = 'SPX' AND source LIKE 'convex_am%'", 0,
+     "index_walls_am 08:35 - SPX morning book (pos_book needs it)"),
     ("greeks_snapshots", "ts", "source = 'convex'", 0, "trading-intel daily (greeks_snapshot)"),
     ("gex_rolling", "ts", "", 0, "trading-intel daily (gex_rolling)"),
     ("vol_richness", "ts", "", 0, "vol richness 18:40"),
@@ -86,7 +90,9 @@ WATCH: tuple[tuple[str, str, str, int, str], ...] = (
     ("pos_ledger", "as_of_date", "", 0, "pos_book 16:25 (ledger)"),
     ("pos_full_ledger", "trade_date", "", 0, "pos_book (full ledger)"),
     ("pos_tape_ledger", "trade_date", "", 0, "pos_book (tape ledger)"),
-    ("pos_book_daily", "date", "", 0, "pos_book (book)"),
+    # 2026-12-19: lag 1 - session d's book row is built the NEXT morning, so at 22:15 the newest is d-1 (lag 0 said
+    # "stale" every night and hid the real 12/16 gap)
+    ("pos_book_daily", "date", "", 1, "pos_book (book, built the next morning)"),
     ("flow_player_sightings", "date", "", 1, "flow_players"),
     ("letf_shares_snapshots", "ts", "", 1, "letf shares (vendor posts next day)"),
     ("short_interest_snapshots", "ts", "", 10, "short interest (twice a month)"),

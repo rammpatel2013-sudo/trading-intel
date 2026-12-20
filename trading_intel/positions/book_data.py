@@ -4,6 +4,15 @@ Alignment (verified 2026-11-21 on the Dec 31 7,250P): the 08:35 SPX book in ``oi
 (source ``convex_am`` = PM SPXW, ``convex_am_set`` = AM SPX monthlies) carries OI as of D-1's close. So the OI
 change made by session T = OI(book of the next session) - OI(book of T), and the tape of T is ``tas_prints``
 with trade_date = T.
+
+2026-12-19 (Mithil "yes" - hedge split / vanna audit, project doc claude/hedge-split-vanna-audit-20261219.md):
+- the 08:35 pull failed on 12/16 (index_walls_am ran 44 min, wrote 0 rows, logged ok) so 12/16 had no book and no
+  position row. The 16:00 closing book of the same day (``convex_eod`` / ``convex_eod_set``) carries the SAME OI
+  (OI is published once a day; 12/17: 15,186 of 15,186 contracts equal), so it stands in when the 08:35 book is
+  missing (its IV is the close, not the pre-open mark).
+- ``close_ivs``: each contract's CLOSING IV for session d (closing book -> optionsdata full chain -> last resort the
+  next 08:35 book, flagged). The 08:35 IVs are pre-open marks: 0.1-0.4 vol pts off the close on good days, 1.5-11
+  on bad ones (11/30 -> 12/01 call/put gap 15 pts).
 """
 
 from __future__ import annotations
@@ -16,6 +25,9 @@ from sqlalchemy.orm import Session
 from trading_intel.positions.book import QUOTE_WEIGHT
 
 BOOK_SOURCES = {"convex_am": "SPXW", "convex_am_set": "SPX"}
+EOD_SOURCES = {"convex_eod": "SPXW", "convex_eod_set": "SPX"}
+OD_SOURCES = {"od_full:SPXW": "SPXW", "od_full:SPX": "SPX", "od_full:SPXO": "SPXO"}
+MIN_IV_ROWS = 1000  # fewer contracts with an IV than this = that source did not land for the day
 
 _BOOK_SQL = """
 SELECT source, expiry, strike, cp, max(oi) AS oi, max(iv) AS iv, max(gamma) AS gamma
@@ -26,8 +38,9 @@ SELECT source, expiry, strike, cp, max(oi) AS oi, max(iv) AS iv, max(gamma) AS g
 
 
 def book_dates(session: Session, since: date) -> list[date]:
+    """Sessions that have a book: the 08:35 one, or (when that pull failed) the same day's closing book."""
     q = text(
-        "SELECT DISTINCT date(ts) FROM oi_chain_eod WHERE symbol = 'SPX' AND source = 'convex_am' "
+        "SELECT DISTINCT date(ts) FROM oi_chain_eod WHERE symbol = 'SPX' AND source IN ('convex_am', 'convex_eod') "
         "AND ts >= :s ORDER BY 1"
     )
     out = []
@@ -36,24 +49,77 @@ def book_dates(session: Session, since: date) -> list[date]:
     return out
 
 
+def _src_rows(session: Session, d: date, sources: dict[str, str]):  # noqa: ANN202
+    q = text(
+        "SELECT source, expiry, strike, cp, max(oi) AS oi, max(iv) AS iv, max(gamma) AS gamma FROM oi_chain_eod "
+        "WHERE symbol = 'SPX' AND source IN (" + ", ".join(f"'{k}'" for k in sources) + ") "  # noqa: S608 - fixed names
+        "AND ts >= :d AND ts < :d1 GROUP BY source, expiry, strike, cp"
+    )
+    try:
+        return list(session.execute(q, {"d": d, "d1": d + timedelta(days=1)}))
+    except Exception:  # noqa: BLE001
+        session.rollback()
+        return []
+
+
+def _exp(x) -> date:  # noqa: ANN001
+    return x if isinstance(x, date) else date.fromisoformat(str(x)[:10])
+
+
 def load_book(session: Session, d: date) -> dict[tuple, dict]:
-    """{(root, expiry, strike, cp): {"oi", "iv", "gamma"}} for the 08:35 book dated d."""
+    """{(root, expiry, strike, cp): {"oi", "iv", "gamma"}} for the 08:35 book dated d; when that pull is missing, the
+    same day's 16:00 closing book (same OI)."""
     out = {}
-    for r in session.execute(text(_BOOK_SQL), {"d": d, "d1": d + timedelta(days=1)}):
+    rows, roots = list(session.execute(text(_BOOK_SQL), {"d": d, "d1": d + timedelta(days=1)})), BOOK_SOURCES
+    if not rows:
+        rows, roots = _src_rows(session, d, EOD_SOURCES), EOD_SOURCES
+    for r in rows:
         m = r._mapping
         if m["cp"] not in ("C", "P") or m["expiry"] is None:
             continue
-        exp = (
-            m["expiry"]
-            if isinstance(m["expiry"], date)
-            else date.fromisoformat(str(m["expiry"])[:10])
-        )
-        out[(BOOK_SOURCES[m["source"]], exp, float(m["strike"]), m["cp"])] = {
+        exp = _exp(m["expiry"])
+        out[(roots[m["source"]], exp, float(m["strike"]), m["cp"])] = {
             "oi": float(m["oi"] or 0.0),
             "iv": m["iv"],
             "gamma": m["gamma"],
         }
     return out
+
+
+def _iv(x) -> float | None:  # noqa: ANN001
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return None
+    if v != v or v <= 0:
+        return None
+    return v / 100.0 if v > 3.0 else v
+
+
+def close_ivs(session: Session, d: date) -> tuple[dict[tuple, float], str | None]:
+    """Each contract's CLOSING IV (decimal) for session d, keyed (root, expiry, strike, cp), and where it came from:
+    "close" (convex_eod 16:00) -> "optionsdata close" (od_full) -> "next 08:35 (pre-open marks)" (only before 11/23,
+    when the closing book was not stored yet). ({}, None) when none has the day."""
+    for sources, label in ((EOD_SOURCES, "close"), (OD_SOURCES, "optionsdata close")):
+        out = {}
+        for r in _src_rows(session, d, sources):
+            m = r._mapping
+            v = _iv(m["iv"])
+            if v is not None and m["cp"] in ("C", "P") and m["expiry"] is not None:
+                out[(sources[m["source"]], _exp(m["expiry"]), float(m["strike"]), m["cp"])] = v
+        if len(out) >= MIN_IV_ROWS:
+            return out, label
+    for k in range(1, 6):
+        rows = _src_rows(session, d + timedelta(days=k), BOOK_SOURCES)
+        out = {}
+        for r in rows:
+            m = r._mapping
+            v = _iv(m["iv"])
+            if v is not None and m["cp"] in ("C", "P") and m["expiry"] is not None:
+                out[(BOOK_SOURCES[m["source"]], _exp(m["expiry"]), float(m["strike"]), m["cp"])] = v
+        if len(out) >= MIN_IV_ROWS:
+            return out, "next 08:35 (pre-open marks)"
+    return {}, None
 
 
 def spot_on(session: Session, d: date) -> float | None:

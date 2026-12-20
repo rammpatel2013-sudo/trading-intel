@@ -12,6 +12,9 @@
    the same numbers from scripts/cvxmap/data/test/book_reads.json (written here; scripts/ is bind-mounted on the NAS).
 5. (2026-12-11) positions by strike: positions/strike_view.py -> scripts/cvxmap/data/test/pos_strikes*.json + the page
    test/positions.html (VS3D-style bars: signed, unsigned grey, Blend; traded / stored / signed lots per contract).
+6. (2026-12-19) vanna score: dealer vanna (ES per +1 vol pt, closing IVs) on the naive / signed / mixed books vs every
+   VolSignals vanna figure in positions/labels.VS_VANNA_ES -> reports/vs_reads/vanna_score.json (sign right, size x,
+   the scale that would match VS now) + the newest session's read. VolSignals is the truth for now (Mithil 12/19).
 
 Background scoring only: no cockpit card until the scores earn it (build-queue rule). Descriptor only (rule 4).
 Manual: ``python -m trading_intel.scheduler.jobs.vs_reads [--day YYYY-MM-DD] [--backfill N] [--positions N]``
@@ -123,6 +126,16 @@ def run(session: Session, settings: Settings | None = None, *, day: date | None 
     except Exception as exc:  # noqa: BLE001
         session.rollback()
         res["book_read"] = {"error": str(exc)[:200]}
+    try:
+        from trading_intel.positions import vanna_book as VB
+
+        newest = V.pos_dates(session, day, 1)
+        vs = VB.score(session, newest[0] if newest else None)
+        _save(out / "vanna_score.json", vs)
+        res["vanna_score"] = {"summary": vs["summary"], "scale_in_use": vs["scale_in_use"], "scale_now": vs["scale_now"]}
+    except Exception as exc:  # noqa: BLE001
+        session.rollback()
+        res["vanna_score"] = {"error": str(exc)[:200]}
     try:
         res["positions"] = positions_step(session, day, None if out_dir is None else out / "cvx_data")
     except Exception as exc:  # noqa: BLE001
