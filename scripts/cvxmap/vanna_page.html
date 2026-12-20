@@ -1,0 +1,251 @@
+<!doctype html>
+<!-- vanna_page.html - 2026-12-20, Claude for Mithil. Cockpit "Vanna" tab (copied to data/vanna.html; data = vanna.json,
+     built from sd_levels + tas_crowd_minute by trading_intel/dashboard/vanna_regime_view.py). Display only (rule 4). -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vanna regime</title>
+<style>
+:root{--bg:#0f141b;--pane:#151c25;--rule:#2a3442;--fg:#F2F5F8;--mut:#C9D5E3;--grid:#222c38;--amber:rgba(255,193,74,.16)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.35 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.wrap{padding:10px 14px 30px;max-width:1700px;margin:0 auto}
+h1{font-size:22px;margin:0 0 4px}
+.lede{font-size:18px;margin:0 0 10px}
+.lede b{font-variant-numeric:tabular-nums}
+.yes{color:#3FE0A0}.no{color:var(--mut)}
+.bar{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin:6px 0}
+.lbl{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);margin-right:4px}
+.seg{display:inline-flex;flex-wrap:wrap;gap:5px;align-items:center}
+button{font:inherit;color:var(--fg);cursor:pointer}
+button.pill{font-size:15px;padding:5px 12px;border-radius:999px;border:1px solid var(--rule);background:var(--pane)}
+button.pill[aria-pressed="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+button:focus-visible{outline:2px solid #5CE1FF;outline-offset:2px}
+details.pick{margin:6px 0 10px}
+details.pick>summary{cursor:pointer;font-size:14px;color:var(--mut)}
+.groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px;margin-top:8px}
+.grp h3{display:flex;align-items:center;gap:6px;margin:0 0 6px;font-size:13px;letter-spacing:.06em;text-transform:uppercase}
+.sw{display:inline-block;width:11px;height:11px;border-radius:2px}
+button.chip{font-size:15px;padding:4px 10px;margin:0 4px 6px 0;border-radius:6px;border:1px solid var(--rule);background:transparent}
+button.chip[aria-pressed="true"]{border-color:var(--fg);background:var(--pane);font-weight:700}
+button.chip[disabled]{opacity:.3;cursor:not-allowed}
+#chart{position:relative;min-height:400px}
+.pn{margin:0 0 8px}
+.ph{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.pt{font-size:16px;font-weight:700;display:flex;align-items:center;gap:6px}
+.pu{font-size:14px;color:var(--mut);font-weight:400}
+.pv{font-size:19px;font-variant-numeric:tabular-nums}
+.pv small{font-size:13px;color:var(--mut);margin-right:6px}
+svg{display:block;width:100%;overflow:visible}
+svg text{fill:var(--mut);font-size:13px}
+.tip{position:absolute;z-index:5;pointer-events:none;background:#0B1220;border:1px solid #3a4658;border-radius:8px;padding:8px 10px;font-size:15px;min-width:220px;max-width:320px;box-shadow:0 6px 20px rgba(0,0,0,.5)}
+.tip .tt{font-weight:700;margin-bottom:4px}
+.tip .tr{display:flex;justify-content:space-between;gap:12px;font-variant-numeric:tabular-nums}
+.tip .tr span:first-child{display:flex;align-items:center;gap:6px}
+.leg{display:flex;flex-wrap:wrap;gap:4px 14px;margin:3px 0 5px;font-size:15px}
+.leg span{display:inline-flex;align-items:center;gap:6px}
+.foot{font-size:14px;color:var(--mut);margin-top:6px}
+details.notes{margin-top:12px;font-size:15px}
+details.notes summary{cursor:pointer;font-weight:700}
+details.notes li{margin:5px 0}
+.fail{color:#FF7A6B;font-size:17px}
+</style></head><body><div class="wrap">
+<h1>SPX vanna regime</h1>
+<p class="lede" id="lede">Loading&hellip;</p>
+<div class="bar">
+  <span class="seg"><span class="lbl">Data</span>
+    <button class="pill" data-book="daily" aria-pressed="true">Each morning</button>
+    <button class="pill" data-book="intraday" aria-pressed="false">Through the day</button></span>
+  <span class="seg"><span class="lbl">View</span>
+    <button class="pill" data-view="stacked" aria-pressed="true">Stacked</button>
+    <button class="pill" data-view="overlay" aria-pressed="false">Overlay (z)</button></span>
+  <span class="seg"><span class="lbl">Range</span>
+    <button class="pill" data-range="7" aria-pressed="false">1W</button>
+    <button class="pill" data-range="31" aria-pressed="false">1M</button>
+    <button class="pill" data-range="92" aria-pressed="false">3M</button>
+    <button class="pill" data-range="all" aria-pressed="true">All</button></span>
+</div>
+<div class="bar"><span class="lbl">Presets</span><span class="seg" id="presets"></span></div>
+<details class="pick"><summary>Pick lines (shift-click a preset to add it)</summary><div class="groups" id="groups"></div></details>
+<div id="chart"></div>
+<p class="foot" id="foot"></p>
+<details class="notes"><summary>What each line means, and the limits</summary><ul>
+<li><b>Each morning</b> = the 08:35 SPX option book (open interest left after the session before), one point per session since 28 Jul; price = that session's close. <b>Through the day</b> = the live book every 5 minutes (stored each minute since 20 Dec; every 30 minutes back to 1 Dec).</li>
+<li><b>NVE near</b> = how much dealer hedging (in $ of SPX) changes when implied vol moves 1 point, from options settling in 1&ndash;8 days. <b>NVE total</b> = every expiry. <b>NVE near / OI</b> = the same per near contract, so days with more or fewer contracts compare.</li>
+<li><b>All three at a bottom?</b> = each of those three lines as a share of its own highest value of the last 20 mornings; amber shading = all three at or under 0.35 on the same morning. On our data it marked 20 Nov (the low; +6.3% in 5 sessions), 23 Nov and 11 Dec (two sessions early; the low came 15 Dec); 17 Dec just missed (NVE total at 0.36). Only 2 episodes, both in one regime: a first look, <b>not a tested signal</b>, so nothing is sent.</li>
+<li><b>Gap to the 0DTE vanna zero</b> = price minus today's 0DTE vanna zero, in 0DTE expected moves (0 = price on the line). Through the day only, from 14 Dec.</li>
+<li><b>CE</b> (charm) = how much dealer hedging changes per calendar day just from time passing. <b>Gamma &middot; calls / puts</b> = $ of hedging per 1% SPX move from each side (shown as size). Late in the day 0DTE charm and gamma swing hard &mdash; real decay, not an error.</li>
+<li>Who holds what is assumed (calls +, puts &minus;), as on the map. Greeks = the house maths (defs.py), weighted by open interest. Signed premium = dollars bought minus sold on the SPX + SPXW tape, 09:30&ndash;16:00, from 16 Nov.</li>
+<li>Gaps in our data: before 21 Oct the morning book had no same-day options; 16 Dec has no 08:35 book (the closing book stands in); the tape was down 28 Oct &ndash; 11 Nov.</li>
+</ul></details>
+</div>
+<script>
+(function(){
+"use strict";
+const COL={price:"#F2F5F8",vanna:"#FF6FB1",charm:"#5C9DFF",gamma:"#3FE0A0",vol:"#B58CFF",flow:"#FF8A4C",oi:"#E6D34A",bottom:"#FFC24A",gap:"#5CE1FF"};
+const M=[
+ {k:"price",l:"Spot",g:"price",u:"SPX points",f:"px"},
+ {k:"vzero",l:"Vanna zero (0DTE)",g:"price",u:"SPX points",f:"px",only:"intraday",c:"#B58CFF",dash:1},
+ {k:"gflip",l:"Gamma flip (0DTE)",g:"price",u:"SPX points",f:"px",only:"intraday",c:"#3FE0A0",dash:1},
+ {k:"sh_near",l:"NVE near vs 20-day high",g:"bottom",u:"share of own 20-morning high",f:"sh",only:"daily",c:"#FF6FB1"},
+ {k:"sh_total",l:"NVE total vs 20-day high",g:"bottom",u:"share of own 20-morning high",f:"sh",only:"daily",c:"#5C9DFF"},
+ {k:"sh_oi",l:"NVE near/OI vs 20-day high",g:"bottom",u:"share of own 20-morning high",f:"sh",only:"daily",c:"#FFC24A"},
+ {k:"vz_gap_em",l:"Gap to 0DTE vanna zero",g:"gap",u:"price − line, in 0DTE expected moves",f:"em",only:"intraday"},
+ {k:"vex_near_bn",l:"NVE near",g:"vanna",u:"$ per vol point, 1–8 day options",f:"bn"},
+ {k:"vex_all_bn",l:"NVE total",g:"vanna",u:"$ per vol point, every expiry",f:"bn"},
+ {k:"vex_near_oi",l:"NVE near / OI",g:"vanna",u:"$ per vol point per near contract",f:"d"},
+ {k:"vex_c_near_bn",l:"Vanna · calls near",g:"vanna",u:"$ per vol point",f:"bn"},
+ {k:"vex_p_near_bn",l:"Vanna · puts near",g:"vanna",u:"$ per vol point",f:"bn"},
+ {k:"vex_c_all_bn",l:"Vanna · calls total",g:"vanna",u:"$ per vol point",f:"bn"},
+ {k:"vex_p_all_bn",l:"Vanna · puts total",g:"vanna",u:"$ per vol point",f:"bn"},
+ {k:"chex_near_bn",l:"CE near",g:"charm",u:"$ of hedging per day, 1–8 day options",f:"bn"},
+ {k:"chex_all_bn",l:"CE total",g:"charm",u:"$ of hedging per day, every expiry",f:"bn"},
+ {k:"chex_near_oi",l:"CE near / OI",g:"charm",u:"$ per day per near contract",f:"d"},
+ {k:"chex_c_near_bn",l:"Charm · calls near",g:"charm",u:"$ per day",f:"bn"},
+ {k:"chex_p_near_bn",l:"Charm · puts near",g:"charm",u:"$ per day",f:"bn"},
+ {k:"chex_c_all_bn",l:"Charm · calls total",g:"charm",u:"$ per day",f:"bn"},
+ {k:"chex_p_all_bn",l:"Charm · puts total",g:"charm",u:"$ per day",f:"bn"},
+ {k:"gex_net",l:"GEX (net)",g:"gamma",u:"$ per 1% move, calls − puts",f:"bn"},
+ {k:"gex_calls_bn",l:"Gamma · calls",g:"gamma",u:"$ per 1% move",f:"bn",pos:1},
+ {k:"gex_puts_bn",l:"Gamma · puts",g:"gamma",u:"$ per 1% move",f:"bn",pos:1},
+ {k:"iv_7d",l:"7-day IV",g:"vol",u:"ATM implied vol",f:"iv",pos:1},
+ {k:"iv_30d",l:"30-day IV",g:"vol",u:"ATM implied vol",f:"iv",pos:1},
+ {k:"iv_slope",l:"IV slope (7d − 30d)",g:"vol",u:"vol points",f:"ivp"},
+ {k:"prem_signed",l:"Premium, signed",g:"flow",u:"$ bought − $ sold, SPX + SPXW",f:"m"},
+ {k:"prem_bought",l:"Premium bought",g:"flow",u:"$ bought",f:"m",pos:1},
+ {k:"prem_sold",l:"Premium sold",g:"flow",u:"$ sold",f:"m",pos:1},
+ {k:"oi_near",l:"OI near",g:"oi",u:"contracts settling in 1–8 days",f:"n",pos:1},
+ {k:"oi_all",l:"OI total",g:"oi",u:"contracts",f:"n",pos:1}];
+const GT={price:"Price & levels",bottom:"All three at a bottom?",gap:"Gap to the line",vanna:"Vanna",charm:"Charm",gamma:"Gamma",vol:"Volatility",flow:"Signed flow",oi:"Open interest"};
+const PRE={default:["price","sh_near","sh_total","sh_oi","vz_gap_em","vzero","vex_near_bn","vex_all_bn","vex_near_oi","gex_calls_bn","gex_puts_bn","prem_signed"],
+ bottom:["price","sh_near","sh_total","sh_oi","vex_near_bn","vex_all_bn","vex_near_oi"],
+ vanna:["vex_near_bn","vex_all_bn","vex_near_oi","vex_c_near_bn","vex_p_near_bn","vex_c_all_bn","vex_p_all_bn"],
+ charm:["chex_near_bn","chex_all_bn","chex_near_oi","chex_c_near_bn","chex_p_near_bn","chex_c_all_bn","chex_p_all_bn"],
+ gamma:["gex_net","gex_calls_bn","gex_puts_bn"],vol:["iv_7d","iv_30d","iv_slope"],flow:["prem_signed","prem_bought","prem_sold"],oi:["oi_near","oi_all"],clear:[]};
+const PRE_L={default:"Default",bottom:"Bottom check",vanna:"Vanna",charm:"Charm",gamma:"Gamma",vol:"Volatility",flow:"Signed flow",oi:"Open interest",clear:"Clear"};
+const S={book:"daily",view:"stacked",range:"all",sel:new Set(PRE.default),data:null};
+const $=s=>document.querySelector(s);
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;};
+const colOf=m=>m.c||COL[m.g];
+const fmtN=(v,d)=>Math.abs(v).toLocaleString("en-US",{maximumFractionDigits:d,minimumFractionDigits:d});
+const sg=v=>v<0?"−":"+";
+function fmt(f,v){ if(v==null||!isFinite(v)) return "—";
+ if(f==="px") return v.toLocaleString("en-US",{maximumFractionDigits:2,minimumFractionDigits:2});
+ if(f==="bn") return Math.abs(v)>=1?sg(v)+"$"+fmtN(v,2)+"bn":sg(v)+"$"+fmtN(v*1000,0)+"M";
+ if(f==="m") return Math.abs(v)>=1000?sg(v)+"$"+fmtN(v/1000,2)+"bn":sg(v)+"$"+fmtN(v,0)+"M";
+ if(f==="d") return (v<0?"−":"")+"$"+fmtN(v,0);
+ if(f==="iv") return (v*100).toFixed(1)+"%";
+ if(f==="ivp") return sg(v)+fmtN(v*100,1);
+ if(f==="sh") return v.toFixed(2);
+ if(f==="em") return sg(v)+fmtN(v,2)+" EM";
+ return Math.round(v).toLocaleString("en-US"); }
+function tick(f,v){ const a=Math.abs(v),s=v<0?"−":"";
+ if(f==="bn") return a>=1?s+a.toFixed(a>=10?0:1)+"bn":s+Math.round(a*1000)+"M";
+ if(f==="m") return a>=1000?s+(a/1000).toFixed(1)+"bn":s+Math.round(a)+"M";
+ if(f==="n") return s+(a>=1e6?(a/1e6).toFixed(1)+"M":Math.round(a/1e3)+"K");
+ if(f==="iv") return (v*100).toFixed(0)+"%"; if(f==="ivp") return (v*100).toFixed(1);
+ if(f==="px"||f==="d") return Math.round(v).toLocaleString("en-US");
+ return v.toFixed(f==="sh"?2:1); }
+const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const dlab=t=>{const m=+t.slice(5,7),d=+t.slice(8,10);return d+" "+MON[m-1];};
+const tlab=t=>t.length>10?dlab(t)+" "+t.slice(11,16)+" ET":dlab(t)+" "+t.slice(0,4);
+function derive(r){ // derived lines (display only): net GEX, IV slope, bottom shares
+ for(const o of r){ o.gex_net=(o.gex_calls_bn!=null&&o.gex_puts_bn!=null)?o.gex_calls_bn-o.gex_puts_bn:null;
+  o.iv_slope=(o.iv_7d!=null&&o.iv_30d!=null)?o.iv_7d-o.iv_30d:null;
+  const s=o.shares||null; o.sh_near=s?s[0]:null; o.sh_total=s?s[1]:null; o.sh_oi=s?s[2]:null; } }
+function build(){ const pr=$("#presets"), gr=$("#groups");
+ Object.keys(PRE).forEach(k=>{const b=el("button","pill",PRE_L[k]);b.dataset.preset=k;b.setAttribute("aria-pressed","false");pr.appendChild(b);});
+ Object.keys(GT).forEach(g=>{const d=el("div","grp"),h=el("h3"),w=el("span","sw");w.style.background=COL[g];h.appendChild(w);h.appendChild(document.createTextNode(GT[g]));d.appendChild(h);
+  M.filter(m=>m.g===g).forEach(m=>{const b=el("button","chip",m.l);b.dataset.k=m.k;d.appendChild(b);});gr.appendChild(d);});
+ document.addEventListener("click",ev=>{const b=ev.target.closest("button");if(!b)return;
+  if(b.dataset.book){S.book=b.dataset.book;}
+  else if(b.dataset.view){S.view=b.dataset.view;}
+  else if(b.dataset.range){S.range=b.dataset.range;}
+  else if(b.dataset.preset){if(!ev.shiftKey)S.sel=new Set();PRE[b.dataset.preset].forEach(k=>S.sel.add(k));}
+  else if(b.dataset.k){S.sel.has(b.dataset.k)?S.sel.delete(b.dataset.k):S.sel.add(b.dataset.k);}
+  else return; sync(); draw(); });
+ let rt; window.addEventListener("resize",()=>{clearTimeout(rt);rt=setTimeout(draw,150);}); }
+function sync(){ document.querySelectorAll("[data-book]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.book===S.book)));
+ document.querySelectorAll("[data-view]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.view===S.view)));
+ document.querySelectorAll("[data-range]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.range===S.range)));
+ document.querySelectorAll("[data-preset]").forEach(b=>{const p=PRE[b.dataset.preset];b.setAttribute("aria-pressed",String(p.length>0&&p.every(k=>S.sel.has(k))));});
+ M.forEach(m=>document.querySelectorAll(`[data-k="${m.k}"]`).forEach(b=>{b.disabled=!!(m.only&&m.only!==S.book);b.setAttribute("aria-pressed",String(S.sel.has(m.k)));})); }
+function lede(){ const D=S.data, r=(D.daily||[]).filter(o=>o.vex_near_bn!=null); const p=$("#lede");
+ if(!r.length){p.textContent="No morning rows stored yet.";return;}
+ const L=r[r.length-1], lower=r.filter(o=>o.vex_near_bn<L.vex_near_bn).length, pct=Math.round(100*lower/Math.max(1,r.length-1));
+ p.replaceChildren(); const b=t=>{const x=el("b",null,t);return x;};
+ p.append("Morning of "+tlab(L.t)+": SPX closed at ",b(L.price!=null?fmt("px",L.price):"—"),". Near-dated vanna ",b(fmt("bn",L.vex_near_bn))," per vol point — higher than ",b(pct+"%")," of mornings since "+dlab(r[0].t)+". All three at a bottom? ");
+ const y=el("b",L.bottom?"yes":"no",L.bottom?"YES":"no"); p.append(y);
+ if(L.shares) p.append(" (shares "+L.shares.map(x=>x.toFixed(2)).join(" · ")+", bottom = all ≤ "+D.bottom_rule.share+")"); p.append("."); }
+function rowsFor(){ const all=(S.book==="daily"?S.data.daily:S.data.intraday)||[]; if(!all.length||S.range==="all") return all;
+ const last=new Date(all[all.length-1].t.slice(0,10)+"T00:00:00Z"), cut=new Date(last.getTime()-(+S.range)*864e5).toISOString().slice(0,10);
+ return all.filter(o=>o.t.slice(0,10)>=cut); }
+function draw(){ const C=$("#chart"); C.replaceChildren(); if(!S.data) return;
+ const rows=rowsFor(), n=rows.length; const ms=M.filter(m=>S.sel.has(m.k)&&!(m.only&&m.only!==S.book));
+ $("#foot").textContent=n?(n+(S.book==="daily"?" mornings":" points (every 5 minutes live; every 30 minutes before 21 Dec)")+" · "+tlab(rows[0].t)+" → "+tlab(rows[n-1].t)+" · built "+S.data.built+" ET · hover or tap a panel to read every line at that moment."):"";
+ if(!n){C.appendChild(el("p","fail",S.book==="daily"?"No morning rows stored yet.":"No through-the-day rows stored yet."));return;}
+ if(!ms.length){C.appendChild(el("p",null,"Pick a preset or a line above."));return;}
+ const W=Math.max(320,C.clientWidth), nar=W<600, ml=nar?50:66, mr=12;
+ const X=i=>ml+(n<2?0:i*(W-ml-mr)/(n-1));
+ const xt=[], days=[]; rows.forEach((o,i)=>{if(i===0||o.t.slice(0,10)!==rows[i-1].t.slice(0,10))days.push(i);});
+ if(S.book==="daily"){const st=Math.max(1,Math.ceil(n/(nar?5:10)));for(let i=0;i<n;i+=st)xt.push(i);} else {const st=Math.max(1,Math.ceil(days.length/(nar?4:9)));days.forEach((d,j)=>{if(j%st===0)xt.push(d);});}
+ // amber shading: mornings where all three were at a bottom (both views: the whole session)
+ const bdays=new Set((S.data.daily||[]).filter(o=>o.bottom).map(o=>o.t));
+ const spans=[]; rows.forEach((o,i)=>{ if(bdays.has(o.t.slice(0,10))){ const l=spans[spans.length-1]; if(l&&l[1]===i-1) l[1]=i; else spans.push([i,i]); } });
+ // swing lows (daily: lowest close of +-5 mornings; intraday: each session's lowest point)
+ const lows=new Set(); if(S.book==="daily"){rows.forEach((o,i)=>{if(o.price==null)return;let lo=true;for(let j=Math.max(0,i-5);j<=Math.min(n-1,i+5);j++){if(rows[j].price!=null&&rows[j].price<o.price){lo=false;break;}}if(lo&&i>0&&i<n-1)lows.add(i);});}
+ else {days.forEach((d,j)=>{const e=j+1<days.length?days[j+1]:n;let b=-1;for(let i=d;i<e;i++){if(rows[i].price!=null&&(b<0||rows[i].price<rows[b].price))b=i;}if(b>=0)lows.add(b);});}
+ const panels=[];
+ if(S.view==="overlay") panels.push({t:"All picked lines",u:"each line as a z-score over this window (0 = its average)",s:ms,z:true,h:nar?260:380});
+ else { const pr=ms.filter(m=>m.g==="price"); if(pr.length) panels.push({t:"Spot",sub:"Price & levels",u:"SPX points · dots = swing lows",s:pr,h:nar?130:160,price:true});
+  const bt=ms.filter(m=>m.g==="bottom"); if(bt.length) panels.push({t:"All three at a bottom?",sub:"Vanna",u:"share of own 20-morning high · amber = all three ≤ "+S.data.bottom_rule.share,s:bt,h:nar?130:160,ref:S.data.bottom_rule.share,fix:[0,1]});
+  ms.filter(m=>m.g!=="price"&&m.g!=="bottom").forEach(m=>panels.push({t:m.l,sub:GT[m.g],u:m.u,s:[m],h:nar?110:140})); }
+ const tip=el("div","tip"); tip.hidden=true; const cross=[]; const NS="http://www.w3.org/2000/svg";
+ const sv=(t,a)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);return e;};
+ panels.forEach((p,pi)=>{ const wrap=el("div","pn"), head=el("div","ph"), tt=el("div","pt"), sw=el("span","sw");
+  sw.style.background=p.z?"#F2F5F8":colOf(p.s[0]); tt.append(sw,document.createTextNode(p.t+" "),el("span","pu",(p.sub?p.sub+" · ":"")+p.u)); head.appendChild(tt);
+  if(!p.z&&p.s.length===1||p.price){ const m0=p.s[0]; let lv=null; for(let i=n-1;i>=0;i--){if(rows[i][m0.k]!=null){lv=rows[i][m0.k];break;}}
+   const pv=el("div","pv"); pv.append(el("small",null,"last"),document.createTextNode(fmt(m0.f,lv))); head.appendChild(pv); }
+  wrap.appendChild(head);
+  if(p.s.length>1){const lg=el("div","leg");p.s.forEach((m,j)=>{const s=el("span"),w=el("span","sw");w.style.background=p.z?ZC(j):colOf(m);s.append(w,document.createTextNode(m.l));lg.appendChild(s);});wrap.appendChild(lg);}
+  const H=p.h, mt=6, mb=pi===panels.length-1?26:6;
+  const svg=sv("svg",{viewBox:`0 0 ${W} ${H}`,height:H,role:"img","aria-label":p.t+" over time"});
+  const val=m=>{const a=rows.map(o=>o[m.k]==null?null:+o[m.k]); if(!p.z) return a; const ok=a.filter(v=>v!=null); const mu=ok.reduce((x,y)=>x+y,0)/Math.max(1,ok.length); const sd=Math.sqrt(ok.reduce((x,y)=>x+(y-mu)*(y-mu),0)/Math.max(1,ok.length-1))||1; return a.map(v=>v==null?null:(v-mu)/sd);};
+  const SS=p.s.map(m=>({m,v:val(m)})); let lo=Infinity,hi=-Infinity; SS.forEach(s=>s.v.forEach(v=>{if(v!=null){lo=Math.min(lo,v);hi=Math.max(hi,v);}}));
+  if(!isFinite(lo)){lo=0;hi=1;} if(p.fix){lo=Math.min(lo,p.fix[0]);hi=Math.max(hi,p.fix[1]);}
+  const signed=!p.z&&!p.price&&!p.fix&&!p.s[0].pos; if(signed||p.z){lo=Math.min(lo,0);hi=Math.max(hi,0);} if(lo===hi){lo-=1;hi+=1;}
+  const pad=(hi-lo)*.06; lo-=pad; hi+=pad; const Y=v=>mt+(hi-v)*(H-mt-mb)/(hi-lo);
+  // shading + day lines
+  spans.forEach(([a,b])=>{const x0=X(a)-(n>1?(W-ml-mr)/(n-1)/2:4),x1=X(b)+(n>1?(W-ml-mr)/(n-1)/2:4);svg.appendChild(sv("rect",{x:Math.max(ml,x0),y:mt,width:Math.max(2,Math.min(W-mr,x1)-Math.max(ml,x0)),height:H-mt-mb,fill:"rgba(255,193,74,.18)"}));});
+  if(S.book==="intraday") days.slice(1).forEach(d=>svg.appendChild(sv("line",{x1:X(d-.5),x2:X(d-.5),y1:mt,y2:H-mb,stroke:"#2a3442"})));
+  const ticks=niceTicks(lo,hi,nar?3:4); ticks.forEach(v=>{svg.appendChild(sv("line",{x1:ml,x2:W-mr,y1:Y(v),y2:Y(v),stroke:"#222c38"}));const t=sv("text",{x:ml-6,y:Y(v)+4,"text-anchor":"end"});t.textContent=p.z?v.toFixed(1):tick(p.s[0].f,v);svg.appendChild(t);});
+  if(lo<0&&hi>0) svg.appendChild(sv("line",{x1:ml,x2:W-mr,y1:Y(0),y2:Y(0),stroke:"#7b8796","stroke-dasharray":"3 3"}));
+  if(p.ref!=null) svg.appendChild(sv("line",{x1:ml,x2:W-mr,y1:Y(p.ref),y2:Y(p.ref),stroke:"#FFC24A","stroke-dasharray":"6 4","stroke-width":1.5}));
+  SS.forEach((s,j)=>{ const c=p.z?ZC(j):colOf(s.m); let d="",open=false,area="",a0=null;
+   s.v.forEach((v,i)=>{ if(v==null){ if(signed&&SS.length===1&&a0!=null){area+=`L${X(i-1)},${Y(0)}Z`;a0=null;} open=false; return; }
+    d+=(open?"L":"M")+X(i).toFixed(1)+","+Y(v).toFixed(1); open=true;
+    if(signed&&SS.length===1){ if(a0==null){area+=`M${X(i)},${Y(0)}L${X(i)},${Y(v)}`;a0=i;} else area+=`L${X(i)},${Y(v)}`; } });
+   if(signed&&SS.length===1&&a0!=null){let li=n-1;while(li>0&&s.v[li]==null)li--;area+=`L${X(li)},${Y(0)}Z`;}
+   if(area) svg.appendChild(sv("path",{d:area,fill:c,"fill-opacity":.15}));
+   svg.appendChild(sv("path",{d,fill:"none",stroke:c,"stroke-width":2,"stroke-linejoin":"round","stroke-dasharray":s.m.dash?"6 4":"none"}));
+   let li=n-1; while(li>=0&&s.v[li]==null) li--; if(li>=0) svg.appendChild(sv("circle",{cx:X(li),cy:Y(s.v[li]),r:4,fill:c,stroke:"#0f141b","stroke-width":2})); });
+  if(p.price){ const ps=SS.find(s=>s.m.k==="price"); if(ps) lows.forEach(i=>{ if(ps.v[i]!=null) svg.appendChild(sv("circle",{cx:X(i),cy:Y(ps.v[i]),r:4.5,fill:"#FFC24A",stroke:"#0f141b","stroke-width":1.5})); }); }
+  if(pi===panels.length-1) xt.forEach(i=>{const t=sv("text",{x:X(i),y:H-6,"text-anchor":"middle"});t.textContent=dlab(rows[i].t);svg.appendChild(t);});
+  const xh=sv("line",{y1:mt,y2:H-mb,stroke:"#C9D5E3","stroke-width":1,opacity:0}); svg.appendChild(xh); cross.push(xh);
+  const hit=sv("rect",{x:ml,y:0,width:W-ml-mr,height:H,fill:"transparent"}); svg.appendChild(hit);
+  hit.addEventListener("pointermove",ev=>{ const bb=svg.getBoundingClientRect(), x=(ev.clientX-bb.left)*W/bb.width;
+   const i=Math.max(0,Math.min(n-1,Math.round(n<2?0:(x-ml)*(n-1)/(W-ml-mr)))); cross.forEach(c=>{c.setAttribute("x1",X(i));c.setAttribute("x2",X(i));c.setAttribute("opacity",1);});
+   const o=rows[i]; tip.replaceChildren(el("div","tt",tlab(o.t)+(bdays.has(o.t.slice(0,10))?" · all three at a bottom":"")));
+   let shown=M.filter(m=>S.sel.has(m.k)&&!(m.only&&m.only!==S.book)); if(!S.sel.has("price")) shown=[M[0]].concat(shown);
+   shown.forEach(m=>{const r=el("div","tr"),a=el("span"),w=el("span","sw");w.style.background=colOf(m);a.append(w,document.createTextNode(m.l));r.append(a,el("span",null,fmt(m.f,o[m.k])));tip.appendChild(r);});
+   tip.hidden=false; const cb=C.getBoundingClientRect(), px=bb.left-cb.left+X(i)*bb.width/W, tw=tip.offsetWidth||240;
+   tip.style.left=Math.max(0,(px+14+tw>cb.width)?px-tw-14:px+14)+"px"; tip.style.top=Math.max(0,bb.top-cb.top+8)+"px"; });
+  hit.addEventListener("pointerleave",()=>{tip.hidden=true;cross.forEach(c=>c.setAttribute("opacity",0));});
+  wrap.appendChild(svg); C.appendChild(wrap); });
+ C.appendChild(tip); }
+const ZP=["#FF6FB1","#5C9DFF","#3FE0A0","#B58CFF","#FF8A4C","#E6D34A","#5CE1FF","#F2F5F8"];
+function ZC(j){return ZP[j%ZP.length];}
+function niceTicks(lo,hi,k){const span=hi-lo, raw=span/k, p=Math.pow(10,Math.floor(Math.log10(raw))), m=raw/p, st=(m<1.5?1:m<3?2:m<7?5:10)*p, out=[]; for(let v=Math.ceil(lo/st)*st;v<=hi+1e-12;v+=st) out.push(Math.abs(v)<st*1e-9?0:v); return out;}
+function load(){ fetch("vanna.json?t="+Date.now(),{cache:"no-store"}).then(r=>{if(!r.ok)throw new Error(r.status);return r.json();}).then(d=>{derive(d.daily||[]);derive(d.intraday||[]);S.data=d;lede();sync();draw();})
+ .catch(e=>{$("#lede").replaceChildren(el("span","fail","The vanna data did not load ("+e.message+"). It is built at 08:35 and every 5 minutes in market hours."));}); }
+build(); sync(); load(); setInterval(()=>{ if(!document.hidden) load(); }, 300000);
+})();
+</script></body></html>

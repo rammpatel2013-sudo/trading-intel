@@ -29,6 +29,11 @@ book30 IV = the vendor's IV per leg (no mids -> forward = S e^rT, labelled by de
 2026-12-20 (Mithil 01:09 "add this as a new fuel tab on both cockpits"): each pass also calls fuel_live.step ->
 data/fuel.json + data/fuel.html (cockpit Fuel tab + Read tab strip; a point every 5 minutes; display only, on test).
 
+2026-12-20 (Mithil 05:12 "yes to all ... as long as u follow rules of how we collect and store and pull data"):
+- the All book also gets the vanna-regime numbers (trading_intel/greeks/vanna_regime.py: near / total vanna, charm,
+  call / put gamma, OI, 7- and 30-day ATM IV; OI weight) on its sd_levels row (migration 0116); every 5 minutes the
+  cockpit Vanna tab page is rebuilt from sd_levels (trading_intel/dashboard/vanna_regime_view.py).
+
 Run: started by run_cvxmap.sh with the cockpit (container cvxmap-sdlive); self-exits 16:20 (2026-12-12: the 16:00-16:15 option session).
     python scripts/cvxmap/sd_live.py --once
 """
@@ -47,6 +52,7 @@ REPO = HERE.parents[1]
 sys.path.insert(0, str(REPO))
 
 from trading_intel.greeks import defs as D  # noqa: E402
+from trading_intel.greeks import vanna_regime as VR  # noqa: E402
 
 DATA = Path(os.environ.get("DASH_DIR", HERE / "data"))
 OUT = DATA / "test" / "sd_live.json"
@@ -242,6 +248,11 @@ def one_pass(asof: dt.datetime, cache: dict, curve: D.RateCurve) -> dict:
                 continue
             book, terms = build_book(legs, float(S), asof, curve)
             res[bk] = book_read(book, terms, float(S), asof, horizon, step)
+            if bk == "all":                                   # 2026-12-20 vanna regime numbers (OI weight), stored on this row
+                try:
+                    res["regime"] = VR.regime_read(legs, float(S), asof, curve)
+                except Exception as exc:
+                    print("sd_live.regime_failed", sym, str(exc)[:160], flush=True)
         out["books"][sym] = res
     return out
 
@@ -336,6 +347,8 @@ def level_rows(res: dict) -> list[dict]:
                         "gex_at_spot_bn": r.get("gex_at_spot_bn"), "gross_bn": r.get("gross_bn"), "em": r.get("em"),
                         "iv_h": r.get("iv_h"), "sessions": r.get("sessions"), "n_contracts": r.get("n_contracts"),
                         "same_as": r.get("same_as"), "ingested_at": dt.datetime.fromisoformat(res["generated"]).replace(tzinfo=None), "note": (r.get("gamma_note") or r.get("note") or None) and str(r.get("gamma_note") or r.get("note"))[:120]})
+            if bk == VR.LIVE_BOOK and b.get("regime"):
+                out[-1].update({c: b["regime"].get(c) for c in VR.COLS})
     return out
 
 
@@ -402,6 +415,14 @@ def main(argv=None) -> int:
 
                 with make_session_factory(Settings())() as s:
                     write_levels(s, level_rows(res) + plan_rows)
+                    if now.minute % 5 == 0:               # 2026-12-20 cockpit Vanna tab, rebuilt from sd_levels
+                        try:
+                            from trading_intel.dashboard import vanna_regime_view
+
+                            vanna_regime_view.write_page(s)
+                        except Exception as exc:
+                            s.rollback()
+                            print("sd_live.vanna_page_failed", str(exc)[:200], flush=True)
             except Exception as exc:
                 print("sd_live.db_failed", str(exc)[:200], flush=True)
             try:

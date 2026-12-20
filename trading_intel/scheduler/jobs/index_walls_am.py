@@ -26,6 +26,9 @@ Writes to the same ``oi_chain_eod`` table (``ts`` floored to the day, distinct
 newest ``ts`` for a symbol regardless of source, so this AM row becomes the live
 wall set. Data collection only — no signals (FlashAlpha rule 4).
 
+2026-12-20: last step = vanna_regime_am.run (the SPX vanna-regime numbers of this book -> sd_levels book 'am835',
+then the cockpit Vanna tab page). Descriptor only.
+
 Manual run:
     python -m trading_intel.scheduler.jobs.index_walls_am
 """
@@ -166,6 +169,13 @@ def run(
                 failed.remove(symbol)
     session.commit()
     bound.info("index_walls_am.done", rows=rows_written, failed=len(failed), names=failed[:12])
+    # 2026-12-20 (Mithil 05:12 "yes to all ... follow rules of how we collect and store and pull data"): store the SPX
+    # vanna-regime numbers of this book (sd_levels book 'am835') and rebuild the cockpit Vanna tab from the DB.
+    # Never raises (vanna_regime_am.run catches its own errors) - the book pull above is what this job is for.
+    if symbols is None and "SPX" in index_roots:
+        from trading_intel.scheduler.jobs import vanna_regime_am
+
+        vanna_regime_am.run(session, day=ts.date())
     lost = [s_ for s_ in failed if s_.upper() in index_roots]
     if lost:
         raise TradingIntelError(f"index_walls_am: no morning book for {', '.join(lost)} after a retry")

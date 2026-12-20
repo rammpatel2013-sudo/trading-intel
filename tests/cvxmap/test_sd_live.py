@@ -123,3 +123,18 @@ def test_week_book_uses_convex_book30_when_od_near_is_empty(tmp_path, monkeypatc
     (tmp_path / "book30_live.json").unlink()
     (tmp_path / "od_near.json").write_text(json.dumps(near))
     assert sd_live.one_pass(ASOF, {}, curve)["books"]["SPX"]["near_src"] == "optionsdata od_near"
+
+
+def test_all_row_carries_the_vanna_regime_numbers(tmp_path, monkeypatch):
+    """2026-12-20 (Mithil "store and pull data"): the All book's sd_levels row holds the vanna-regime columns
+    (trading_intel/greeks/vanna_regime.py); the other books leave them empty."""
+    _files(tmp_path, monkeypatch)
+    curve = sd_live.D.RateCurve(((0.25, 0.037),), "test", ASOF.date(), False)
+    res = sd_live.one_pass(ASOF, {}, curve)
+    res.pop("_legs0", None)
+    reg = res["books"]["SPX"]["regime"]
+    assert reg["oi_all"] > 0 and reg["vex_all_bn"] is not None
+    rows = sd_live.level_rows(res)
+    allrow = [r for r in rows if r["symbol"] == "SPX" and r["book"] == "all"][0]
+    assert all(c in allrow for c in sd_live.VR.COLS) and allrow["oi_all"] == reg["oi_all"]
+    assert "oi_all" not in [r for r in rows if r["symbol"] == "SPX" and r["book"] == "0dte"][0]

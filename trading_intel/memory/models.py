@@ -337,7 +337,8 @@ class SdLevel(Base):
     """The house-definition map numbers every minute (2026-12-12, Mithil decision 4: "map numbers also saved to the DB").
     One row per minute x symbol x book (0dte / week / month / all) from sd_live.py: gamma flip (official crossing inside
     3 expected moves) + zone flag + edge flag, vanna zero, max gamma level, GEX at spot, expected move and the IV used.
-    Written ONLY by sd_live.py; read by flip_compare / the goal board. Descriptor only (rule 4)."""
+    Written ONLY by sd_live.py (+ 2026-12-20 the 08:35 'am835' row by scheduler/jobs/vanna_regime_am.py); read by
+    flip_compare / the goal board / the Vanna tab. Descriptor only (rule 4)."""
 
     __tablename__ = "sd_levels"
 
@@ -360,6 +361,28 @@ class SdLevel(Base):
     same_as: Mapped[str | None] = mapped_column(String(8))
     note: Mapped[str | None] = mapped_column(String(120))
     ingested_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # 2026-12-20 (0116): vanna regime numbers (trading_intel/greeks/vanna_regime.py COLS) - book 'all' (sd_live, each
+    # minute) and book 'am835' (the 08:35 SPX book, vanna_regime_am). OI-weighted, naive sign; $bn house units.
+    vex_near_bn: Mapped[float | None] = mapped_column(Float)
+    vex_all_bn: Mapped[float | None] = mapped_column(Float)
+    vex_near_oi: Mapped[float | None] = mapped_column(Float)
+    vex_c_near_bn: Mapped[float | None] = mapped_column(Float)
+    vex_p_near_bn: Mapped[float | None] = mapped_column(Float)
+    vex_c_all_bn: Mapped[float | None] = mapped_column(Float)
+    vex_p_all_bn: Mapped[float | None] = mapped_column(Float)
+    chex_near_bn: Mapped[float | None] = mapped_column(Float)
+    chex_all_bn: Mapped[float | None] = mapped_column(Float)
+    chex_near_oi: Mapped[float | None] = mapped_column(Float)
+    chex_c_near_bn: Mapped[float | None] = mapped_column(Float)
+    chex_p_near_bn: Mapped[float | None] = mapped_column(Float)
+    chex_c_all_bn: Mapped[float | None] = mapped_column(Float)
+    chex_p_all_bn: Mapped[float | None] = mapped_column(Float)
+    gex_calls_bn: Mapped[float | None] = mapped_column(Float)
+    gex_puts_bn: Mapped[float | None] = mapped_column(Float)
+    oi_near: Mapped[float | None] = mapped_column(Float)
+    oi_all: Mapped[float | None] = mapped_column(Float)
+    iv_7d: Mapped[float | None] = mapped_column(Float)
+    iv_30d: Mapped[float | None] = mapped_column(Float)
 
 
 class OiChainEod(Base):

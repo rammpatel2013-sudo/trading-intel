@@ -75,6 +75,8 @@ WATCH: tuple[tuple[str, str, str, int, str], ...] = (
     ("desk_gamma_daily", "date", "", 0, "TI desk brief 19:00"),
     ("pos_packages", "trade_date", "", 0, "pos_packages 16:25 / 17:25"),
     ("tas_crowd_minute", "trade_date", "", 0, "tape daemon"),
+    # 2026-12-20: the SPX vanna-regime row of the 08:35 book (index_walls_am step vanna_regime_am, cockpit Vanna tab)
+    ("sd_levels", "ts", "book = 'am835' AND symbol = 'SPX'", 0, "index_walls_am 08:35 (step vanna_regime_am)"),
     # 2026-12-12 (single-definition stage 0, rebuilt from the 12/11 audit): every owner table a page or tool reads.
     # 11/20-11/27 the equity panel went empty for a week while equity_daily logged "ok"; nothing watched these.
     ("equity_candidates", "date", "", 0, "TI equity daily (candidates)"),
@@ -183,6 +185,37 @@ def check_table(session: Session, table: str, col: str, where: str, need: date) 
     return out
 
 
+# 2026-12-20: the SPX tape was nearly empty 10/27 (655 prints) and empty 10/28-11/11 (only 11/05 landed); a presence
+# check only needs one row, and tas_prints is too big to count over 10 days - so the size check reads the daily
+# roll-up's print count (tas_daily_flow.prints, SPX + SPXW) against the median of the sessions before it.
+TAPE_THIN_PCT = 50.0
+
+
+def tape_size(session: Session, d: date) -> dict:
+    """{"table", "status" ok / thin / stale / error, "rows", "rows_normal", "newest"} from tas_daily_flow prints."""
+    import statistics
+
+    out: dict = {"table": "SPX tape size (tas_daily_flow prints)"}
+    try:
+        got = {str(t)[:10]: int(n or 0) for t, n in session.execute(text(
+            "SELECT trade_date, sum(prints) FROM tas_daily_flow WHERE root IN ('SPX', 'SPXW') AND trade_date >= :a "
+            "AND trade_date <= :d GROUP BY trade_date"), {"a": d - timedelta(days=14), "d": d})}
+    except Exception as exc:  # noqa: BLE001
+        session.rollback()
+        return {**out, "status": "error", "error": str(exc)[:160]}
+    today = got.get(d.isoformat(), 0)
+    before = [n for k, n in got.items() if k < d.isoformat() and n > 0]
+    out["rows"] = today
+    out["newest"] = max(got) if got else None
+    if len(before) >= 3:
+        med = statistics.median(before)
+        out["rows_normal"] = int(med)
+        out["status"] = "thin" if med > 0 and today / med * 100.0 < TAPE_THIN_PCT else "ok"
+    else:
+        out["status"] = "ok" if today > 0 else "stale"
+    return out
+
+
 def failed_runs(session: Session, d: date) -> list[dict]:
     try:
         rows = session.execute(
@@ -229,6 +262,9 @@ def run(session: Session, *, day: date | None = None, now: datetime | None = Non
         r = check_table(session, table, col, where, session_back(day, lag))
         r["filled_by"] = owner
         out["tables"].append(r)
+    tape = tape_size(session, day)
+    tape["filled_by"] = "tape daemon (run_tas_daemon.sh) -> tas_daily_rollup 17:05"
+    out["tables"].append(tape)
     out["failed_jobs"] = failed_runs(session, day)
     out["coverage"] = coverage_issues(session, day)
     out["stale"] = [t["table"] for t in out["tables"] if t["status"] != "ok"]
