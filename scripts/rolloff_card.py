@@ -1,0 +1,721 @@
+#!/usr/bin/env python3
+"""rolloff_card.py - created 2026-12-19. Nightly gamma + vanna roll-off cards -> Discord "map" channel only.
+
+Mithil 12/19 ("roll off visual is imp. Vanna and gamma both. Discord alert only"), after the Alphatica
+"SPY Quarterly OPEX Gamma Decay" chart: what is left of the dealer book after each expiry, for gamma AND vanna,
+SPX + SPY + QQQ, from the newest close book. Discord gets ONE card + ~6 lines (Mithil 12/19: "simple visual easy
+to understand n read ... not more than 20-30 sec"): where SPX sits vs the gamma zero line for the next session, what
+past days that started there did (walk-forward test, ZONES), where the line moves through the roll-off, and the
+SqueezeMetrics trend-day check. The roll-off bars + zero-line path cards per symbol stay on disk (reports/rolloff).
+Maths: ``trading_intel.greeks.rolloff_path`` (spot and IV held, clock
+moved to each expiry, naive dealer book - read timing and shape, not size).
+
+Reads only existing tables (oi_chain_eod via ``tenor_data.load_book``, greeks_snapshots spot). No table, no new
+DSM task: chained on "TI desk brief" 19:00 (after squeezemetrics 18:xx).
+
+Run (NAS):  bash /var/services/homes/drmithil/trading-intel/scripts/nas/run_script.sh rolloff_card
+Flags: --as-of YYYY-MM-DD  --symbols SPX,SPY,QQQ  --no-push  --fixture PATH (saved books, no DB)  --out DIR
+"""
+# ruff: noqa: E501, RUF001, ANN401  (PIL draw handles are duck-typed)
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+REPO = Path(__file__).resolve().parents[1]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+from trading_intel.greeks.rolloff_path import rolloff_path  # noqa: E402
+
+OUT_DIR = REPO / "reports" / "rolloff"
+SYMBOLS = ("SPX", "SPY", "QQQ")
+W, H = 1080, 1350
+BG, PANEL, GRID, TEXT, SUB = (
+    (13, 20, 32),
+    (22, 31, 48),
+    (60, 72, 96),
+    (240, 244, 250),
+    (190, 200, 218),
+)
+POS, NEG, VPOS, VNEG, GOLD = (
+    (52, 199, 120),
+    (235, 87, 87),
+    (90, 170, 255),
+    (255, 159, 67),
+    (255, 200, 60),
+)
+
+
+# ---------------------------------------------------------------- inputs
+def load_books(session: Any, symbols: tuple[str, ...], as_of: date | None) -> dict[str, Any]:
+    """{SYM: {"ts", "spot", "chain" (DataFrame)}} from the newest close book on/before ``as_of``."""
+    from trading_intel.market import tenor_data as td
+
+    out: dict[str, Any] = {}
+    for sym in symbols:
+        ts = td.latest_book_ts(session, sym, as_of)
+        if ts is None:
+            continue
+        day = ts.date() if isinstance(ts, datetime) else ts
+        spot = td.spot_on(session, sym, day)
+        if spot:
+            out[sym] = {"ts": ts, "spot": spot, "chain": td.load_book(session, sym, ts)}
+    return out
+
+
+def load_squeeze(session: Any) -> dict[str, Any] | None:
+    """Latest SqueezeMetrics row (their dealer-gamma model) - the input of the tested trend-day rule."""
+    from sqlalchemy import select
+
+    from trading_intel.memory.models import SqueezeMetricsDaily as Sq
+
+    row = session.execute(select(Sq).order_by(Sq.date.desc()).limit(1)).scalar_one_or_none()
+    if row is None or row.gex is None:
+        return None
+    return {"date": row.date.isoformat(), "gex": float(row.gex)}
+
+
+def books_from_fixture(path: Path, symbols: tuple[str, ...]) -> dict[str, Any]:
+    """Saved books {SYM: {"ts", "spot", "rows": [[strike, cp, iv, oi, expiry, source], ...]}} with the
+    same filters ``tenor_data.load_book`` applies."""
+    import pandas as pd
+
+    from trading_intel.market.expiry_floor import first_live_expiry, is_dead_am
+
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    out: dict[str, Any] = {}
+    for sym in symbols:
+        b = raw.get(sym)
+        if not b:
+            continue
+        ts = datetime.fromisoformat(b["ts"])
+        rows = [
+            r
+            for r in b["rows"]
+            if date.fromisoformat(r[4]) >= first_live_expiry(ts)
+            and not is_dead_am(r[5], date.fromisoformat(r[4]), ts)
+        ]
+        out[sym] = {
+            "ts": ts,
+            "spot": float(b["spot"]),
+            "chain": pd.DataFrame(
+                [r[:5] for r in rows], columns=["strike", "cp", "iv", "oi", "expiry"]
+            ),
+        }
+    return out
+
+
+def build(books: dict[str, Any]) -> dict[str, Any]:
+    paths = {}
+    for sym, b in books.items():
+        day = b["ts"].date() if isinstance(b["ts"], datetime) else b["ts"]
+        r = rolloff_path(b["chain"], b["spot"], day)
+        if r.get("found"):
+            paths[sym] = r
+    return paths
+
+
+# ---------------------------------------------------------------- words
+def _d(iso: str | None) -> str:
+    if not iso or iso == "now":
+        return "now"
+    d = date.fromisoformat(iso)
+    return f"{d.strftime('%a')} {d.month}/{d.day}"
+
+
+def _n(x: float | None) -> str:
+    if x is None:
+        return "-"
+    return f"{x:+.1f}" if abs(x) >= 1 else f"{x:+.2f}"
+
+
+def gamma_line(s: dict[str, Any]) -> str:
+    now, lo = s["now"], s["lowest"]
+    if now > 0 and s["flip_after"]:
+        return f"Gamma turns SHORT after {_d(s['flip_after'])}"
+    if now <= 0 and not s["flip_after"]:
+        if lo < now and now:
+            return f"Gamma short; shortest after {_d(s['lowest_after'])} ({lo / now:.1f}x now)"
+        return "Gamma short; shrinks from here"
+    if now < 0 and s["flip_after"]:
+        return f"Gamma turns LONG after {_d(s['flip_after'])}"
+    return f"Gamma stays long; thinnest after {_d(s['lowest_after'])}"
+
+
+def vanna_line(s: dict[str, Any], last: str | None = None) -> str:
+    now, end = s["now"], s["end"]
+    if s["flip_after"]:
+        return f"Vanna flips {'negative' if now > 0 else 'positive'} after {_d(s['flip_after'])}"
+    if now and end is not None:
+        return f"Vanna {'support' if now > 0 else 'drag'} down to {100 * end / now:.0f}% of now by {_d(last)}"
+    return "Vanna flat"
+
+
+ODDS_KEY = {"SPX": "SPX", "SPY": "SPX", "QQQ": "NDX"}
+
+
+def next_session(day: date) -> date:
+    from trading_intel.timeutils import is_trading_session
+
+    d = day + timedelta(days=1)
+    while not is_trading_session(d):
+        d += timedelta(days=1)
+    return d
+
+
+def _p(x: float | None, spot: float) -> str:
+    if x is None:
+        return "-"
+    return f"{x:,.0f}" if spot >= 1000 else f"{x:,.1f}"
+
+
+# Where price opened vs the gamma zero line made before the open, and what the session did.
+# Walk-forward test 2026-12-19 (doc claude/zero-line-history-20261219.md): SPX 08:35 books 2026-07-28 -> 12-18,
+# 100 sessions; "normal move" = one day's expected move; trend day = next_day_call.trend_day (TTWD strict, base 11%).
+ZONES = {
+    "above": {
+        "head": "No clear edge",
+        "trend": 11,
+        "tag": 26,
+        "n": 38,
+        "say": "above the line: no edge seen - trend day 11%, line re-tested 26% of days",
+    },
+    "near": {
+        "head": "Quieter day more likely",
+        "trend": 8,
+        "tag": 45,
+        "n": 40,
+        "say": "within 1 normal move under the line: trend day 8%, price tagged the line 45% of days",
+    },
+    "far": {
+        "head": "Trend day risk x2",
+        "trend": 20,
+        "tag": 0,
+        "n": 21,
+        "say": "more than 1 normal move under the line: trend day 20%, the line was never reached",
+    },
+    "none": {
+        "head": "One side all the way",
+        "trend": None,
+        "tag": None,
+        "n": 1,
+        "say": "no zero line within 3 normal moves: dealers one way at every nearby price (no history yet)",
+    },
+}
+TEST_NOTE = "test 7/28-12/18, 100 days"
+
+
+def zone(st: dict[str, Any], spot: float) -> str:
+    z, em = st.get("zero_line"), st.get("em") or 0.0
+    if z is None or not em:
+        return "none"
+    gap = (spot - z) / em
+    if gap >= 0:
+        return "above"
+    return "near" if gap > -1 else "far"
+
+
+def squeeze_line(sq: dict[str, Any] | None, book_day: str, sym: str = "SPX") -> str:
+    """Second check: the tested SqueezeMetrics rule (next_day_call.TREND_ODDS)."""
+    from trading_intel.strategies.next_day_call import TREND_ODDS
+
+    o = TREND_ODDS[ODDS_KEY.get(sym, "SPX")]
+    if not sq:
+        return "2nd check: no SqueezeMetrics reading tonight."
+    late = "" if sq["date"] == book_day else f" (from {_d(sq['date'])})"
+    if sq["gex"] < 0:
+        return f"2nd check: SqueezeMetrics gamma below zero{late} -> trend day {o['neg']}% vs {o['pos']}% normal."
+    return f"2nd check: SqueezeMetrics gamma above zero{late} -> no trend warning."
+
+
+def line_path(p: dict[str, Any]) -> list[tuple[str, float]]:
+    """(date label, zero line) for the next week-end and the last bar, where they exist (roll-off, price held)."""
+    st = p["steps"]
+    out: list[tuple[str, float]] = []
+    zs = [x for x in st[1:] if x.get("zero_line") is not None]
+    if zs:
+        wk = zs[min(len(zs) - 1, 3)]
+        out.append((_d(wk["date"]), wk["zero_line"]))
+        if zs[-1] is not wk:
+            out.append((_d(zs[-1]["date"]), zs[-1]["zero_line"]))
+    return out
+
+
+def story(paths: dict[str, Any], sq: dict[str, Any] | None = None) -> str:
+    """Short Discord text, readable in ~20 s (Mithil 12/19: 'simple visual easy to understand n read')."""
+    if not paths:
+        return ""
+    sym = "SPX" if "SPX" in paths else next(iter(paths))
+    p = paths[sym]
+    st, spot = p["steps"][0], p["spot"]
+    nxt = _d(next_session(date.fromisoformat(p["book_day"])).isoformat())
+    zn = zone(st, spot)
+    z = st.get("zero_line")
+    lines = [f"**{nxt} · {sym}: {ZONES[zn]['head']}**"]
+    if z is not None:
+        side = "above" if spot >= z else "under"
+        lines.append(
+            f"{_p(spot, spot)} is {_p(abs(spot - z), spot)} pts {side} the gamma line {_p(z, spot)} - "
+            f"past days here: {ZONES[zn]['say'].split(': ', 1)[1]}."
+        )
+        lines.append(
+            f"Watch: a 15-min close through {_p(z, spot)} after 10:30 that holds = trend that way."
+        )
+    path = line_path(p)
+    if path and z is not None:
+        way = "up" if path[-1][1] > z else "down"
+        lines.append(
+            "Line moves " + way + ": " + " · ".join(f"{d} {_p(v, spot)}" for d, v in path) + "."
+        )
+    lines.append(squeeze_line(sq, p["book_day"], sym))
+    others = []
+    for o, q in paths.items():
+        if o == sym or q["steps"][0].get("zero_line") is None:
+            continue
+        oz = q["steps"][0]["zero_line"]
+        others.append(f"{o} {'above' if q['spot'] >= oz else 'under'} {_p(oz, q['spot'])}")
+    if others:
+        lines.append("Also: " + " · ".join(others) + ".")
+    return "\n".join(lines)[:1990]
+
+
+# ---------------------------------------------------------------- picture
+def _font(size: int, bold: bool = True):  # noqa: ANN202
+    """DejaVu, else Liberation / FreeSans (the image's Playwright fonts), else Pillow's own scalable font."""
+    from PIL import ImageFont
+
+    if bold:
+        names = (
+            "DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+            "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf",
+            "arialbd.ttf",
+        )
+    else:
+        names = (
+            "DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+            "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
+            "arial.ttf",
+        )
+    for f in names:
+        try:
+            return ImageFont.truetype(f, size)
+        except Exception:  # noqa: S112
+            continue
+    try:
+        return ImageFont.load_default(size=size)
+    except Exception:
+        return ImageFont.load_default()
+
+
+def _center(dr: Any, x: float, y: float, s: str, f: Any, fill: tuple) -> None:
+    w = dr.textlength(s, font=f)
+    dr.text((x - w / 2, y), s, font=f, fill=fill)
+
+
+def _panel(
+    dr: Any,
+    box: tuple[int, int, int, int],
+    steps: list[dict],
+    key: str,
+    title: str,
+    meaning: str,
+    pos: tuple,
+    neg: tuple,
+    headline: str,
+) -> None:
+    x0, y0, x1, y1 = box
+    dr.rounded_rectangle(box, radius=22, fill=PANEL)
+    dr.text((x0 + 28, y0 + 18), title, font=_font(34), fill=TEXT)
+    dr.text((x0 + 28, y0 + 62), headline, font=_font(32), fill=GOLD)
+    dr.text((x0 + 28, y0 + 104), meaning, font=_font(24, bold=False), fill=SUB)
+    vals = [s[key] for s in steps]
+    vmax, vmin = max(max(vals), 0.0), min(min(vals), 0.0)
+    axis = y1 - 92  # date labels start here
+    top = y0 + 175 + (34 if vmax > 0 else 0)  # room for the value over the tallest bar
+    bot = axis - (40 if vmin < 0 else 6)  # room for the value under the deepest bar
+    span = (vmax - vmin) or 1.0
+    zero = top + (bot - top) * vmax / span
+    dr.line((x0 + 20, zero, x1 - 20, zero), fill=GRID, width=3)
+    n = len(vals)
+    slot = (x1 - x0 - 40) / n
+    fv = _font(22)
+    fl, fw = _font(22), _font(20, bold=False)
+    for i, (s, v) in enumerate(zip(steps, vals, strict=True)):
+        cx = x0 + 20 + slot * (i + 0.5)
+        bw = slot * 0.66
+        yv = top + (bot - top) * (vmax - v) / span
+        col = pos if v >= 0 else neg
+        dr.rectangle(
+            (cx - bw / 2, min(yv, zero), cx + bw / 2, max(yv, zero) + (1 if yv == zero else 0)),
+            fill=col,
+        )
+        lab = _n(v)
+        ly = yv - 30 if v >= 0 else yv + 6
+        _center(dr, cx, ly, lab, fv, TEXT)
+        if s["label"] == "now":
+            l1, l2 = "Now", ""
+        else:
+            d = date.fromisoformat(s["date"])
+            l1, l2 = f"{d.month}/{d.day}", d.strftime("%a")
+        hot = s.get("is_monthly")
+        _center(dr, cx, axis + 18, l1, fl, GOLD if hot else TEXT)
+        _center(dr, cx, axis + 46, l2 + (" M" if hot else ""), fw, GOLD if hot else SUB)
+
+
+def render_card(sym: str, p: dict[str, Any], path: Path) -> Path:
+    from PIL import Image, ImageDraw
+
+    im = Image.new("RGB", (W, H), BG)
+    dr = ImageDraw.Draw(im)
+    dr.text((44, 34), f"{sym}  ·  what's left after each expiry", font=_font(46), fill=TEXT)
+    dr.text(
+        (44, 98),
+        f"{_d(p['book_day'])} close book · {sym} {p['spot']:,.2f} · price and IV held",
+        font=_font(27, bold=False),
+        fill=SUB,
+    )
+    _panel(
+        dr,
+        (30, 150, W - 30, 735),
+        p["steps"],
+        "gamma",
+        "Gamma  ($bn per 1% move)",
+        "+ = dealers calm moves    − = dealers add to moves",
+        POS,
+        NEG,
+        gamma_line(p["gamma"]),
+    )
+    _panel(
+        dr,
+        (30, 755, W - 30, 1270),
+        p["steps"],
+        "vanna",
+        "Vanna  ($bn per vol point)",
+        "+ = dealers buy when vol falls    − = they sell when vol falls",
+        VPOS,
+        VNEG,
+        vanna_line(p["vanna"], p["steps"][-1]["date"]),
+    )
+    dr.text(
+        (44, 1290),
+        "Naive dealer book (long calls, short puts): read timing + shape, not size.  M = monthly",
+        font=_font(22, bold=False),
+        fill=SUB,
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    im.save(path)
+    return path
+
+
+def levels_headline(p: dict[str, Any]) -> str:
+    st, spot = p["steps"], p["spot"]
+    z0 = st[0].get("zero_line")
+    zs = [x for x in st if x.get("zero_line") is not None]
+    if z0 is None or not zs:
+        return "No zero line near price - one side all the way"
+    now = "ABOVE the line now" if spot >= z0 else "UNDER the line now"
+    last = zs[-1]
+    return f"Price {now}; line at {_p(last['zero_line'], spot)} by {_d(last['date'])}"
+
+
+def render_levels(sym: str, p: dict[str, Any], path: Path) -> Path:
+    """Card 2: where the gamma zero line and the push / calm points sit after each expiry (price held)."""
+    from PIL import Image, ImageDraw
+
+    h2 = 1200
+    im = Image.new("RGB", (W, h2), BG)
+    dr = ImageDraw.Draw(im)
+    st, spot = p["steps"], p["spot"]
+    dr.text((44, 34), f"{sym}  ·  where the gamma line moves", font=_font(46), fill=TEXT)
+    dr.text(
+        (44, 98),
+        f"price held at {_p(spot, spot)} · each bar = the book left after that day",
+        font=_font(27, bold=False),
+        fill=SUB,
+    )
+    box = (30, 150, W - 30, h2 - 190)
+    x0, y0, x1, y1 = box
+    dr.rounded_rectangle(box, radius=22, fill=PANEL)
+    dr.text((x0 + 28, y0 + 18), levels_headline(p), font=_font(32), fill=GOLD)
+    vals = [spot] + [
+        x[k] for x in st for k in ("zero_line", "most_short", "most_long") if x.get(k) is not None
+    ]
+    em = st[0].get("em") or spot * 0.01
+    lo, hi = min(vals) - 0.4 * em, max(vals) + 0.4 * em
+    top, axis = y0 + 80, y1 - 92
+    bot = axis - 10
+
+    def y(v: float) -> float:
+        return top + (bot - top) * (hi - v) / (hi - lo)
+
+    n = len(st)
+    slot = (x1 - x0 - 150) / n
+    left = x0 + 130
+    calm, push = (24, 58, 44), (66, 30, 36)
+    for i, x in enumerate(st):
+        a, b = left + slot * i, left + slot * (i + 1)
+        z = x.get("zero_line")
+        if z is None:
+            dr.rectangle((a, top, b, bot), fill=push if x["gamma"] < 0 else calm)
+        else:
+            zz = min(max(y(z), top), bot)
+            dr.rectangle((a, top, b, zz), fill=calm)
+            dr.rectangle((a, zz, b, bot), fill=push)
+    fy = _font(22, bold=False)
+    for k in range(5):  # price grid
+        v = lo + (hi - lo) * k / 4
+        dr.line((left, y(v), x1 - 20, y(v)), fill=GRID, width=1)
+        dr.text((x0 + 14, y(v) - 12), _p(v, spot), font=fy, fill=SUB)
+    py = y(spot)
+    for xx in range(int(left), int(x1 - 20), 18):
+        dr.line((xx, py, xx + 10, py), fill=TEXT, width=3)
+    dr.text((x1 - 200, py - 34), f"price {_p(spot, spot)}", font=_font(24), fill=TEXT)
+    pts = []
+    fv = _font(21)
+    for i, x in enumerate(st):
+        cx = left + slot * (i + 0.5)
+        for k, col in (("most_short", NEG), ("most_long", POS)):
+            if x.get(k) is not None:
+                v = y(x[k])
+                dr.ellipse((cx - 9, v - 9, cx + 9, v + 9), fill=col)
+        z = x.get("zero_line")
+        if z is not None:
+            pts.append((cx, y(z)))
+        if x["label"] == "now":
+            l1, l2 = "Now", ""
+        else:
+            d = date.fromisoformat(x["date"])
+            l1, l2 = f"{d.month}/{d.day}", d.strftime("%a")
+        hot = x.get("is_monthly")
+        _center(dr, cx, axis + 18, l1, _font(22), GOLD if hot else TEXT)
+        _center(
+            dr,
+            cx,
+            axis + 46,
+            l2 + (" M" if hot else ""),
+            _font(20, bold=False),
+            GOLD if hot else SUB,
+        )
+    if len(pts) >= 2:
+        dr.line(pts, fill=GOLD, width=5)
+    for i, (cx, v) in enumerate(pts):
+        dr.ellipse((cx - 8, v - 8, cx + 8, v + 8), fill=GOLD)
+        if i in (0, len(pts) - 1) or i == len(pts) // 2:
+            zv = lo + (hi - lo) * (bot - v) / (bot - top)
+            _center(dr, cx, v - 34, _p(zv, spot), fv, GOLD)
+    fl = _font(25)
+    dr.text((44, h2 - 172), "gold line = gamma zero line", font=fl, fill=GOLD)
+    dr.text((44, h2 - 136), "green zone (above it) = dealers calm moves", font=fl, fill=POS)
+    dr.text((44, h2 - 100), "red zone (below it) = dealers push moves", font=fl, fill=NEG)
+    dr.text(
+        (44, h2 - 60),
+        "dots: red = push hardest · green = calm strongest",
+        font=_font(24, bold=False),
+        fill=SUB,
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    im.save(path)
+    return path
+
+
+def render_watch(sym: str, p: dict[str, Any], path: Path, sq: dict[str, Any] | None = None) -> Path:
+    """THE Discord card: next session in one look - where price sits vs the gamma line, what past days did."""
+    from PIL import Image, ImageDraw
+
+    side = 1080
+    im = Image.new("RGB", (side, side), BG)
+    dr = ImageDraw.Draw(im)
+    st, spot = p["steps"][0], p["spot"]
+    z, em = st.get("zero_line"), st.get("em") or spot * 0.006
+    zn = zone(st, spot)
+    info = ZONES[zn]
+    nxt = next_session(date.fromisoformat(p["book_day"]))
+    col = {"above": TEXT, "near": POS, "far": NEG, "none": GOLD}[zn]
+    dr.text(
+        (44, 30), f"{sym}  ·  {nxt.strftime('%a')} {nxt.month}/{nxt.day}", font=_font(44), fill=SUB
+    )
+    dr.text((44, 88), info["head"], font=_font(64), fill=col)
+    sub = (
+        f"{_p(spot, spot)} is {_p(abs(spot - z), spot)} pts {'ABOVE' if spot >= z else 'UNDER'} the gamma line"
+        if z is not None
+        else "no gamma line near price"
+    )
+    dr.text((44, 172), sub, font=_font(32), fill=TEXT)
+
+    # ladder: price scale, green above the line (dealers calm moves), red below (dealers push moves)
+    x0, y0, x1, y1 = 44, 236, side - 44, 700
+    dr.rounded_rectangle((x0, y0, x1, y1), radius=22, fill=PANEL)
+    marks = [v for v in (spot, z, st.get("most_short"), st.get("most_long")) if v is not None]
+    lo = min(*marks, spot - 1.2 * em) - 0.2 * em
+    hi = max(*marks, spot + 1.2 * em) + 0.2 * em
+    lo, hi = max(lo, spot - 4 * em), min(hi, spot + 4 * em)
+
+    def y(v: float) -> float:
+        return y0 + 20 + (y1 - y0 - 40) * (hi - v) / (hi - lo)
+
+    bx0, bx1 = x0 + 30, x0 + 560
+    if z is not None and lo < z < hi:
+        dr.rectangle((bx0, y0 + 20, bx1, y(z)), fill=(24, 58, 44))
+        dr.rectangle((bx0, y(z), bx1, y1 - 20), fill=(66, 30, 36))
+    else:
+        dr.rectangle(
+            (bx0, y0 + 20, bx1, y1 - 20), fill=(66, 30, 36) if st["gamma"] < 0 else (24, 58, 44)
+        )
+    dr.rectangle(
+        (bx0 + 150, y(spot + em), bx1 - 150, y(spot - em)), outline=SUB, width=3
+    )  # +-1 normal move
+    dr.text((bx0 + 160, y(spot + em) + 4), "1 normal day", font=_font(20, bold=False), fill=SUB)
+    lab = _font(30)
+
+    def mark(v: float | None, color: tuple, text: str, width: int = 5) -> None:
+        if v is None or not (lo <= v <= hi):
+            return
+        dr.line((bx0, y(v), bx1, y(v)), fill=color, width=width)
+        dr.text((bx1 + 20, y(v) - 18), f"{text} {_p(v, spot)}", font=lab, fill=color)
+
+    mark(st.get("most_long"), POS, "calm strongest", 3)
+    mark(st.get("most_short"), NEG, "push hardest", 3)
+    mark(z, GOLD, "gamma line", 7)
+    py = y(spot)
+    dr.polygon([(bx0 - 22, py - 16), (bx0 - 22, py + 16), (bx0 + 4, py)], fill=TEXT)
+    dr.line((bx0, py, bx1, py), fill=TEXT, width=4)
+    dr.text(
+        (bx1 + 20, py + (18 if z is not None and abs(y(z) - py) < 40 and py > y(z) else -18)),
+        f"price {_p(spot, spot)}",
+        font=lab,
+        fill=TEXT,
+    )
+    dr.text((bx0 + 12, y0 + 26), "dealers calm moves", font=_font(22), fill=POS)
+    dr.text((bx0 + 12, y1 - 62), "dealers push moves", font=_font(22), fill=NEG)
+
+    # past days that started here
+    yb = 726
+    dr.text(
+        (44, yb),
+        f"Past days that started here ({TEST_NOTE}):",
+        font=_font(26, bold=False),
+        fill=SUB,
+    )
+    if info["trend"] is not None:
+        dr.text((44, yb + 40), f"trend day {info['trend']}%", font=_font(46), fill=col)
+        dr.text((520, yb + 40), f"tagged the line {info['tag']}%", font=_font(46), fill=GOLD)
+    else:
+        dr.text((44, yb + 40), "no history yet", font=_font(46), fill=GOLD)
+    lp = line_path(p)
+    yr = yb + 120
+    if lp and z is not None:
+        txt = "Line next:  " + "   ".join(f"{d} {_p(v, spot)}" for d, v in lp)
+        dr.text((44, yr), txt + ("  ↑" if lp[-1][1] > z else "  ↓"), font=_font(32), fill=GOLD)
+    if z is not None:
+        dr.text(
+            (44, yr + 52),
+            f"Trend signal: 15-min close through {_p(z, spot)} after 10:30 that holds",
+            font=_font(28, bold=False),
+            fill=TEXT,
+        )
+    dr.text(
+        (44, side - 44),
+        squeeze_line(sq, p["book_day"], sym) + "  ·  naive dealer book",
+        font=_font(21, bold=False),
+        fill=SUB,
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    im.save(path)
+    return path
+
+
+# ---------------------------------------------------------------- send
+def post_discord(url: str, content: str, files: list[Path]) -> bool:
+    """One webhook message with PNG attachments. True on 2xx; never raises, never logs the URL."""
+    import httpx
+
+    if not url:
+        return False
+    payload = {
+        "username": "trading-intel roll-off",
+        "content": content[:2000],
+        "attachments": [{"id": i, "filename": f.name} for i, f in enumerate(files)],
+    }
+    mp = [(f"files[{i}]", (f.name, f.read_bytes(), "image/png")) for i, f in enumerate(files)]
+    try:
+        r = httpx.post(url, data={"payload_json": json.dumps(payload)}, files=mp, timeout=60)
+        if r.status_code >= 300:
+            print("discord post failed:", r.status_code)
+            return False
+        return True
+    except Exception as exc:
+        print("discord post failed:", type(exc).__name__)
+        return False
+
+
+def run(args: argparse.Namespace) -> dict[str, Any]:
+    symbols = tuple(s.strip().upper() for s in args.symbols.split(",") if s.strip())
+    settings = None
+    if args.fixture:
+        books = books_from_fixture(Path(args.fixture), symbols)
+    else:
+        from trading_intel.config import get_settings
+        from trading_intel.memory.db import make_session_factory
+
+        settings = get_settings()
+        with make_session_factory(settings)() as s:
+            books = load_books(s, symbols, date.fromisoformat(args.as_of) if args.as_of else None)
+            sq = load_squeeze(s)
+    if args.fixture:
+        sq = json.loads(Path(args.fixture).read_text(encoding="utf-8")).get("squeeze")
+    paths = build(books)
+    text = story(paths, sq)
+    print(text or "no books - nothing to post")
+    if not paths:
+        return {"found": False}
+    out = Path(args.out) if args.out else OUT_DIR
+    tag = next(iter(paths.values()))["book_day"].replace("-", "")
+    main_sym = "SPX" if "SPX" in paths else next(iter(paths))
+    pngs = [
+        render_watch(main_sym, paths[main_sym], out / f"rolloff_{tag}_{main_sym}_watch.png", sq)
+    ]
+    detail = []  # kept on disk (reports/rolloff), not posted: Discord gets one card to read in ~20 s
+    for sym, p in paths.items():
+        detail.append(render_card(sym, p, out / f"rolloff_{tag}_{sym}.png"))
+        detail.append(render_levels(sym, p, out / f"rolloff_{tag}_{sym}_levels.png"))
+    (out / f"rolloff_{tag}.json").write_text(json.dumps(paths, indent=1), encoding="utf-8")
+    print("pngs:", [str(p) for p in pngs])
+    sent = False
+    if not args.no_push and settings is not None:
+        from trading_intel.clients.discord import webhook
+
+        sent = post_discord(webhook(settings, "DISCORD_VEX_WEBHOOK_URL"), text, pngs)
+        print("discord_sent=", sent)
+    return {
+        "found": True,
+        "paths": paths,
+        "pngs": pngs,
+        "detail": detail,
+        "text": text,
+        "sent": sent,
+    }
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--as-of")
+    ap.add_argument("--symbols", default=",".join(SYMBOLS))
+    ap.add_argument("--no-push", action="store_true")
+    ap.add_argument("--fixture")
+    ap.add_argument("--out")
+    run(ap.parse_args())
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
