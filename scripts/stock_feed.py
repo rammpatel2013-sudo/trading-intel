@@ -417,7 +417,8 @@ def _bars_json(df) -> list:  # noqa: ANN001
     return [[x.d.strftime("%Y-%m-%d"), fnum(x.o), fnum(x.h), fnum(x.l), fnum(x.c), int(x.v or 0)] for x in df.itertuples()]
 
 
-HIST_COLS = "symbol, date, close, ret1, ret5, iv30, skew25, skew_rank, skew25_60, dark_ratio, gex_flip, ai_read, ai_at, ai_model"
+HIST_COLS = ("symbol, date, close, ret1, ret5, iv30, skew25, skew_rank, skew25_60, dark_ratio, gex_flip, ai_read, ai_at, "
+             "ai_model, vn_near_oi, vn_z, vn_room")   # vn_*: 2026-12-19 near-dated vanna (trading_intel/greeks/vanna_near.py)
 LAST_COLS = ("symbol, close, ret1, ret5, iv30, skew25, dark_ratio, dark_z, call_share, gex, gex_flip, "
              "auc_open, auc_high, auc_low, auc_close, vwap, poc, vah, val, ib_high, ib_low, day_type, open_vs_value, "
              "close_vs_value, poor_high, poor_low, vp_poc_3m, vp_val_3m, vp_vah_3m, vp_poc_1y, vp_val_1y, vp_vah_1y, "
@@ -479,6 +480,22 @@ def read_chunk(s, syms: list[str], day: date) -> dict:  # noqa: ANN001
                        ("wk", wk), ("mo", mo), ("st", st), ("fw", fw))}
     G["last"] = {r.symbol: r for _, r in last.drop_duplicates("symbol", keep="last").iterrows()}
     return G
+
+
+VN_DAYS = 60   # sessions of the near-vanna strip on the page
+
+
+def vn_series(cs) -> list:  # noqa: ANN001
+    """compass rows (oldest first) -> [[date, vn_z, room 0/1, vn_near_oi $/contract], ...] for the page's
+    "Room to move" card (2026-12-19; descriptor - not an up signal, claude/nve-near-test-20261219.md)."""
+    import pandas as pd
+
+    if "vn_near_oi" not in cs.columns:
+        return []
+    x = cs[cs.vn_near_oi.notna()].tail(VN_DAYS)
+    return [[r.date.strftime("%Y-%m-%d"), fnum(r.vn_z, 2) if r.vn_z is not None and not pd.isna(r.vn_z) else None,
+             int(bool(r.vn_room)) if r.vn_room is not None and not pd.isna(r.vn_room) else 0, fnum(r.vn_near_oi, 2)]
+            for r in x.itertuples()]
 
 
 def one_symbol(sym: str, liq: bool, G: dict, H4: dict, day: date):  # noqa: ANN201
@@ -604,7 +621,8 @@ def one_symbol(sym: str, liq: bool, G: dict, H4: dict, day: date):  # noqa: ANN2
            "setup": last.get("tc_setup"), "tech": tech, "strikes": strikes, "fwd": fwd,
            "bars": _bars_json(b) if b is not None else [],
            "wk": _bars_json(G["wk"][sym]) if sym in G["wk"] else [],
-           "mo": _bars_json(G["mo"][sym]) if sym in G["mo"] else [], "h4": H4.get(sym) or [], "ai": ai}
+           "mo": _bars_json(G["mo"][sym]) if sym in G["mo"] else [], "h4": H4.get(sym) or [], "ai": ai,
+           "vn": vn_series(cs)}
 
     def pct(v):  # noqa: ANN001, ANN202
         return fnum(v * 100, 1) if v is not None and not pd.isna(v) else None
@@ -624,7 +642,8 @@ def one_symbol(sym: str, liq: bool, G: dict, H4: dict, day: date):  # noqa: ANN2
            "rsi": fnum(rsi(b.c.tolist()), 0) if b is not None and len(b) > 30 else None,
            "a200": bool(last.tc_above200) if last.get("tc_above200") is not None and not pd.isna(last.tc_above200) else None,
            "fib": fnum(last.get("tc_fib_pos"), 2), "cvv": last.get("close_vs_value"),
-           "dt": last.get("day_type"), "ai": bool(ai), "st_n": len(strikes) > 0, "liq": bool(liq)}
+           "dt": last.get("day_type"), "ai": bool(ai), "st_n": len(strikes) > 0, "liq": bool(liq),
+           "vn": (det["vn"][-1][1] if det["vn"] and det["vn"][-1][0] == day.isoformat() else None)}
     (DIR / f"{sym}.json").write_text(dumps(det), encoding="utf-8")
     dbr = None
     if fw_day is not None and pd.Timestamp(fw_day) in cc:
@@ -667,6 +686,14 @@ def build(sf: Callable, day: date | None = None, *, h4: bool = True, write_db: b
     with sf() as s:
         day = day or latest_day(s)
         uni = universe(s, day, watch)
+    if write_db and not (symbols or limit):     # 2026-12-19: near-dated vanna columns first (the pages read them)
+        try:
+            from trading_intel.greeks import vanna_near as VN
+
+            with sf() as s:
+                print(f"stock_feed.vanna_near day={day} names={len(VN.build_day(s, day))}", flush=True)
+        except Exception as exc:   # never stop the page build for this read
+            print("stock_feed.vanna_near_failed", str(exc)[:200], flush=True)
     names = pick_names(uni, symbols, limit)
     print(f"stock_feed.universe day={day} all={len(uni)} liquid={sum(uni.values())} run={len(names)}", flush=True)
     DIR.mkdir(parents=True, exist_ok=True)
@@ -770,6 +797,8 @@ def main() -> int:
     ap.add_argument("--symbols", help="comma list: build only these (and read them with --ai); the index keeps the rest")
     ap.add_argument("--limit", type=int, help="build only the first N names (liquid first) - dry runs")
     ap.add_argument("--no-h4", action="store_true", help="skip the 4-hour bars (no vendor calls)")
+    ap.add_argument("--vn-backfill", metavar="FROM", help="one-time: near-dated vanna columns FROM..--date (or latest), "
+                                                         "oldest first, then exit")
     a = ap.parse_args()
     from trading_intel.config import get_settings
     from trading_intel.memory.db import make_session_factory
@@ -777,6 +806,14 @@ def main() -> int:
     sf = make_session_factory(get_settings())
     day = date.fromisoformat(a.date) if a.date else None
     syms = a.symbols.split(",") if a.symbols else None
+    if a.vn_backfill:
+        from trading_intel.greeks import vanna_near as VN
+
+        with sf() as s:
+            end = day or latest_day(s)
+        n = VN.backfill(sf, date.fromisoformat(a.vn_backfill), end)
+        print(f"stock_feed.vn_backfill rows={n}", flush=True)
+        return 0
     idx = build(sf, day, h4=not a.no_h4, symbols=syms, limit=a.limit)
     if a.ai:
         names = [x.strip().upper() for x in a.symbols.split(",")] if a.symbols else idx["ai_names"]

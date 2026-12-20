@@ -129,3 +129,11 @@ PX_FLOATS = ("px_open", "px_rth_high", "px_rth_low", "px_night_high", "px_night_
              "px_day_high", "px_day_low")
 for _c in PX_FLOATS:
     setattr(CompassDaily, _c, mapped_column(_c, Float, nullable=True))
+# 2026-12-19 (0114, near-dated vanna): written ONLY by trading_intel/greeks/vanna_near.py (nightly, start of stock_feed).
+# vn_near = $bn dealer delta per +1 IV pt from contracts 1-8 days out (house VEX, naive sign, OI); vn_near_oi = $ per
+# near contract; vn_z = vs the name's own prior 15 sessions; vn_room = vn_z <= -0.85. Descriptor - NOT an up signal
+# (12/19 test, claude/nve-near-test-20261219.md): low = little near positioning holding the price, moves either way.
+VN_FLOATS = ("vn_near", "vn_near_oi", "vn_z")
+for _c in VN_FLOATS:
+    setattr(CompassDaily, _c, mapped_column(_c, Float, nullable=True))
+CompassDaily.vn_room = mapped_column("vn_room", Boolean, nullable=True)

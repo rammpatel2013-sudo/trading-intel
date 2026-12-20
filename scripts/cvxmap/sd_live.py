@@ -13,6 +13,19 @@ Per book: gamma flip + vanna zero (official = nearest crossing inside 3 expected
 line), Brent check, edge flag (strikes must reach 1.5 EM past the crossing), flip zone, max gamma level, net / gross
 GEX at spot, the EM window and the rate used. Positioning label: OI + volume = "activity", a proxy, not inventory.
 
+2026-12-19 (Mithil 04:10 "agree to view 2"): the 9:45 plan for the 0DTE vanna zero. At the first pass at or after
+09:45 the 0DTE book (OI + volume so far, each leg's IV) is held fixed and only the clock moves: the same book_read
+gives the vanna zero every 5 minutes to 15:50 -> sd_live.json "proj" + sd_levels book PROJ_BOOK (ts = the minute the
+point is FOR; note = when it was made). "path" = today's actual 0DTE vanna zero + spot per minute. The gap actual -
+plan = what new trades / IV / price did since 09:45 (the clock part was known at 09:45). Display only (test card).
+
+2026-12-19 (Mithil 05:11 "big data missed. make sure its not collected by other pull from convexvalue"): the
+optionsdata live collector (od_near.json) has written nothing since at least 12/14, so Week / Month / All held only
+0DTE + >60-day contracts (All vanna zero stuck ~6,140). The Convex minute pull already carries every expiry to 31
+days at +-4.2% (book30_live.json, written by cvx_live.py - no extra vendor call): it is now the 1-31 day source; the
+nightly optionsdata full chain covers beyond 31 days; od_near.json is only a fallback when book30 is missing.
+book30 IV = the vendor's IV per leg (no mids -> forward = S e^rT, labelled by defs.parity_forward).
+
 Run: started by run_cvxmap.sh with the cockpit (container cvxmap-sdlive); self-exits 16:20 (2026-12-12: the 16:00-16:15 option session).
     python scripts/cvxmap/sd_live.py --once
 """
@@ -37,7 +50,13 @@ OUT = DATA / "test" / "sd_live.json"
 SYMS = ("SPX", "SPY", "QQQ")
 STEP = {"SPX": 5.0, "SPY": 1.0, "QQQ": 1.0}
 BOOKS = ("0dte", "week", "month", "all")
-END = dt.time(16, 20)   # 2026-12-12 (Mithil: markets run more hours): SPY / QQQ options trade 16:00-16:15 ET since 10/19
+END = dt.time(16, 20)
+B30_DAYS = 31                   # book30_live.json reach (book30_feed.MAX_DTE); beyond it: last night's full chain
+OD_NEAR_DAYS = 60               # od_near.json reach (fallback source)
+PROJ_AT = dt.time(9, 45)        # 2026-12-19 view 2: the plan is made at the first pass at or after this
+PROJ_END = dt.time(15, 50)         # the house "last smooth column" (defs.LAST_SMOOTH_COLUMN) - not the 16:00 edge
+PROJ_EVERY = 5                  # minutes between plan points
+PROJ_BOOK = "0dte_p945"         # sd_levels book of the plan points   # 2026-12-12 (Mithil: markets run more hours): SPY / QQQ options trade 16:00-16:15 ET since 10/19
 
 
 def _read(p: Path):
@@ -58,6 +77,22 @@ def legs_from_live(d: dict, day: dt.date) -> list[dict]:
         out.append({"e": exp, "fam": "PM", "k": float(r["k"]), "cOI": r.get("cOI"), "pOI": r.get("pOI"),
                     "cV": r.get("cV"), "pV": r.get("pV"), "cIV": r.get("cIV"), "pIV": r.get("pIV"),
                     "cM": r.get("cM"), "pM": r.get("pM")})
+    return out
+
+
+def legs_from_book30(b30: dict, sym: str) -> list[dict]:
+    """book30_live.json (Convex minute pull, expiries to 31 days, +-4.2%) -> legs (one per expiry x strike)."""
+    out = []
+    for g in (((b30 or {}).get("syms") or {}).get(sym) or {}).get("exps") or []:
+        try:
+            e = dt.date.fromisoformat(str(g["e"])[:10])
+        except Exception:
+            continue
+        fam = "AM" if g.get("set") == "AM" else "PM"
+        for i, k in enumerate(g.get("k") or []):
+            col = lambda c: (g.get(c) or [None] * (i + 1))[i]  # noqa: E731
+            out.append({"e": e, "fam": fam, "k": float(k), "cOI": col("cOI"), "pOI": col("pOI"), "cV": col("cV"),
+                        "pV": col("pV"), "cIV": col("cIVv") or None, "pIV": col("pIVv") or None, "cM": None, "pM": None})
     return out
 
 
@@ -151,7 +186,7 @@ def far_legs(day: dt.date, sym: str, cache: dict) -> list[dict]:
                 rows = s.execute(text(
                     "SELECT source, expiry, strike, cp, oi, iv FROM oi_chain_eod WHERE symbol = :s AND ts = :t "
                     "AND source LIKE 'od_full%' AND expiry > :e"),
-                    {"s": sym, "t": last, "e": day + dt.timedelta(days=60)}).all()
+                    {"s": sym, "t": last, "e": day + dt.timedelta(days=B30_DAYS)}).all()
                 by = {}
                 for src, e, k, cp, oi, iv in rows:
                     root = src.split(":", 1)[1] if ":" in src else sym
@@ -169,6 +204,7 @@ def far_legs(day: dt.date, sym: str, cache: dict) -> list[dict]:
 def one_pass(asof: dt.datetime, cache: dict, curve: D.RateCurve) -> dict:
     live = _read(DATA / "live.json") or {}
     near = _read(DATA / "od_near.json") or {}
+    b30 = _read(DATA / "book30_live.json") or {}
     day = asof.date()
     out = {"generated": asof.isoformat(timespec="seconds"), "basis": D.POSITION_LABEL,
            "rate": {"src": curve.src, "asof": str(curve.asof), "fallback": curve.fallback}, "books": {}}
@@ -179,8 +215,13 @@ def one_pass(asof: dt.datetime, cache: dict, curve: D.RateCurve) -> dict:
             continue
         step = STEP[sym]
         legs0 = legs_from_live(d, day)
-        nl = legs_from_near(near.get(sym))
-        res = {"spot": S}
+        out.setdefault("_legs0", {})[sym] = legs0
+        nl, near_src, reach = legs_from_book30(b30, sym), "convex book30", B30_DAYS
+        if not nl:                                        # Convex minute book missing -> optionsdata near book
+            nl, near_src, reach = legs_from_near(near.get(sym)), "optionsdata od_near", OD_NEAR_DAYS
+        if not nl:
+            near_src = "none (0DTE + full chain only)"
+        res = {"spot": S, "near_src": near_src}
         for bk in BOOKS:
             if bk == "0dte":
                 legs, horizon = legs0, (legs0[0]["e"] if legs0 else day)
@@ -188,7 +229,7 @@ def one_pass(asof: dt.datetime, cache: dict, curve: D.RateCurve) -> dict:
                 horizon = D.week_end(day) if bk == "week" else D.monthly_expiry(day) if bk == "month" else None
                 pool = [g for g in nl if g["e"] > (legs0[0]["e"] if legs0 else day)] + legs0
                 if bk == "all":
-                    pool += far_legs(day, sym, cache)
+                    pool += [g for g in far_legs(day, sym, cache) if g["e"] > day + dt.timedelta(days=reach)]
                     horizon = min(max((g["e"] for g in pool), default=day), day + dt.timedelta(days=30))
                     legs = pool
                 else:
@@ -200,6 +241,77 @@ def one_pass(asof: dt.datetime, cache: dict, curve: D.RateCurve) -> dict:
             res[bk] = book_read(book, terms, float(S), asof, horizon, step)
         out["books"][sym] = res
     return out
+
+
+def plan_points(legs0: list[dict], S: float, made: dt.datetime, curve, step: float) -> list[list]:
+    """The 0DTE book at ``made`` held fixed (OI + volume, each leg's IV), clock moved forward: [[HH:MM, vanna zero or
+    None], ...] every PROJ_EVERY minutes to PROJ_END (15:50) - same build_book / book_read as the live line."""
+    if not legs0:
+        return []
+    out, horizon = [], legs0[0]["e"]
+    m = (made.hour * 60 + made.minute) // PROJ_EVERY * PROJ_EVERY + PROJ_EVERY
+    end = PROJ_END.hour * 60 + PROJ_END.minute
+    while m <= end:
+        t = made.replace(hour=m // 60, minute=m % 60, second=0, microsecond=0)
+        book, terms = build_book(legs0, S, t, curve)
+        v = (book_read(book, terms, S, t, horizon, step).get("vanna_zero") or {}).get("price")
+        out.append([t.strftime("%H:%M"), v])
+        m += PROJ_EVERY
+    return out
+
+
+class DayTrack:
+    """Today's plan + actual path per symbol (memory; reloaded from sd_levels after a restart)."""
+
+    def __init__(self):
+        self.day, self.proj, self.path = None, {}, {}
+
+    def reset(self, day: dt.date) -> None:
+        if self.day != day:
+            self.day, self.proj, self.path = day, {}, {}
+            self._reload(day)
+
+    def _reload(self, day: dt.date) -> None:
+        try:
+            from sqlalchemy import text
+
+            from trading_intel.config import Settings
+            from trading_intel.memory.db import make_session_factory
+
+            d0 = dt.datetime.combine(day, dt.time(0))
+            with make_session_factory(Settings())() as s:
+                rows = s.execute(text("SELECT symbol, book, ts, vanna_zero, spot, note FROM sd_levels WHERE symbol = ANY(:s) "
+                                      "AND ts >= :a AND ts < :b AND book IN ('0dte', :p) ORDER BY ts"),
+                                 {"s": list(SYMS), "a": d0, "b": d0 + dt.timedelta(days=1), "p": PROJ_BOOK}).all()
+            for sym, bk, ts, v, sp, note in rows:
+                if bk == PROJ_BOOK:
+                    pr = self.proj.setdefault(sym, {"made": (note or "")[-5:], "spot": sp, "pts": []})
+                    pr["pts"].append([ts.strftime("%H:%M"), v])
+                else:
+                    self.path.setdefault(sym, []).append([ts.strftime("%H:%M"), v, sp])
+        except Exception as exc:
+            print("sd_live.track_reload_failed", str(exc)[:160], flush=True)
+
+    def add(self, asof: dt.datetime, res: dict, legs0_by: dict, curve) -> list[dict]:
+        """Append this minute; make the plan once per symbol at/after PROJ_AT. Returns new plan rows for sd_levels."""
+        hm, new = asof.strftime("%H:%M"), []
+        for sym, b in (res.get("books") or {}).items():
+            v = ((b.get("0dte") or {}).get("vanna_zero") or {}).get("price")
+            p = self.path.setdefault(sym, [])
+            if not p or p[-1][0] != hm:
+                p.append([hm, v, b.get("spot")])
+            if sym not in self.proj and asof.time() >= PROJ_AT and asof.time() < PROJ_END and legs0_by.get(sym):
+                S = float(b["spot"])
+                pts = plan_points(legs0_by[sym], S, asof, curve, STEP[sym])
+                self.proj[sym] = {"made": hm, "spot": S, "pts": pts}
+                day = asof.date()
+                new += [{"ts": dt.datetime.combine(day, dt.time(int(t[:2]), int(t[3:]))), "symbol": sym, "book": PROJ_BOOK,
+                         "spot": S, "vanna_zero": x, "ingested_at": asof.replace(tzinfo=None),
+                         "note": f"plan: 0DTE book + IV held, made {hm}"} for t, x in pts]
+        return new
+
+    def block(self) -> dict:
+        return {"proj": self.proj, "path": self.path}
 
 
 def level_rows(res: dict) -> list[dict]:
@@ -229,6 +341,8 @@ def write_levels(session, rows: list[dict]) -> int:
 
     if not rows:
         return 0
+    keys = list(dict.fromkeys(k for r in rows for k in r))      # one key set for the multi-row insert (plan rows are short)
+    rows = [{k: r.get(k) for k in keys} for r in rows]
     if session.bind is not None and session.bind.dialect.name == "postgresql":
         from sqlalchemy.dialects.postgresql import insert as pg_insert
 
@@ -246,6 +360,7 @@ def main(argv=None) -> int:
     ap.add_argument("--once", action="store_true")
     a = ap.parse_args(argv)
     cache: dict = {}
+    track = DayTrack()
     curve, curve_day = D.LAST_RESORT, None
     while True:
         t0 = time.time()
@@ -264,6 +379,14 @@ def main(argv=None) -> int:
             curve_day = now.date()
         try:
             res = one_pass(now, cache, curve)
+            legs0_by = res.pop("_legs0", {})
+            track.reset(now.date())
+            plan_rows = []
+            try:
+                plan_rows = track.add(now, res, legs0_by, curve)
+            except Exception as exc:
+                print("sd_live.plan_failed", str(exc)[:200], flush=True)
+            res.update(track.block())
             OUT.parent.mkdir(parents=True, exist_ok=True)
             tmp = OUT.with_suffix(".tmp")
             tmp.write_text(json.dumps(res, separators=(",", ":"), default=str), encoding="utf-8")
@@ -273,7 +396,7 @@ def main(argv=None) -> int:
                 from trading_intel.memory.db import make_session_factory
 
                 with make_session_factory(Settings())() as s:
-                    write_levels(s, level_rows(res))
+                    write_levels(s, level_rows(res) + plan_rows)
             except Exception as exc:
                 print("sd_live.db_failed", str(exc)[:200], flush=True)
             print("sd_live.pass", now.strftime("%H:%M"), "%.1fs" % (time.time() - t0), flush=True)

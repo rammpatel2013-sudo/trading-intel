@@ -245,3 +245,13 @@ def test_unusual_page_live_and_explore_subtabs():
     un = (ROOT / "scripts" / "cvxmap" / "unusual_page.html").read_text(encoding="utf-8")
     assert 'data-t="live"' in un and 'data-t="hist"' in un and "function drawLive" in un
     assert "parent.cockpitOpenStock" in un and 'class="bdg x"' not in un and "MOD-LIKE" not in un
+
+
+def test_vn_series_keeps_stored_sessions_only():
+    """2026-12-19: the page's near-vanna strip = sessions with a stored reading, newest last, z + room flag."""
+    import pandas as pd
+
+    cs = pd.DataFrame({"date": pd.to_datetime(["2026-12-15", "2026-12-16", "2026-12-17"]),
+                       "vn_near_oi": [12.5, None, 3.25], "vn_z": [0.4, None, -1.2], "vn_room": [False, None, True]})
+    assert SF.vn_series(cs) == [["2026-12-15", 0.4, 0, 12.5], ["2026-12-17", -1.2, 1, 3.25]]
+    assert SF.vn_series(pd.DataFrame({"date": []})) == []
