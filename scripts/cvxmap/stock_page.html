@@ -69,6 +69,16 @@ svg text{font-family:var(--font);font-size:13px;fill:var(--faint);paint-order:st
 .key{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:13px;color:var(--mute);margin-bottom:4px}
 .key i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:4px;vertical-align:middle}
 .pPrice{--h:540px}.pStr{--h:500px}.pBuild,.pSkew,.pFlow{--h:290px}
+/* 2026-12-20 Today + tomorrow (Bullflow-style day view, nightly from stock_day.py) */
+.pDay{grid-column:1/-1}.pDay #fDay{--h:470px}.pDay #fPrem{--h:180px}
+.dayg{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(320px,1fr);gap:12px;align-items:start}
+.plan{display:flex;flex-direction:column;gap:6px;font-size:16px}.plan .say{font-size:16px;line-height:1.35;color:var(--ink)}
+.plan .pr{display:grid;grid-template-columns:118px minmax(0,1fr);gap:8px;align-items:baseline;padding:5px 8px;border-radius:7px;background:var(--pane2)}
+.plan .pr b{font-size:17px}.plan .pr span{color:var(--mute);font-size:14px}
+.heat{border-collapse:collapse;width:100%;font-size:13px;margin-top:6px}.heat th{color:var(--mute);font-weight:600;padding:3px 4px;text-align:right}
+.heat td{text-align:right;padding:3px 5px;border:1px solid #0A1426;white-space:nowrap}.heat td.k{color:var(--ink);font-weight:700;background:var(--pane2)}
+.heat tr.near td.k{background:var(--alert);color:var(--night)}.heat small{display:block;font-size:10.5px;opacity:.85}
+@media (max-width:980px){.dayg{grid-template-columns:minmax(0,1fr)}.pDay #fDay{--h:380px}}
 .tip{position:absolute;pointer-events:none;background:#06101F;border:1px solid var(--rule);border-radius:8px;padding:6px 10px;font-size:14px;line-height:1.35;white-space:nowrap;z-index:5;box-shadow:0 6px 18px rgba(0,0,0,.5)}
 .scrolly{overflow:auto;max-height:420px}
 .ut table{width:100%;border-collapse:collapse;font-size:14px}
@@ -121,6 +131,15 @@ body.zoom #veil{display:block}
 <div id="veil"></div>
 <main id="stock">
   <div class="strip" id="strip"></div>
+  <section class="pane pDay" id="pDay" style="display:none">
+    <div class="hd"><h2 id="dayH">Today and tomorrow</h2></div>
+    <div class="sub" id="daySub"></div>
+    <div class="dayg"><div>
+      <div class="key"><span><i style="background:var(--spot)"></i>price (5 min)</span><span><i style="background:var(--flip)"></i>gamma flip</span><span><i style="background:var(--call)"></i>call wall</span><span><i style="background:var(--put)"></i>put wall</span><span>● bought ○ sold (big trades, cyan call / pink put)</span></div>
+      <div class="fig" id="fDay"></div>
+      <div class="key" style="margin-top:6px"><span><i style="background:var(--call)"></i>net call premium $M (bought − sold)</span><span><i style="background:var(--put)"></i>net put premium $M</span></div>
+      <div class="fig" id="fPrem"></div></div>
+      <div><div id="planBox" class="plan"></div><div id="heatBox"></div></div></div></section>
   <div class="col">
   <section class="pane pPrice">
     <div class="hd"><h2>Price, walls, flip and what options expect next</h2></div>
@@ -391,10 +410,71 @@ function drawAI(){const a=DET.ai,old=a&&a.day&&a.day<IDX.asof;$("aiBox").innerHT
 function drawChecks(){const rows=(DET.rows||[]).slice(-10),d=DET;
   const C=[["Price down 5%+ in 3 days",r=>r[F.cdrop],"none","part of flip watch"],["Skew flips toward calls",r=>r[F.cskew],"no","no edge"],["Calls building vs puts",r=>r[F.ccalls],"no","no edge"],["Unusual contract flag",r=>d.ud[r[0]]!=null,"wait","on test"],["PICK",r=>(d.upk||[]).includes(r[0]),"wait","picks on test"],["Dark pool ratio 0.5+",r=>r[F.dk]!=null&&r[F.dk]>=.5,"no","no edge"],["Price above gamma flip",r=>r[F.fl]!=null&&r[F.px]>r[F.fl],"none","not tested"],["Calls $ > puts $",r=>r[F.cn]!=null&&r[F.cn]>r[F.pn],"none","not tested"]];
   $("clBox").innerHTML=`<table>${C.map(([l,fn,k,t])=>`<tr><td>${l}<br><span class="tag ${TAGS[k]}" style="margin:0">${t}</span></td><td><div class="dots">${rows.map(r=>`<i class="${fn(r)?"on":""}"></i>`).join("")}</div></td></tr>`).join("")}</table><div class="note">Last 10 sessions, oldest → newest${rows.length?` (${md(rows[0][0])} → ${md(rows.at(-1)[0])})`:""}. Lit = fired that day.${(IDX.record||{}).two&&IDX.record.two.n?` All liquid names since 6/18, 2+ flip checks: ${IDX.record.two.n} fires, 5 days later ${IDX.record.two.avg5>0?"+":""}${IDX.record.two.avg5}% on average, up ${IDX.record.two.up5}% of the time.`:""}</div>`;}
-function drawAll(){if(VIEW!=="stock"||!DET)return;drawPrice();drawStr();drawTech();drawBuild();drawSkew();drawFlow();}
+/* ---------- Today + tomorrow (2026-12-20, nightly file stock/day/<SYM>.json from stock_day.py) ---------- */
+let DAY=null;const DAYF={};
+function getDay(s){if(!DAYF[s])DAYF[s]=fetch(`stock/day/${s}.json`,{cache:"no-cache"}).then(r=>r.ok?r.json():null).catch(()=>null);return DAYF[s];}
+const fM=v=>v==null?"–":(v>=0?"+":"−")+"$"+fmt(Math.abs(v),Math.abs(v)<10?2:1)+"M";
+const fK=v=>{if(v==null)return"";const a=Math.abs(v);return (v<0?"−":"")+(a>=1e6?fmt(a/1e6,1)+"M":a>=1e3?fmt(a/1e3,0)+"K":fmt(a,0));};
+function slotX(t,f){const m=(+t.slice(0,2))*60+(+t.slice(3,5))-570;return f.pad.l+(f.W-f.pad.l-f.pad.r)*Math.min(Math.max(m,0),390)/390;}
+function timeAxis(f){let t="";for(const h of (f.W<560?[10,12,14,16]:[10,11,12,13,14,15,16])){const x=slotX(String(h).padStart(2,"0")+":00",f);t+=`<line x1="${x}" x2="${x}" y1="${f.pad.t}" y2="${f.H-f.pad.b}" stroke="#ffffff10"/><text x="${x}" y="${f.H-6}" text-anchor="middle">${h<=12?h:h-12}${h<12?"am":"pm"}</text>`;}return t;}
+function drawDay(){const P=$("pDay");if(!DAY||!DAY.bars||!DAY.bars.length){P.style.display="none";return;}P.style.display="flex";
+  const D=DAY,L=D.levels||{},PL=D.plan||{},c=D.close,em=L.em||c*.02;
+  $("dayH").textContent=`${SYM} · ${md(D.day)} session, plan for ${md(D.next)}`;
+  $("daySub").innerHTML=`Price ${D.bars_src==="tape"?"from our option tape":"5-minute bars"} · lines from tape trades of $25K+ · big trades $250K+. Levels plan = a reading of tonight's levels, <b>not a tested rule</b>. No sweeps or dark-pool levels in our data.`;
+  /* price + bands */
+  const NW=$("fDay").clientWidth<560,f=frame($("fDay"),{l:52,r:NW?112:150,t:10,b:24});const B=D.bars;
+  const near=v=>v!=null&&Math.abs(v-c)<=2*em;const LB=[];
+  const lv=[...B.map(b=>b[2]),...B.map(b=>b[3]),...[L.flip,L.call_wall,L.put_wall,PL.stop,PL.floor,...(PL.trim||[]),...(PL.dip||[])].filter(near)].filter(v=>v!=null);
+  const Y=yS(Math.min(...lv),Math.max(...lv),f.H,f.pad,.04);let g="";
+  for(const v of ticks(Y.lo,Y.hi,5))g+=`<line x1="${f.pad.l}" x2="${f.W-f.pad.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="#ffffff12"/><text x="${f.pad.l-6}" y="${Y(v)+4}" text-anchor="end">${fmt(v,c<20?2:c<200?1:0)}</text>`;
+  g+=timeAxis(f);const xr=f.W-f.pad.r,xl=f.pad.l;
+  const band=(a,b,col,lab)=>{if(a==null||b==null||!near(a))return;const y1=Y(Math.max(a,b)),y2=Y(Math.min(a,b));g+=`<rect x="${xl}" y="${y1}" width="${xr-xl}" height="${Math.max(y2-y1,3)}" fill="${col}" fill-opacity=".22"/>`;LB.push({y:(y1+y2)/2,t:lab,col});};
+  const line=(v,col,lab,dash)=>{if(!near(v))return;g+=`<line x1="${xl}" x2="${xr}" y1="${Y(v)}" y2="${Y(v)}" stroke="${col}" stroke-width="2.5" ${dash?'stroke-dasharray="7 5"':""}/>`;LB.push({y:Y(v),t:`${lab} ${fmt(v,2)}`,col});};
+  band(...(PL.trim||[null,null]),"#FF6B5A",NW?"TRIM":"TRIM / don't chase");
+  band(...(PL.dip||[null,null]),PL.above_flip?"#3FD0B0":"#8FA4C2",PL.above_flip?(NW?"BUY DIP":"BUY-THE-DIP zone"):(NW?"support":"support zone"));
+  line(L.call_wall,"#2BB8D9","call wall");line(L.put_wall,"#E0579E","put wall");line(L.flip,"#FFC24A","gamma flip");
+  line(PL.stop,"#FF9F43","quick stop",1);line(PL.floor,"#FF6B5A","floor",1);
+  if(L.flip!=null&&!near(L.flip))g+=`<text x="${xl+8}" y="${f.pad.t+16}" style="fill:#FFC24A;font-weight:700;font-size:14px">gamma flip ${fmt(L.flip,2)} ${L.flip>c?"above":"below"} the chart</text>`;
+  LB.sort((a,b)=>a.y-b.y);for(let i=1;i<LB.length;i++)if(LB[i].y-LB[i-1].y<16)LB[i].y=LB[i-1].y+16;  /* labels never overlap */
+  LB.forEach(l=>{g+=`<text x="${xr+6}" y="${l.y+4}" style="fill:${l.col};font-weight:700;font-size:13px">${l.t}</text>`;});
+  g+=`<polyline fill="none" stroke="#fff" stroke-width="2.4" points="${B.map(b=>slotX(b[0],f).toFixed(1)+","+Y(b[4]).toFixed(1)).join(" ")}"/>`;
+  const big=(D.big||[]).filter(b=>b[6]!=null),mx=Math.max(...big.map(b=>b[5]),.01);
+  big.forEach((b,i)=>{const x=slotX(b[0],f),y=Y(b[6]),r=6+12*Math.sqrt(b[5]/mx),col=b[2]==="C"?"#2BB8D9":"#E0579E",fill=b[4]==="buy"?col:"none";
+    g+=`<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" fill-opacity=".55" stroke="${col}" stroke-width="2.5"/>`;
+    if(i<(NW?1:3))g+=`<text x="${x}" y="${y-r-5}" text-anchor="middle" style="fill:${col};font-weight:700;font-size:12.5px">$${fmt(b[5],2)}M ${fmt(b[1],b[1]<20?1:0)}${b[2]} ${b[4]==="buy"?"bought":b[4]==="sell"?"sold":""}</text>`;});
+  f.s.innerHTML=g;
+  f.s.onmousemove=e=>{const r=f.s.getBoundingClientRect(),x=e.clientX-r.left;let k=0,best=1e9;B.forEach((b,i)=>{const d=Math.abs(slotX(b[0],f)-x);if(d<best){best=d;k=i;}});const b=B[k];
+    const bt=big.filter(q=>Math.abs(slotX(q[0],f)-x)<10).map(q=>`<br>${q[0]} $${fmt(q[5],2)}M ${fmt(q[1],2)}${q[2]} ${q[3].slice(5)} ${q[4]==="buy"?"bought":q[4]==="sell"?"sold":"side not sure"}`).join("");
+    tip(f.el,`<b>${b[0]}</b> price ${fmt(b[4],2)}${bt}`,x);};
+  f.s.onmouseleave=()=>tip(f.el,null);
+  /* net premium lines */
+  const q=frame($("fPrem"),{l:52,r:NW?112:150,t:8,b:22}),PR=D.prem||[];let h="";
+  if(PR.length){const vs=[0,...PR.map(p=>p[1]),...PR.map(p=>p[2])],Q=yS(Math.min(...vs),Math.max(...vs),q.H,q.pad,.1);
+    for(const v of ticks(Q.lo,Q.hi,4))h+=`<line x1="${q.pad.l}" x2="${q.W-q.pad.r}" y1="${Q(v)}" y2="${Q(v)}" stroke="#ffffff12"/><text x="${q.pad.l-6}" y="${Q(v)+4}" text-anchor="end">${fmt(v,Math.abs(Q.hi-Q.lo)<5?1:0)}</text>`;
+    h+=timeAxis(q)+`<line x1="${q.pad.l}" x2="${q.W-q.pad.r}" y1="${Q(0)}" y2="${Q(0)}" stroke="#ffffff55"/>`;
+    const pts=k=>[`${slotX("09:30",q)},${Q(0)}`,...PR.map(p=>`${slotX(p[0],q).toFixed(1)},${Q(p[k]).toFixed(1)}`)].join(" ");
+    h+=`<polyline fill="none" stroke="#2BB8D9" stroke-width="2.6" points="${pts(1)}"/><polyline fill="none" stroke="#E0579E" stroke-width="2.6" points="${pts(2)}"/>`;
+    const last=PR[PR.length-1];h+=`<text x="${q.W-q.pad.r+6}" y="${Q(last[1])+4}" style="fill:#2BB8D9;font-weight:700;font-size:13px">calls ${fM(last[1])}</text><text x="${q.W-q.pad.r+6}" y="${Q(last[2])+16}" style="fill:#E0579E;font-weight:700;font-size:13px">puts ${fM(last[2])}</text>`;}
+  q.s.innerHTML=h;
+  /* plan box */
+  const T=D.totals||{},row=(l,v,n)=>v==null?"":`<div class="pr"><span>${l}</span><div><b>${v}</b>${n?` <span>${n}</span>`:""}</div></div>`;
+  const z=a=>a?`${fmt(a[0],2)} – ${fmt(a[1],2)}`:null;
+  $("planBox").innerHTML=`<div class="say"><b>${md(D.next)}:</b> ${esc(PL.say||"")}</div>`
+    +row("Trim zone",z(PL.trim),"call wall")+row(PL.above_flip?"Buy-the-dip":"Support",z(PL.dip),PL.above_flip?"":"under the flip: no dip-buy edge")
+    +row("Quick stop",PL.stop!=null?fmt(PL.stop,2):null)+row("Floor",PL.floor!=null?fmt(PL.floor,2):null)
+    +row("Normal day","±"+fmt(em,2),`close ${fmt(c,2)}`)
+    +`<div class="note" style="font-size:13.5px">Today: calls bought $${fmt(T.call_buy,1)}M · sold $${fmt(T.call_sell,1)}M · puts bought $${fmt(T.put_buy,1)}M · sold $${fmt(T.put_sell,1)}M${T.tied?` · $${fmt(T.tied,1)}M deep in-the-money (stock-tied) left out`:""}.</div>`;
+  /* heatmap */
+  const H0=D.heat,NE=window.innerWidth<560?4:6,H=H0&&{...H0,exp:H0.exp.slice(0,NE),g:H0.g.map(r=>r.slice(0,NE)),chg:H0.chg.map(r=>r.slice(0,NE))};if(!H){$("heatBox").innerHTML=`<div class="note">No close book for ${esc(SYM)} tonight: no gamma heatmap.</div>`;return;}
+  const mxg=Math.max(...H.g.flat().filter(v=>v!=null).map(Math.abs),1),ni=H.k.reduce((a,k,i)=>Math.abs(k-c)<Math.abs(H.k[a]-c)?i:a,0);
+  $("heatBox").innerHTML=`<h2 style="font-size:16px;margin:10px 0 0">Gamma by strike × expiry</h2><div class="note">Tonight's close book (${md(H.book||D.day)}), $ per 1% move; green = calls more (dealers calm), red = puts more (dealers push) - assumed dealer side. Small = change from the day before.</div>`
+    +`<table class="heat"><tr><th>Strike</th>${H.exp.map(e=>`<th>${md(e)}</th>`).join("")}</tr>`
+    +H.k.map((k,i)=>`<tr class="${i===ni?"near":""}"><td class="k">${fmt(k,k%1?1:0)}</td>${H.g[i].map((v,j)=>{if(v==null)return"<td></td>";const a=.12+.7*Math.min(Math.abs(v)/mxg,1),col=v>=0?`rgba(63,208,176,${a})`:`rgba(255,107,90,${a})`,ch=H.chg[i][j];
+      return `<td style="background:${col}">${fK(v)}${ch!=null?`<small>${ch>0?"↑":"↓"}${fmt(Math.abs(ch),0)}%</small>`:""}</td>`;}).join("")}</tr>`).join("")+`</table>`;}
+function drawAll(){if(VIEW!=="stock"||!DET)return;drawDay();drawPrice();drawStr();drawTech();drawBuild();drawSkew();drawFlow();}
 const HAVE=new Set();
 async function getDet(s){if(!HAVE.has(s))return null;if(!FILES[s])FILES[s]=fetch(`stock/${s}.json`,{cache:"no-cache"}).then(r=>{if(!r.ok)throw new Error(r.status);return r.json();});return FILES[s];}
-async function openStock(s){s=(s||"").toUpperCase();if(!HAVE.has(s)){$("findBox").value="";$("findBox").placeholder=s+": no options data";return;}SYM=s;CUR=null;CURDATE=null;document.querySelectorAll(".tip").forEach(t=>t.hidden=true);setView("stock");$("strip").innerHTML=`<span class="nm">${esc(s)}</span><span class="note">loading…</span>`;try{DET=await getDet(s);}catch(e){$("strip").innerHTML=`<span class="nm">${esc(s)}</span><span class="note">could not load: ${esc(e.message)}</span>`;return;}DET&&strip();drawUn();drawAI();drawChecks();drawAll();try{location.hash="stock-"+s;}catch(e){}}
+async function openStock(s){s=(s||"").toUpperCase();if(!HAVE.has(s)){$("findBox").value="";$("findBox").placeholder=s+": no options data";return;}SYM=s;CUR=null;CURDATE=null;document.querySelectorAll(".tip").forEach(t=>t.hidden=true);setView("stock");$("strip").innerHTML=`<span class="nm">${esc(s)}</span><span class="note">loading…</span>`;try{DET=await getDet(s);}catch(e){$("strip").innerHTML=`<span class="nm">${esc(s)}</span><span class="note">could not load: ${esc(e.message)}</span>`;return;}DAY=await getDay(s);DET&&strip();drawUn();drawAI();drawChecks();drawAll();try{location.hash="stock-"+s;}catch(e){}}
 function setView(v){VIEW=v;$("vScreen").setAttribute("aria-pressed",v==="screen");$("vStock").setAttribute("aria-pressed",v==="stock");$("stock").style.display=v==="stock"?"grid":"none";$("screen").style.display=v==="screen"?"flex":"none";if(v==="screen")renderScreen();else requestAnimationFrame(drawAll);}
 const tgl=(id,fn)=>$(id).addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;[...$(id).children].forEach(x=>x.setAttribute("aria-pressed",x===b));fn(b);});
 
@@ -420,7 +500,7 @@ $("sHead").addEventListener("click",e=>{const th=e.target.closest("th");if(!th)r
 $("sBody").addEventListener("click",e=>{const tr=e.target.closest("tr");if(tr)openStock(tr.dataset.s);});
 $("sq").addEventListener("input",()=>{SHOW=60;renderScreen();});
 $("more").onclick=()=>{SHOW+=60;renderScreen();};
-const ro=new ResizeObserver(()=>drawAll());["fPrice","fStr","fBuild","fSkew","fFlow"].forEach(id=>ro.observe($(id)));
+const ro=new ResizeObserver(()=>drawAll());["fPrice","fStr","fBuild","fSkew","fFlow","fDay","fPrem"].forEach(id=>ro.observe($(id)));
 window.addEventListener("hashchange",()=>{const h=(location.hash||"").slice(1);if(h==="screener")setView("screen");else if(h.startsWith("stock-")&&h.slice(6)!==SYM)openStock(h.slice(6));});
 fetch("stock/index.json",{cache:"no-cache"}).then(r=>r.json()).then(d=>{IDX=d;d.screen.forEach(x=>HAVE.add(x.s));$("asof").textContent="Data to the "+md(d.asof)+" close";const R=(d.record||{}).two||{};$("recNote").textContent=R.n?`Flip watch 2+ checks since 6/18: ${R.n} fires, next 5 days average ${R.avg5>0?"+":""}${R.avg5}%, up ${R.up5}% of the time (watch-only, no edge).`:"";$("loading").remove();$("symList").innerHTML=d.screen.map(x=>`<option value="${esc(x.s)}">`).join("");renderChips();const h=(location.hash||"").slice(1);if(h==="screener")setView("screen");else if(h.startsWith("stock-"))openStock(h.slice(6));else setView("screen");}).catch(e=>{$("loading").textContent="Could not load the data: "+e.message;});
 }
