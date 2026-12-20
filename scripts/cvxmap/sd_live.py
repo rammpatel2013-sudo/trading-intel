@@ -26,6 +26,9 @@ days at +-4.2% (book30_live.json, written by cvx_live.py - no extra vendor call)
 nightly optionsdata full chain covers beyond 31 days; od_near.json is only a fallback when book30 is missing.
 book30 IV = the vendor's IV per leg (no mids -> forward = S e^rT, labelled by defs.parity_forward).
 
+2026-12-20 (Mithil 01:09 "add this as a new fuel tab on both cockpits"): each pass also calls fuel_live.step ->
+data/fuel.json + data/fuel.html (cockpit Fuel tab + Read tab strip; a point every 5 minutes; display only, on test).
+
 Run: started by run_cvxmap.sh with the cockpit (container cvxmap-sdlive); self-exits 16:20 (2026-12-12: the 16:00-16:15 option session).
     python scripts/cvxmap/sd_live.py --once
 """
@@ -361,6 +364,8 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     cache: dict = {}
     track = DayTrack()
+    import fuel_live  # noqa: E402  (same folder; 2026-12-20 Fuel tab)
+    fuel_st = fuel_live.State()
     curve, curve_day = D.LAST_RESORT, None
     while True:
         t0 = time.time()
@@ -399,6 +404,10 @@ def main(argv=None) -> int:
                     write_levels(s, level_rows(res) + plan_rows)
             except Exception as exc:
                 print("sd_live.db_failed", str(exc)[:200], flush=True)
+            try:
+                fuel_live.step(now, res, fuel_st, legs_from_book30)
+            except Exception as exc:
+                print("sd_live.fuel_failed", str(exc)[:200], flush=True)
             print("sd_live.pass", now.strftime("%H:%M"), "%.1fs" % (time.time() - t0), flush=True)
         except Exception as exc:
             print("sd_live.failed", str(exc)[:200], flush=True)
