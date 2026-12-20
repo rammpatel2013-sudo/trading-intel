@@ -9,7 +9,8 @@ How: tas_capture_job already pulls the WHOLE market-wide tape every poll (40,000
 small single-stock prints away. ``capture`` (called from that job, no extra vendor calls) adds every single-stock
 print to a running count per contract for the day, kept in memory. When a contract passes the size floor it is
 checked against two baselines we already store:
-  * the contract's open interest at today's start = optionsdata.ai's live chain (OCC overnight OI, oi_date = today);
+  * the contract's open interest at today's start = optionsdata.ai's live chain (OCC overnight OI; its oi_date is
+    the session the OI follows, i.e. yesterday - checked 2026-12-20);
     if that call fails, the newest chain-bank close before today (greeks_chain, source cvforge_bank, 16:05 run,
     every listed contract) - which is one day older, so it can miss yesterday's opening trades, and
   * the name's normal day = compass_daily.opt_vol20 (20-session average option contracts a day, all strikes).
@@ -463,7 +464,8 @@ def day_rows(session: Session, day: date) -> list[dict]:
 def fill_next_oi(session: Session, day: date, client: object | None = None) -> int:
     """Next-day open-interest check for ``day``'s flagged rows. First choice: optionsdata.ai's live chain once its
     OI date is after ``day`` (OCC posts overnight, so this lands the next morning); else the first chain-bank close
-    after ``day``. Opened = OI rose by at least half of the day's lots; closed = OI fell; mixed = in between."""
+    after ``day``. Opened = OI rose by at least half of the day's lots; closed = OI fell; mixed = in between.
+    optionsdata.ai's oi_date = the session the OI follows, so the row for ``day`` itself (oi_date == day) is the one."""
     rows = list(session.execute(select(TasUnusualContract).where(TasUnusualContract.trade_date == day,
                                                                  TasUnusualContract.oi_next.is_(None))).scalars())
     n, cache = 0, {}
@@ -474,7 +476,9 @@ def fill_next_oi(session: Session, day: date, client: object | None = None) -> i
                 got = od_oi(client, r.symbol, r.root, r.expiry, float(r.strike), r.cp)
             except Exception:  # noqa: BLE001
                 got = None
-            if got is not None and got[1] is not None and got[1] > day:
+            # 2026-12-20: optionsdata.ai's oi_date is the session the OI FOLLOWS (oi_date D = after D's trades;
+            # its 12/17 row = the chain bank's 12/18 start-of-day OI). Was "> day", which skipped the right row.
+            if got is not None and got[1] is not None and got[1] >= day:
                 oi = got[0]
         if oi is None:
             if r.symbol not in cache:

@@ -437,6 +437,18 @@ def run_board(sf: Callable, trade_date: date) -> None:
         print(f"whales_feed.whale_board ERROR: {str(exc)[:200]}", flush=True)
 
 
+def run_flow(sf: Callable, trade_date: date) -> None:
+    """2026-12-20 option-flow alerts (scripts/flow_alerts.py): live lines + morning OI card to Discord #optionflow
+    during the session, the Building card at 16:06. Never stops this feed."""
+    try:
+        if str(HERE) not in sys.path:
+            sys.path.insert(0, str(HERE))
+        import flow_alerts
+        flow_alerts.run(sf, trade_date)
+    except Exception as exc:  # noqa: BLE001
+        print(f"whales_feed.flow_alerts ERROR: {str(exc)[:200]}", flush=True)
+
+
 def run_once(sf: Callable, trade_date: date, now_m: int, whale_min: int, final: bool) -> dict:
     try:                                           # 2026-12-05 Unusual tab files (scripts/unusual_feed.py); never stops this feed
         if str(HERE) not in sys.path:
@@ -445,6 +457,7 @@ def run_once(sf: Callable, trade_date: date, now_m: int, whale_min: int, final: 
         unusual_feed.run(sf, trade_date)
     except Exception as exc:  # noqa: BLE001
         print(f"whales_feed.unusual ERROR: {str(exc)[:200]}", flush=True)
+    run_flow(sf, trade_date)
     try:                                           # 2026-11-21 C3: VIX in lots; never stops the SPX feed
         run_vix(sf, trade_date, now_m, whale_min)
     except Exception as exc:  # noqa: BLE001
@@ -499,6 +512,7 @@ def main() -> int:
         hm = (now.hour, now.minute)
         if now.weekday() < 5 and END_HM < hm <= BOARD_END_HM:       # 16:06-16:20: the Whales tab only (after-bell prints)
             run_board(sf, now.date())
+            run_flow(sf, now.date())                                  # 2026-12-20: the evening Building card (once)
             time.sleep(EVERY_S - (time.time() % EVERY_S) + 3)
             continue
         if now.weekday() >= 5 or hm > END_HM:

@@ -12,7 +12,12 @@
      "live alert list need some better visual and if possible click on symbol open stock tab"): sub-tabs LIVE ALERTS (today:
      tiles, PICK cards, newest-first alert stream with a NEW-since marker, chips PICKs / Big $250K+ / BUILD / All, refresh
      every minute, tap a stock = cockpit Stock tab) and EXPLORE HISTORY (the Day / Range / Month / Stock views + all filters).
-     MOD-like is no longer shown as a badge or count - it stays only as an optional filter (PICK is the short list). -->
+     MOD-like is no longer shown as a badge or count - it stays only as an optional filter (PICK is the short list).
+     2026-12-20 ([stated] Judah Rhodie style flow alerts, "yes"): 3rd sub-tab FLOW ALERTS - big single-stock prints SORTED
+     (single leg / vertical / risk reversal / roll / spread leg), the single-leg sure-side ones are the alerts (same lines
+     as Discord #optionflow), rolls and spreads shown grey; next-morning open interest ✓ opened / ✗ closed; names building
+     (same side 3+ of 5 sessions) with a 5-day dot strip; the nightly self-check. Reads unusual/flow_index.json +
+     unusual/flow_<YYYYMMDD>.json + unusual/flow_score.json (scripts/flow_alerts.py). -->
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Unusual contracts</title>
 <style>
@@ -128,8 +133,38 @@ table.top tr.hit td{background:#2A2205}.top .C{color:var(--longg)}.top .P{color:
   .ar .money{grid-area:money}.ar .side{grid-area:side;min-width:110px}.ar .money b{font-size:19px}.ar .who .lsym{font-size:20px}
   .pc .pr{font-size:30px}.subnav button{padding:8px 12px 9px;font-size:16px}#hist header{top:45px}}
 .bdg.w{background:#7c4dff;color:#fff}.tile.wh b{color:#B79BFF}
+/* 2026-12-20 Flow alerts */
+.fa{display:grid;grid-template-columns:52px minmax(0,1.6fr) minmax(120px,.8fr) minmax(150px,1fr);align-items:center;gap:6px 12px;
+  background:var(--pane);border:1px solid var(--rule);border-left:5px solid #4A5A7A;border-radius:10px;padding:8px 12px}
+.fa.bull{border-left-color:var(--longg)}.fa.bear{border-left-color:var(--shortg)}.fa.grey{opacity:.55}
+.fa .tm{font-size:16px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+.fa .who b{font-size:20px}.fa .who .sub2{display:block;font-size:14px;color:var(--ink)}
+.fa .money b{font-size:20px;font-weight:800;display:block}.fa .money span{font-size:14px;color:var(--ink)}
+.fa .st{font-size:14px;color:var(--ink)}.fa .st .op{color:var(--longg);font-weight:700}.fa .st .cl{color:var(--shortg);font-weight:700}
+.kd{font-size:13px;font-weight:800;border-radius:5px;padding:2px 7px;background:#2A3B5E;color:#fff;margin-left:6px}
+.kd.single{background:#3FD0FF;color:#04222E}
+.bl2{display:flex;flex-direction:column;gap:6px;margin-bottom:16px}
+.bc{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;background:var(--pane);border:1px solid var(--rule);border-radius:10px;padding:10px 14px}
+.bc.bull{border-left:5px solid var(--longg)}.bc.bear{border-left:5px solid var(--shortg)}.bc.broken{opacity:.55}
+.bc .nm{font-size:20px;font-weight:800}.bc .ln{font-size:15px;color:var(--ink)}.bc .ln b{color:#fff}
+.dots{display:inline-flex;gap:4px;vertical-align:2px;margin-right:8px}.dots i{width:13px;height:13px;border-radius:50%;background:#2A3B5E;display:block}
+.dots i.u{background:var(--longg)}.dots i.d{background:var(--shortg)}
+.sc{font-size:15px;color:var(--ink);background:var(--pane);border:1px dashed var(--rule);border-radius:10px;padding:10px 14px;margin:14px 0}
+.sc b{color:#fff}
+@media (max-width:700px){.fa{grid-template-columns:44px minmax(0,1fr) minmax(0,1fr);grid-template-areas:"tm who who" "tm money st"}
+  .fa .tm{grid-area:tm;align-self:start}.fa .who{grid-area:who}.fa .money{grid-area:money}.fa .st{grid-area:st}}
 </style></head><body>
-<nav class="subnav" role="tablist"><button type="button" role="tab" data-t="live" id="tLive"><i class="dot" id="lDot"></i>Live alerts</button><button type="button" role="tab" data-t="hist" id="tHist">Explore history</button></nav>
+<nav class="subnav" role="tablist"><button type="button" role="tab" data-t="live" id="tLive"><i class="dot" id="lDot"></i>Live alerts</button><button type="button" role="tab" data-t="hist" id="tHist">Explore history</button><button type="button" role="tab" data-t="flow" id="tFlow">Flow alerts</button></nav>
+<section id="flow" hidden>
+  <div class="lhead"><h1>Flow alerts</h1><span class="asof" id="fAsof"></span> <select id="fDay" aria-label="Session"></select></div>
+  <div class="rule">Big single-stock prints (stock-size floor: $100K small caps &hellip; $2M mega caps), <b>sorted before alerting</b>: a print with a matching leg in the same second is a spread, risk reversal or roll and is shown grey, never alerted. <b>Alert</b> = a single leg on a sure side of the quote &mdash; the same lines go to Discord #optionflow. Next morning the open interest says if it <b>opened</b>. Descriptive flow, not a trade call.</div>
+  <div class="tiles" id="fTiles"></div>
+  <div class="sbar"><h2>Names building <span class="bdg b" id="fBuildN"></span></h2><span class="asof">one side on 3+ of the last 5 sessions, no other-side day</span></div>
+  <div class="bl2" id="fBuilds"></div>
+  <div class="sbar"><h2>Prints</h2><div class="chips" id="fChips"><button type="button" data-f="alert">Alerts</button><button type="button" data-f="opened">Opened</button><button type="button" data-f="grey">Spreads &amp; rolls</button><button type="button" data-f="all">All</button></div><span class="asof" id="fCnt"></span></div>
+  <div class="stream" id="fStream"></div>
+  <div class="sc" id="fScore"></div>
+</section>
 <section id="live" hidden>
   <div class="lhead"><h1>Live alerts</h1><span class="asof" id="lAsof"></span></div>
   <div class="tiles" id="lTiles"></div>
@@ -326,7 +361,7 @@ $("grid").addEventListener("click",e=>{ const a=e.target.closest(".slink"); if(a
 $("sum").addEventListener("click",e=>{ const a=e.target.closest(".slink"); if(a){ e.preventDefault(); goStock(a.dataset.s,null); } });
 $("strip").addEventListener("click",e=>{ const gg=e.target.closest("g[data-d]"); if(gg){ DAY=gg.dataset.d; $("day").value=DAY; setMode("day"); } });
 try{ if(window.top!==window.self) $("full").hidden=false; }catch(e){ $("full").hidden=false; }
-(async()=>{ await loadIdx(); setTab(ld("tab","live")==="hist"?"hist":"live"); })();
+(async()=>{ await loadIdx(); const t0=ld("tab","live"); setTab(["hist","flow"].includes(t0)?t0:"live"); })();
 setInterval(async()=>{ if(document.visibilityState!=="visible"||TAB!=="hist") return; const wasLatest=IDX&&IDX.days&&IDX.days[0]&&DAY===IDX.days[0].day;
   await loadIdx(); if(MODE==="day"&&wasLatest&&IDX.days[0]){ DAY=IDX.days[0].day; $("day").value=DAY; }
   if(MODE==="day"?DAY===today():MODE!=="stock"&&rangeDays().includes(today())) refresh();
@@ -335,9 +370,9 @@ setInterval(async()=>{ if(document.visibilityState!=="visible"||TAB!=="hist") re
 /* ===== 2026-12-11 LIVE ALERTS sub-tab: today's flags, newest first ===== */
 let TAB="live", LCHIP=ld("lchip","big"), LJ=null, LSHOW=120, LBUSY=false;
 const LCH={pick:r=>r.pick,whale:r=>!!r.wh,big:r=>(+r.prem||0)>=250000,build:r=>r.build,all:()=>true};   // 2026-12-14: whale = stock whale tag (unusual_context.whale_tag)
-function setTab(t,noDraw){ TAB=t; sv("tab",t); $("live").hidden=t!=="live"; $("hist").hidden=t!=="hist";
-  $("tLive").setAttribute("aria-selected",String(t==="live")); $("tHist").setAttribute("aria-selected",String(t==="hist"));
-  if(t!=="live") markSeen(); if(noDraw) return; if(t==="live") drawLive(); else setMode(["day","range","month","stock"].includes(MODE)?MODE:"day"); }
+function setTab(t,noDraw){ TAB=t; sv("tab",t); $("live").hidden=t!=="live"; $("hist").hidden=t!=="hist"; $("flow").hidden=t!=="flow";
+  $("tLive").setAttribute("aria-selected",String(t==="live")); $("tHist").setAttribute("aria-selected",String(t==="hist")); $("tFlow").setAttribute("aria-selected",String(t==="flow"));
+  if(t!=="live") markSeen(); if(noDraw) return; if(t==="live") drawLive(); else if(t==="flow") drawFlow(); else setMode(["day","range","month","stock"].includes(MODE)?MODE:"day"); }
 function openSym(sym){ if(STOCKTAB){ try{ parent.cockpitOpenStock(sym); return; }catch(_){} } goStock(sym,null); }
 const seenKey=()=>"seen_"+(LJ&&LJ.day||""), newestTf=rows=>rows.reduce((m,r)=>r.tf&&r.tf>m?r.tf:m,"");
 function markSeen(){ if(LJ&&LJ.day===today()) sv(seenKey(),newestTf(LJ.rows||[])); }
@@ -387,6 +422,60 @@ $("live").addEventListener("click",e=>{ const a=e.target.closest(".lsym"); if(a)
   if(e.target.id==="lSeen"){ markSeen(); drawLive(); return; } if(e.target.id==="lMore"){ LSHOW+=120; drawLive(); } });
 document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="hidden"&&TAB==="live") markSeen(); });
 setInterval(async()=>{ if(document.visibilityState!=="visible"||TAB!=="live") return; await loadIdx(); drawLive(); }, 60000);
+
+/* ===== 2026-12-20 FLOW ALERTS sub-tab (scripts/flow_alerts.py) ===== */
+let FIDX=null, FDAY=null, FJ=null, FF=ld("ff","alert"), FBUSY=false;
+const KD={single:"single leg",vert:"vertical",rr:"risk reversal",roll:"roll",leg:"spread leg"};
+const FFL={alert:r=>r.alert,opened:r=>r.alert&&r.oi_read==="opened",grey:r=>r.kind!=="single",all:()=>true};
+function dotsHtml(st){ return `<span class="dots">${(st||[]).map(v=>`<i class="${v>0?"u":v<0?"d":""}"></i>`).join("")}</span>`; }
+function oiHtml(r){ if(r.oi_read==="opened") return `<span class="op">&#10003; opened</span> · OI ${num(r.oi)} &rarr; ${num(r.oi_next)}`;
+  if(r.oi_read==="closed") return `<span class="cl">&#10007; closed</span> · OI ${num(r.oi)} &rarr; ${num(r.oi_next)}`;
+  if(r.oi_read==="mixed") return `~ mixed · OI ${num(r.oi)} &rarr; ${num(r.oi_next)}`;
+  if(r.oi!=null) return r.lots>r.oi?`OI before ${num(r.oi)}: bigger than all open &mdash; likely opening`:`OI before ${num(r.oi)} · opening? (next morning)`;
+  return "opening? (next morning)"; }
+function faRow(r){ const side=r.buy>r.sell?(r.cp==="C"?"calls bought":"puts bought"):r.sell>r.buy?(r.cp==="C"?"calls sold":"puts sold"):"side unclear";
+  const cls=r.kind!=="single"?"grey":r.dir>0?"bull":r.dir<0?"bear":"";
+  return `<div class="fa ${cls}"><div class="tm">${esc(r.t||"–")}</div>
+  <div class="who"><a class="lsym" data-s="${esc(r.s)}">${esc(r.s)}</a> <b class="ctc ${r.cp}">${esc(ctTxt(r))}</b><span class="kd ${r.kind}">${esc(KD[r.kind]||r.kind)}</span>${r.posted?`<span class="kd" title="posted to Discord at ${esc(r.posted)}">#optionflow</span>`:""}
+  <span class="sub2">${esc(side)}${r.alert?"":r.kind==="single"?" · side not sure (mid of the quote)":""} · ${r.dte} days · ${esc(r.tier||"")} cap</span></div>
+  <div class="money"><b>${usd(r.prem)}</b><span>${num(r.lots)} lots${r.px?" @ "+(+r.px).toFixed(2):""}</span></div>
+  <div class="st">${oiHtml(r)}</div></div>`; }
+function bcHtml(b){ const lean=b.side>0?"calls bought / puts sold":"distribution &middot; watch (puts bought / calls sold)";
+  const st=b.status==="new"?"<b>NEW</b>":b.status==="broken"?"broken (other side or quiet)":`still building &middot; day ${b.days_on}`;
+  return `<div class="bc ${b.side>0?"bull":"bear"}${b.status==="broken"?" broken":""}"><div><span class="nm">${dotsHtml(b.strip)}<a class="lsym" data-s="${esc(b.symbol)}">${esc(b.symbol)}</a></span>
+   <div class="ln">${lean} &middot; net <b>${b.net<0?"&minus;":""}${usd(b.net)}</b> &middot; ${num(b.lots)} lots in ${b.alerts} alerts${b.oi_built?` &middot; OI ${b.oi_built>0?"+":""}${num(b.oi_built)}`:""}</div></div><div class="ln">${st}</div></div>`; }
+async function drawFlow(){ if(FBUSY) return; FBUSY=true;
+  try{ try{ FIDX=await get("unusual/flow_index.json"); }catch(e){ FIDX={days:[]}; }
+    const days=FIDX.days||[];
+    if(!days.length){ $("fStream").innerHTML=`<div class="none">No flow-alert sessions yet. The feed writes from 09:32 ET on market days.</div>`; return; }
+    if(!FDAY||!days.some(d=>d.day===FDAY)) FDAY=days[0].day;
+    $("fDay").innerHTML=days.slice(0,60).map(d=>`<option value="${d.day}"${d.day===FDAY?" selected":""}>${dayTxt(d.day)} · ${d.alerts} alerts</option>`).join("");
+    FJ=await get("unusual/flow_"+FDAY.replace(/-/g,"")+".json");
+    const rows=FJ.rows||[], isToday=FDAY===today();
+    $("fAsof").innerHTML=isToday?`updated <b>${esc(FJ.asof||"–")} ET</b> · every minute`:`<b>${dayTxt(FDAY)}</b> (final)`;
+    const al=rows.filter(r=>r.alert), opn=al.filter(r=>r.oi_read==="opened").length, cl=al.filter(r=>r.oi_read==="closed").length;
+    const nb=(FJ.builds||[]).filter(b=>b.status!=="broken").length;
+    $("fTiles").innerHTML=[["alert","",num(al.length),"Alerts (single leg, sure side)"],["opened","",al.some(r=>r.oi_read)?`${opn}<small style="font-size:18px;color:var(--ink)"> / ${cl} closed</small>`:"–","Opened next morning"],
+      ["grey","",num(rows.length-rows.filter(r=>r.kind==="single").length),"Spreads, rolls, legs (grey)"],["all","",num(rows.length),"All big prints"]]
+      .map(([k,c,v,l])=>`<button type="button" class="tile ${c}${FF===k?" on":""}" data-f="${k}"><b>${v}</b><span>${l}</span></button>`).join("");
+    $("fBuildN").textContent=nb?`${nb} building`:"";
+    const bl=FJ.builds||[];
+    const live=bl.filter(b=>b.status!=="broken"), broke=bl.filter(b=>b.status==="broken");
+    $("fBuilds").innerHTML=bl.length?live.map(bcHtml).join("")+(broke.length?`<div class="lnote">Broken since the session before (other side traded or went quiet): ${broke.map(b=>`<a class="lsym" data-s="${esc(b.symbol)}">${esc(b.symbol)}</a>`).join(", ")}</div>`:""):`<div class="nopk">No name building on ${dayTxt(FDAY)}. A build needs alerts on one side on 3 of the last 5 sessions${(FJ.strip_days||[]).length<5?` (only ${(FJ.strip_days||[]).length} sessions stored so far)`:""}.</div>`;
+    document.querySelectorAll("#fChips button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.f===FF)));
+    const st=rows.filter(FFL[FF]||FFL.all).sort((a,b)=>(b.t||"").localeCompare(a.t||""));
+    $("fCnt").textContent=`${st.length} shown`;
+    $("fStream").innerHTML=st.length?st.slice(0,250).map(faRow).join(""):`<div class="none">Nothing in this view${isToday?" yet":""}.</div>`;
+    try{ const sc=await get("unusual/flow_score.json"), L=(sc.h5||{}).labels||{};
+      const one=(k,n)=>{ const x=L[k]; return x&&x.n>=10?`${n} <b>${x.mean>0?"+":""}${x.mean}%</b> (hit ${x.hit}%, n ${x.n})`:null; };
+      const parts=[one("alerts (single, sure side)","alerts"),one("alerts + OI opened","opened next day"),one("alerts + OI closed","closed next day"),one("rolls / spreads / legs","spreads &amp; rolls"),one("bullish builds","bullish builds"),one("bearish builds","bearish builds")].filter(Boolean);
+      $("fScore").innerHTML=parts.length?`<b>Self-check</b> since ${esc((sc.h5||{}).since||"")}: the stock's 5-day move vs SPY, in the alert's direction &mdash; ${parts.join(" · ")}. Recomputed every night. Bearish flow went the wrong way in the Sep&ndash;Dec rally.`:"";
+    }catch(e){ $("fScore").innerHTML=""; }
+  }catch(e){ $("fStream").innerHTML=`<div class="none">Could not load: ${esc(e)}</div>`; } finally{ FBUSY=false; } }
+$("flow").addEventListener("click",e=>{ const a=e.target.closest(".lsym"); if(a){ e.preventDefault(); openSym(a.dataset.s); return; }
+  const c=e.target.closest("[data-f]"); if(c){ FF=c.dataset.f; sv("ff",FF); drawFlow(); } });
+$("fDay").addEventListener("change",e=>{ FDAY=e.target.value; drawFlow(); });
+setInterval(()=>{ if(document.visibilityState!=="visible"||TAB!=="flow"||FDAY!==today()) return; drawFlow(); }, 60000);
 
 /* 2026-12-10 Stock tab: inside the cockpit, the arrow next to a ticker opens that stock on the Stock tab */
 document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest(".tostock");if(!b)return;e.preventDefault();e.stopPropagation();try{parent.cockpitOpenStock(b.dataset.stock);}catch(_){}},true);

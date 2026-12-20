@@ -40,7 +40,7 @@ Known type drift (report 2026-11-19, not fixed — renaming/retyping costs more 
 in the DB but naive in the ORM; the server TimeZone is UTC. `documents.ingested_at` now writes an
 aware UTC instant. `themes.scope` is VARCHAR in the DB, Enum in the ORM.
 
-## Tables (99)
+## Tables (100)
 
 ### Options chains and greeks
 
@@ -76,6 +76,7 @@ aware UTC instant. `themes.scope` is VARCHAR in the DB, Enum in the ORM.
 | `tas_session_flow` | root × session (gth/pre/rth/post/curb) per day: prints, contracts, call/put, buy/sell notional, net $ delta | trade_date+session+root | `trade_date` | tas_daily_rollup | from tas_prints.session | derived; kept forever |
 | `tas_crowd_minute` | SPX/SPXW (+VIX/VIXW since 11/20) minute × contract × size bucket, all sessions | trade_date+minute+root+expiry+strike+cp+bucket | `trade_date`, `minute` | tas_capture_daemon | Convex tas | raw (summed) |
 | `tas_unusual_contract` | unusual single-stock contract per day (rule v1: >= 100 lots, >= 3x OI before today, >= 5% of the name's normal day) - totals from EVERY print, growing each poll; next-day OI read; context (trend, levels, earnings, confluence 0-5, MOD-like score 0-8, next-day / 5-day stock move) filled by scripts/unusual_feed.py; 2026-12-07 history: source `eod_chain` rows = the same rule on the end-of-day chain back to 2026-06-18 (trading_intel/flow/unusual_history.py; premium = volume x closing mid, no minute / trades / spread legs) - live rows are `convex_tape` and never overwritten | trade_date+root+expiry+strike+cp | `trade_date` | tas_capture_daemon (+ unusual_contracts --eod fills oi_next) + unusual_feed (morning catch-up of the previous session, `--history` back-fill) | Convex tas, OI from greeks_chain cvforge_bank, normal day from compass_daily.opt_vol20; history from oi_chain_eod convex_eod + greeks_chain cvforge_bank + tas_prints sides (2026-12-10: on bank days a chain name that also lists an adjusted root (MOD1) is read from the bank, root-keyed; `unusual_feed --redo-adjusted` rebuilt those names from 2026-11-20) | raw† for convex_tape (all prints are not stored); eod_chain rows can be rebuilt |
+| `flow_alert` | big single-stock option prints of one contract that day (market-cap tier floor $100K micro .. $2M mega), SORTED: kind single / vert / rr / roll / leg from partner prints (same stock, +-1 s, 0.45-2.2x size), sure-side share, bull / bear direction; `posted_ts` = live line sent to Discord #optionflow; `oi_prev` / `oi_next` / `oi_read` = OCC open interest before / after the day (2026-12-20, 0115) | trade_date+root+expiry+strike+cp | `trade_date` | scripts/flow_alerts.py (whales feed every minute; `--backfill` rebuilds labels) | from tas_prints + equity_bars.market_cap; OI from optionsdata.ai (else greeks_chain cvforge_bank) | derived (labels rebuildable); oi_next raw |
 | `tas_daily_flow` | root per day: buy/sell premium, $ delta | trade_date+root | `trade_date` | tas_daily_rollup | from tas_prints | derived |
 | `tas_daily_contract` | contract per day | trade_date+root+expiry+strike+cp (NULLS NOT DISTINCT) | `trade_date` | tas_daily_rollup | from tas_prints | derived |
 | `flow_snapshots` | symbol per snapshot: premium, P/C tilt | symbol+ts+source | `ts` timestamp | flow_snapshot | Convex | raw† |

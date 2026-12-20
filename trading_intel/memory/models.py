@@ -2203,6 +2203,48 @@ class TasUnusualContract(Base):
     ingested_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
+class FlowAlert(Base):
+    """Sorted big single-stock option prints, one row per contract per day (2026-12-20, 0115).
+
+    Built from tas_prints by trading_intel/flow/flow_alerts.py (scripts/flow_alerts.py, called every minute from the
+    whales feed): prints at or above the stock's market-cap tier floor ($100K micro .. $2M mega), each sorted as
+    single / vert / rr / roll / leg by its partner prints (same stock, +-1 s, 0.45-2.2x size), with the sure-side
+    share and bull / bear direction. Single-leg sure-side rows are the alerts (Discord #optionflow); ``oi_next`` /
+    ``oi_read`` = the next morning's OCC open interest (optionsdata.ai, else the chain bank). Labels rebuildable
+    (--backfill); oi_next is raw. Descriptive flow only (rule 4)."""
+
+    __tablename__ = "flow_alert"
+    __table_args__ = (UniqueConstraint("trade_date", "root", "expiry", "strike", "cp", name="uq_flow_alert"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    trade_date: Mapped[date] = mapped_column(Date, index=True)
+    root: Mapped[str] = mapped_column(String(16))
+    expiry: Mapped[date] = mapped_column(Date)
+    strike: Mapped[float] = mapped_column(Float)
+    cp: Mapped[str] = mapped_column(String(1))
+    symbol: Mapped[str] = mapped_column(String(16), index=True)
+    kind: Mapped[str] = mapped_column(String(8))                  # single | vert | rr | roll | leg
+    direction: Mapped[int] = mapped_column(SmallInteger)          # +1 bullish, -1 bearish, 0 unclear
+    sure_pct: Mapped[float | None] = mapped_column(Float)         # share of lots on a sure side of the quote
+    tier: Mapped[str | None] = mapped_column(String(6))           # micro | small | mid | large | mega
+    market_cap_usd: Mapped[float | None] = mapped_column(Float)
+    lots: Mapped[int | None] = mapped_column(Integer)
+    premium_usd: Mapped[float | None] = mapped_column(Float)
+    buy_lots: Mapped[int | None] = mapped_column(Integer)
+    sell_lots: Mapped[int | None] = mapped_column(Integer)
+    n_prints: Mapped[int | None] = mapped_column(Integer)
+    avg_price: Mapped[float | None] = mapped_column(Float)
+    spot: Mapped[float | None] = mapped_column(Float)
+    first_ts: Mapped[datetime | None] = mapped_column(DateTime)   # ET
+    last_ts: Mapped[datetime | None] = mapped_column(DateTime)
+    posted_ts: Mapped[datetime | None] = mapped_column(DateTime)  # live line sent to Discord (ET)
+    oi_prev: Mapped[int | None] = mapped_column(Integer)          # open interest at the day's start
+    oi_next: Mapped[int | None] = mapped_column(Integer)          # open interest after the day
+    oi_read: Mapped[str | None] = mapped_column(String(8))        # opened | closed | mixed
+    oi_source: Mapped[str | None] = mapped_column(String(12))     # optionsdata | bank
+    ingested_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
 class FinraDixDaily(Base):
     """Our own DIX from FINRA's free daily short-volume file (2026-11-13 overnight, Phase 6, ADR-008).
 
