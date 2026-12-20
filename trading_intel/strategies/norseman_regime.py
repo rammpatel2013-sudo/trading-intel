@@ -70,6 +70,7 @@ class NorsemanState:
     dials: nm.DialsRead
     author: dict[str, Any] = field(default_factory=dict)
     author_line_ours: float | None = None  # our line as of the author's letter date
+    ew: dict[str, Any] | None = None  # 2026-12-19 equal-weight breadth row (swing_gate.check_breadth: RSP + QQEW vs 200-day)
 
 
 # ── readers ──────────────────────────────────────────────────────────────
@@ -218,6 +219,14 @@ def read_state(session: Session, *, as_of: date | None = None) -> NorsemanState 
         if prior:
             ours_at_author = 0.9 * max(b.high for b in prior)
 
+    ew = None
+    try:   # 2026-12-19: same calculation as the Swing Go/No-Go breadth row (one definition)
+        from trading_intel.market.swing_gate import check_breadth
+
+        iso = lambda sym: [(d.isoformat(), c) for d, c in _closes(session, sym, as_of=as_of)]  # noqa: E731
+        ew = check_breadth(iso("RSP"), iso("QQEW"), today.d)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("norseman.ew_breadth_failed", error=str(exc)[:160])
     return NorsemanState(
         as_of=today.d, spx_close=today.close, spx_high=today.high, spx_low=today.low,
         ath=ath_bar.high, ath_date=ath_bar.d, line=line, line_in_force=line_before,
@@ -228,7 +237,7 @@ def read_state(session: Session, *, as_of: date | None = None) -> NorsemanState 
         count_start=start, violations=viols,
         tapped_today=today.low <= line_before * (1.0 + nm.TEST_BAND),
         dials=nm.DialsRead(price_high_date=ath_bar.d, rails=rails),
-        author=author, author_line_ours=ours_at_author,
+        author=author, author_line_ours=ours_at_author, ew=ew,
     )
 
 
@@ -357,6 +366,11 @@ def weekly_grade(st: NorsemanState) -> str:
         if r.peak_date and r.last is not None and r.peak:
             off = f" ({r.pct_off_peak:+.1%} from peak)" if r.pct_off_peak is not None else ""
             lines.append(f"   · {r.name}: peak {_md(r.peak_date)}{off}")
+    ew = st.ew or {}
+    if ew.get("on") is not None:   # 2026-12-19: equal-weight breadth, same row as Swing Go/No-Go
+        parts = ", ".join(f"{p['sym']} {p['pct']:+.1f}%" for p in ew["parts"])
+        lines.append(f"Average stock vs 200-day: {parts} — "
+                     + ("BROAD (both above)" if ew["on"] else f"NARROW ({' and '.join(ew['lagging'])} under)"))
     tg = ", ".join(f"{k.replace('_', ' ')} {_f(float(st.author[k]), 0)}" for k in TARGET_NAMES if st.author.get(k))
     if tg:
         lines.append(f"Author: {tg} (letter {st.author.get('as_of')})")

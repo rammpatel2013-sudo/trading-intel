@@ -217,11 +217,14 @@ def gate_html(g: dict | None) -> str:
     if not g:
         return ""
     rows = []
-    for r in [*g["rows"], g["trend_row"]]:
+    br = g.get("breadth_row")   # 2026-12-19 equal-weight breadth (RSP + QQEW vs 200-day), can turn GO into SMALL
+    for r in [*g["rows"], g["trend_row"], *([br] if br else [])]:
         is_trend = r["key"] == "T1"
         if r["on"] is None or r["stale"]:
             c = "n"
             word = "OLD DATA" if r["stale"] else "NO DATA"
+        elif r["key"] == "B1":
+            c, word = ("g", "BROAD") if r["on"] else ("a", "NARROW")
         elif is_trend:
             c, word = ("g", "UP") if r["on"] else ("r", "DOWN")
         else:
@@ -265,12 +268,16 @@ def gate_html(g: dict | None) -> str:
     return (f'<h2 style="margin-top:14px">Swing Go/No-Go <span class="vk">rules tested 1988–2026 · {e(xline)}</span></h2>'
             f'<div class="v v{g["c"]} hv"><span class="vw">{e(g["verdict"])}</span><span class="vh">{e(g["head"])}</span>'
             f'<span class="vs">{e(g["sub"])} {e(g["odds_line"])}</span></div>'
-            f'<div class="hg"><div><h2>Recession checks + trend</h2><div class="card">{"".join(rows)}</div></div>'
+            f'<div class="hg"><div><h2>Recession checks + trend + breadth</h2><div class="card">{"".join(rows)}</div></div>'
             f'<div><h2>What history says</h2><div class="card"><div class="bl"><b>Chance of a −10% drop within 60 sessions'
-            f'</b> (S&amp;P 500 1988–2026)</div>{bars}<div class="note">{e(g["test_note"])}</div></div>'
+            f'</b> (S&amp;P 500 1988–2026; the “average stock lagging” bar 2008–2026)</div>{bars}<div class="note">{e(g["test_note"])}</div></div>'
             f'<h2>What changes it</h2><div class="card">{flips or "<div class=note>—</div>"}'
             '<div class="note">✱ = a second number agrees (a different publisher or market price, or the publisher’s own '
-            'figure vs our math). ⚠ = they disagree: check before trusting that row. FRED data, banked nightly.</div>'
+            'figure vs our math). ⚠ = they disagree: check before trusting that row. FRED data, banked nightly. '
+            'Equal-weight breadth (added 12/19): RSP holds every S&amp;P 500 stock at the same weight and QQEW every '
+            'Nasdaq-100 stock, so they show how the average stock is doing. When the S&amp;P is above its 200-day but '
+            'either fund is under its own, few big stocks are carrying the index and a GO turns into SMALL. A Telegram '
+            'line is sent only on the day this flips.</div>'
             '</div></div></div>')
 
 
@@ -333,7 +340,11 @@ def main() -> int:
         from trading_intel.clients.telegram import TelegramClient
 
         cap = "How safe to trade? " + " · ".join(f'{x["k"]} {x["c"].upper()}' for x in p["verdicts"])
-        print("telegram_sent=", TelegramClient(st).send_document(out, caption=cap))
+        tg = TelegramClient(st)
+        print("telegram_sent=", tg.send_document(out, caption=cap))
+        alert = (p.get("swing_gate") or {}).get("breadth_alert")   # 2026-12-19: only on a broad / narrow flip
+        if alert:
+            print("breadth_alert_sent=", tg.send_message(alert))
     return 0
 
 

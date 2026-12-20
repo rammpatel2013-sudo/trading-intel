@@ -151,3 +151,62 @@ def test_dix_line_on_the_page():
     h = sp.render(p)
     for s in ("Dark-pool buying (DIX)", "WARNING", "not tested · not in the score", "38.0%"):
         assert s in h, s
+
+
+# ---------------------------------------------------------------- 2026-12-19 equal-weight breadth (RSP + QQEW)
+def _ew(up: bool, flip_today: bool = False) -> list[tuple[str, float]]:
+    """~290 sessions flat at 100, then the last two bars: above (105, 106) / under (95, 94) its 200-day when ``up`` /
+    not; ``flip_today`` = the other side yesterday, so the state changes on the last bar only."""
+    base = _daily(420, lambda i: 100.0)
+    hi, lo = [105.0, 106.0], [95.0, 94.0]
+    tail = ([lo[0], hi[1]] if up else [hi[0], lo[1]]) if flip_today else (hi if up else lo)
+    vals = [100.0] * (len(base) - 2) + tail
+    return [(d, v) for (d, _), v in zip(base, vals)]
+
+
+def test_narrow_breadth_turns_go_into_small():
+    broad = sg.build(_calm_inp(rsp=_ew(True), qqew=_ew(True)), TODAY)
+    assert broad["verdict"] == "GO" and broad["breadth_row"]["on"] is True
+    assert any(f.startswith("→ SMALL if RSP or QQEW") for f in broad["flips"])
+    narrow = sg.build(_calm_inp(rsp=_ew(True), qqew=_ew(False)), TODAY)
+    b = narrow["breadth_row"]
+    assert (narrow["verdict"], narrow["case"], narrow["c"]) == ("SMALL", "SMALL_NARROW", "a")
+    assert b["on"] is False and b["lagging"] == ["QQEW"] and "Narrow" in b["plain"]
+    assert "average stock is lagging" in narrow["head"] and "(2008–2026)" in narrow["odds_line"]
+    assert narrow["flips"][0].startswith("→ GO when QQEW close back above")
+    assert [x for x in narrow["bars"] if x["now"]][0]["p60"] == 23.1
+    assert narrow["score"] == broad["score"]   # breadth is not a recession check
+
+
+def test_breadth_never_changes_non_go_or_missing_data():
+    assert sg.verdict(1, True, None) == ("GO", "GO")
+    assert sg.verdict(2, True, False) == ("SMALL", "SMALL_UP")
+    assert sg.verdict(1, False, False) == ("SMALL", "SMALL_DN")
+    assert sg.verdict(3, False, True) == ("NO", "NO")
+    g = sg.build(_calm_inp(), TODAY)   # no RSP / QQEW -> row NO DATA, verdict as before
+    assert g["verdict"] == "GO" and g["breadth_row"]["on"] is None and g["breadth_alert"] is None
+    old = sg.build(_calm_inp(rsp=[(d, v) for d, v in _ew(False) if d < "2026-11-20"], qqew=_ew(False)), TODAY)
+    assert old["breadth_row"]["stale"] is True and old["verdict"] == "GO" and "Equal-weight breadth" in old["stale"]
+
+
+def test_breadth_alert_only_on_a_flip():
+    same = sg.build(_calm_inp(rsp=_ew(True), qqew=_ew(False)), TODAY)
+    assert same["breadth_row"]["flipped"] is False and same["breadth_alert"] is None
+    went_narrow = sg.build(_calm_inp(rsp=_ew(True), qqew=_ew(False, flip_today=True)), TODAY)
+    a = went_narrow["breadth_alert"]
+    assert went_narrow["breadth_row"]["was"] is True and went_narrow["breadth_row"]["on"] is False
+    assert a and "NARROW" in a and "QQEW" in a and "SMALL instead of GO" in a
+    went_broad = sg.build(_calm_inp(rsp=_ew(True), qqew=_ew(True, flip_today=True)), TODAY)
+    assert went_broad["breadth_row"]["on"] is True and "BROAD" in went_broad["breadth_alert"]
+
+
+def test_breadth_row_on_the_page():
+    p = ts.assemble({"asof": "2026-12-09", "spot": 7258.0,
+                     "swing_gate": _calm_inp(rsp=_ew(True), qqew=_ew(False))}, TODAY)
+    spec = importlib.util.spec_from_file_location("safety_page", Path(__file__).resolve().parents[2] / "scripts" / "safety_page.py")
+    sp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sp)
+    h = sp.render(p)
+    for s in ("Equal-weight breadth", "NARROW", "Recession checks + trend + breadth",
+              "SMALL · S&amp;P up, average stock lagging (2008–2026) (now)", "average stock lagging"):
+        assert s in h, s

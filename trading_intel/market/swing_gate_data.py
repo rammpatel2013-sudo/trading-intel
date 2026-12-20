@@ -1,7 +1,7 @@
 """swing_gate_data.py - created 2026-12-10. DB reads for the Swing Go/No-Go card (trading_intel/market/swing_gate.py).
 
 Reads banked rows only (no vendor calls): macro_series (FRED, written by the macro_series job), vix_data.hy_oas (ICE
-high-yield spread, cross-check), equity_bars SPX / SPY / HYG / IEF, squeezemetrics_daily DIX (display-only line). Each part in its own try - a missing part shows as
+high-yield spread, cross-check), equity_bars SPX / SPY / HYG / IEF / RSP / QQEW, squeezemetrics_daily DIX (display-only line). Each part in its own try - a missing part shows as
 "no data" on its row and the rest still builds. Descriptor only (rule 4).
 """
 from __future__ import annotations
@@ -15,7 +15,7 @@ log = structlog.get_logger(__name__)
 
 MACRO_DAYS = 900  # the curve check looks back 24 months
 BARS_DAYS = 420  # 200 sessions + slack; HYG/IEF 52-week high
-BAR_SYMS = ("SPX", "SPY", "HYG", "IEF")
+BAR_SYMS = ("SPX", "SPY", "HYG", "IEF", "RSP", "QQEW")  # RSP / QQEW: equal-weight breadth row (2026-12-19)
 
 
 def collect(session: Any, today: date | None = None) -> dict[str, Any]:  # noqa: ANN401

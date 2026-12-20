@@ -15,9 +15,15 @@ project doc claude/swing-gonogo-backtest-20261210.md). S&P 500 1988-2026, 9,736 
     C5     financial conditions tighter than average (NFCI > 0)        NFCI
     T1     S&P above its 200-day average                                SPX (equity_bars)
     D1     (display only, 2026-12-10, NOT tested, NOT scored) DIX <= 40% with the S&P within 2% of its 52-week high
+    B1     (added 2026-12-19) equal-weight breadth: RSP and QQEW both above their 200-day average   RSP, QQEW
 
     regime: 0-1 EXPANSION · 2 LATE CYCLE · 3-5 RECESSION RISK
     GO = T1 up + EXPANSION · NO = T1 down + LATE/RECESSION · SMALL = the rest
+    2026-12-19: a GO day with RSP or QQEW under its 200-day becomes SMALL (case SMALL_NARROW). Mithil 12/19 "Ok" after
+    the test in project doc claude/coulling-widebar-ewbreadth-test-20261219.md (Anna Coulling's equal-weight check,
+    S&P 2008-2026 on our equity_bars): GO + both above = 9.2% chance of a -10% drop within 60 sessions (2,937 days),
+    GO + one or both under = 23.1% (320 days); 2008-16 29.0% vs 9.8%, 2017-26 18.3% vs 8.6%. Missing RSP / QQEW
+    data never changes the verdict (the row shows NO DATA).
 
 Cross-checks (the ✱ mark): each check is compared with a second number. ✱ = agrees, ⚠ = disagrees, none = no second
 number today. ``kind`` says what the second number is: "source" = a different publisher / market price, "math" = the
@@ -48,6 +54,7 @@ SAHM_XC_TOL = 0.15  # our Sahm from revised UNRATE vs FRED real-time Sahm
 CLAIMS_XC_TOL = 0.01  # our 4-week average vs FRED IC4WSA (1%)
 HY_GAP_ON = 1.00  # ICE HY spread this far above its 52-week low = the same stress as Baa +0.50
 HYG_IEF_DD_ON = -3.0  # HYG/IEF this % under its 52-week high = credit stress
+EW_SYMS = ("RSP", "QQEW")  # 2026-12-19: average S&P 500 stock, average Nasdaq-100 stock (equal-weight funds)
 
 # max age of the newest observation before a row shows OLD DATA (observation date, not release date)
 STALE_DAYS = {"daily": 7, "weekly": 21, "monthly": 70}
@@ -59,10 +66,14 @@ HIST = {
     "GO": {"label": "GO", "p60": 7.8, "p20": 4.8, "r60": 2.9},
     "SMALL_UP": {"label": "SMALL · trend up, economy cooling", "p60": 3.4, "p20": 4.5, "r60": 4.0},
     "SMALL_DN": {"label": "SMALL · trend down, economy fine", "p60": 15.1, "p20": 13.4, "r60": 5.5},
+    # 2026-12-19, S&P 2008-2026 (RSP / QQEW history starts 2007): GO day but RSP or QQEW under its 200-day
+    "SMALL_NARROW": {"label": "SMALL · S&P up, average stock lagging (2008–2026)", "p60": 23.1, "p20": 14.1, "r60": 6.0},
     "NO": {"label": "NO", "p60": 39.4, "p20": 24.3, "r60": 0.0},
 }
 TEST_NOTE = ("Rules fixed before the 12/10 test (S&P 500 1988–2026, release lags applied). NO caught 2000–02, 2008, "
-             "2020 and 2022; the non-recession drops of 2011, 2015–16 and 2018 Q4 (−14% to −20%) came under SMALL.")
+             "2020 and 2022; the non-recession drops of 2011, 2015–16 and 2018 Q4 (−14% to −20%) came under SMALL. "
+             "Equal-weight check added 12/19 (2008–2026): on GO days with RSP or QQEW under its 200-day the chance of a "
+             "−10% drop within 60 sessions was 23% vs 9% with both above, so those days are SMALL.")
 
 Series = list[tuple[str, float]]  # (iso date, value), oldest first
 
@@ -271,13 +282,60 @@ def check_trend(spx: Series, spy: Series, today: date) -> dict:
     return row
 
 
+def _ew_part(sym: str, closes: Series) -> dict | None:
+    sma = _sma(closes, SMA_DAYS)
+    if sma is None:
+        return None
+    c = closes[-1][1]
+    prev = _sma(closes[:-1], SMA_DAYS)
+    return {"sym": sym, "close": c, "sma": sma, "pct": (c / sma - 1) * 100, "above": bool(c > sma),
+            "was_above": None if prev is None else bool(closes[-2][1] > prev), "asof": closes[-1][0]}
+
+
+def check_breadth(rsp: Series, qqew: Series, today: date) -> dict:
+    """2026-12-19 equal-weight breadth: is the AVERAGE stock above its 200-day too, or only the big caps?
+    on True = both RSP and QQEW above (broad), False = one or both under (narrow), None = missing data.
+    ``flipped`` = the broad / narrow state changed on the last session (the Telegram alert)."""
+    row = {"key": "B1", "name": "Equal-weight breadth", "freq": "daily", "on": None, "val": "no data", "xc": [],
+           "asof": None, "stale": False, "parts": [], "lagging": [], "was": None, "flipped": False,
+           "rule": "RSP (average S&P stock) and QQEW (average Nasdaq-100 stock) both above their 200-day average"}
+    parts = [_ew_part(s, c) for s, c in zip(EW_SYMS, (rsp, qqew))]
+    if any(p is None for p in parts):
+        return row
+    on = all(p["above"] for p in parts)
+    was = None if any(p["was_above"] is None for p in parts) else all(p["was_above"] for p in parts)
+    d = min(p["asof"] for p in parts)
+    lag = [p["sym"] for p in parts if not p["above"]]
+    row.update(on=on, asof=d, stale=_stale(d, today, "daily"), parts=parts, lagging=lag, was=was,
+               flipped=bool(was is not None and was != on),
+               val=" · ".join(f"{p['sym']} {p['close']:,.2f} vs {p['sma']:,.2f} ({p['pct']:+.1f}%)" for p in parts),
+               plain=("Broad: the average stock is above its 200-day in both the S&P and the Nasdaq-100." if on else
+                      f"Narrow: {' and '.join(lag)} under its 200-day - the average stock is lagging, so a big drop "
+                      "has been 2-3 times more likely (2008-2026)."))
+    return row
+
+
+def breadth_alert(br: dict) -> str | None:
+    """One plain Telegram line when the broad / narrow state flips; None otherwise."""
+    if not br or not br.get("flipped") or br.get("stale"):
+        return None
+    lv = ", ".join(f"{p['sym']} {p['close']:,.2f} (200-day {p['sma']:,.2f})" for p in br["parts"])
+    if br["on"]:
+        return (f"<b>Breadth turned BROAD</b> ({_md(br['asof'])}): RSP and QQEW are both back above their 200-day. "
+                f"The average stock is joining in again. {lv}")
+    return (f"<b>Breadth turned NARROW</b> ({_md(br['asof'])}): {' and '.join(br['lagging'])} fell under its 200-day. "
+            f"Fewer stocks are carrying the market; on GO days this has meant a 23% chance of a −10% drop within 60 "
+            f"sessions vs 9% (2008–2026), so Swing Go/No-Go says SMALL instead of GO. {lv}")
+
+
 # ------------------------------------------------------------------ verdict
-def verdict(score: int, trend_up: bool | None) -> tuple[str, str]:
-    """Frozen rule -> (verdict, history key)."""
+def verdict(score: int, trend_up: bool | None, broad: bool | None = None) -> tuple[str, str]:
+    """Frozen rule -> (verdict, history key). ``broad`` = equal-weight breadth (2026-12-19): False turns GO into SMALL;
+    None (no data) leaves the 12/10 rule as it was."""
     if trend_up is None:
         return "NO DATA", "base"
     if trend_up and score <= 1:
-        return "GO", "GO"
+        return ("SMALL", "SMALL_NARROW") if broad is False else ("GO", "GO")
     if not trend_up and score >= 2:
         return "NO", "NO"
     return "SMALL", ("SMALL_UP" if trend_up else "SMALL_DN")
@@ -303,18 +361,26 @@ def build(inp: dict, today: date | None = None) -> dict[str, Any]:
     ]
     trend = check_trend(inp.get("spx") or [], inp.get("spy") or [], today)
     dix_row = check_dix(inp.get("dix") or [], inp.get("spx") or [], today)   # display only, not in the score
+    br = check_breadth(inp.get("rsp") or [], inp.get("qqew") or [], today)   # 2026-12-19, can turn GO into SMALL
     known = [r for r in rows if r["on"] is not None]
     score = sum(1 for r in rows if r["on"])
-    v, hk = verdict(score, trend["on"])
+    v, hk = verdict(score, trend["on"], None if br["stale"] else br["on"])
     c = {"GO": G, "SMALL": A, "NO": R}.get(v, N)
     regime = regime_of(score)
     head = {"GO": "Swing trades OK — normal size",
             "NO": "No new swings — trend broken and economy weakening",
             "NO DATA": "Not enough data today"}.get(v) or (
-        "Small size — trend broken, economy still fine" if hk == "SMALL_DN" else "Small size — trend up, economy cooling")
+        "Small size — trend broken, economy still fine" if hk == "SMALL_DN" else
+        "Small size — S&P up but the average stock is lagging" if hk == "SMALL_NARROW" else
+        "Small size — trend up, economy cooling")
     sma = trend.get("sma")
     flips = []
-    if v != "NO DATA":
+    lv = lambda ps: " and ".join(f"{p['sym']} {p['sma']:,.2f}" for p in ps)  # noqa: E731
+    if hk == "SMALL_NARROW":
+        flips.append(f"→ GO when {' and '.join(br['lagging'])} close back above the 200-day "
+                     f"({lv([p for p in br['parts'] if not p['above']])})")
+        flips.append(f"→ NO only if the S&P closes under {sma:,.0f} (200-day) and 2+ recession checks fire")
+    elif v != "NO DATA":
         if not trend["on"]:
             flips.append(f"→ {'GO' if score <= 1 else 'SMALL'} on an S&P close above {sma:,.0f} (200-day)")
         else:
@@ -323,20 +389,25 @@ def build(inp: dict, today: date | None = None) -> dict[str, Any]:
             flips.append(f"→ {'NO' if not trend['on'] else 'SMALL'} if {2 - score} more recession check{'s' if 2 - score > 1 else ''} fire{'' if 2 - score > 1 else 's'}")
         else:
             flips.append(f"→ {'GO' if trend['on'] else 'SMALL'} if recession checks fall to 1 or fewer")
+        if v == "GO" and br["parts"]:
+            flips.append(f"→ SMALL if RSP or QQEW closes under its 200-day ({lv(br['parts'])})")
     h = HIST[hk]
     b = HIST["base"]
     sub = (f"Recession checks {score} of 5 ({regime.lower()})"
            + (f", {5 - len(known)} without data" if len(known) < 5 else "")
-           + f" · S&P {'above' if trend['on'] else 'below' if trend['on'] is False else '?'} its 200-day.")
-    odds = (f"History in this state: {h['p60']:.0f}% chance of a −10% drop within 60 sessions (all days {b['p60']:.0f}%), "
+           + f" · S&P {'above' if trend['on'] else 'below' if trend['on'] is False else '?'} its 200-day"
+           + (f" · average stock {'above' if br['on'] else 'lagging'} (RSP + QQEW)" if br["on"] is not None else "")
+           + ".")
+    odds = (f"History in this state{' (2008–2026)' if hk == 'SMALL_NARROW' else ''}: {h['p60']:.0f}% chance of a −10% drop within 60 sessions (all days {b['p60']:.0f}%), "
             f"median 60-session return {h['r60']:+.1f}%.") if v != "NO DATA" else ""
     allx = [x for r in [*rows, trend] for x in r["xc"]]
-    stale = [r["name"] for r in [*rows, trend] if r["stale"]]
+    stale = [r["name"] for r in [*rows, trend, br] if r["stale"]]
     bars = [{"label": HIST[k]["label"], "p60": HIST[k]["p60"], "p20": HIST[k]["p20"], "r60": HIST[k]["r60"],
-             "now": k == hk} for k in ("GO", "SMALL_UP", "SMALL_DN", "NO", "base")]
+             "now": k == hk} for k in ("GO", "SMALL_NARROW", "SMALL_UP", "SMALL_DN", "NO", "base")]
     return {"verdict": v, "c": c, "head": head, "sub": sub, "odds_line": odds, "flips": flips,
             "regime": regime, "score": score, "known": len(known), "trend": trend["on"], "case": hk,
-            "rows": rows, "trend_row": trend, "dix_row": dix_row, "bars": bars, "stale": stale,
+            "rows": rows, "trend_row": trend, "dix_row": dix_row, "breadth_row": br,
+            "breadth_alert": breadth_alert(br), "bars": bars, "stale": stale,
             "xc": {"ok": sum(x["ok"] is True for x in allx), "bad": sum(x["ok"] is False for x in allx),
                    "rows_without": [r["name"] for r in [*rows, trend] if not r["xc"]]},
             "test_note": TEST_NOTE}

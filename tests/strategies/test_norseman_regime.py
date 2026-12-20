@@ -88,3 +88,10 @@ def test_rail_window_ignores_tests_after_the_high() -> None:  # 2026-11-22: 11/2
            nm.TestEpisode(date(2026, 11, 20), date(2026, 11, 20), 6882.7, 7060.1)]
     assert s.rail_window_start(eps, date(2026, 10, 6), date(2024, 1, 2)) == date(2026, 3, 30)
     assert s.rail_window_start([], date(2026, 10, 6), date(2024, 1, 2)) == date(2024, 1, 2)
+
+
+def test_weekly_grade_shows_equal_weight_breadth() -> None:  # 2026-12-19
+    ew = {"on": False, "lagging": ["QQEW"], "parts": [{"sym": "RSP", "pct": 2.2}, {"sym": "QQEW", "pct": -0.4}]}
+    g = s.weekly_grade(_state(ew=ew))
+    assert "Average stock vs 200-day: RSP +2.2%, QQEW -0.4% — NARROW (QQEW under)" in g
+    assert "Average stock" not in s.weekly_grade(_state())
