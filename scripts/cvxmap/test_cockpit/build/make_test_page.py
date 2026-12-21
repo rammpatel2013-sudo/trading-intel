@@ -53,10 +53,10 @@ DT = open(os.path.join(HERE, "tg_dtrade.js"), encoding="utf-8").read()   # 2026-
 GB = open(os.path.join(HERE, "tg_gb1.js"), encoding="utf-8").read()   # 2026-12-02 GB1 building strike + zero gamma (display only)
 BR = open(os.path.join(HERE, "tg_bookread.js"), encoding="utf-8").read()   # 2026-12-07 BR book read card (display only)
 SD = open(os.path.join(HERE, "tg_sd.js"), encoding="utf-8").read()   # 2026-12-12 SD new definitions card (display only)
-SX = open(os.path.join(HERE, "tg_spyx.js"), encoding="utf-8").read()   # 2026-12-17 SPY/QQQ middle panel + Exposure expiries / basis
+# 2026-12-21: tg_spyx.js (SPY/QQQ middle panel + Exposure expiries / basis) moved to production; the test page inherits it
 BK = open(os.path.join(HERE, "tg_books.js"), encoding="utf-8").read()   # 2026-12-17 (night) one definition for every Map book
 HOUSE = open(os.path.join(HERE, "..", "..", "house_consts.js"), encoding="utf-8").read()   # 2026-12-13 D19 constants (generated from defs.py)
-MOD = MOD.replace("__TG_PAGE_V__", "test-" + hashlib.sha256((HOUSE + MOD + UI + LN + PF + CO + FP + OP + PX + DT + GB + BR + SD + SX + BK).encode("utf-8")).hexdigest()[:12])
+MOD = MOD.replace("__TG_PAGE_V__", "test-" + hashlib.sha256((HOUSE + MOD + UI + LN + PF + CO + FP + OP + PX + DT + GB + BR + SD + BK).encode("utf-8")).hexdigest()[:12])
 H = P
 def rep(old, new, count=1):
     global H
@@ -109,7 +109,6 @@ body.phone #tabDtrade .dtgrid{grid-template-columns:1fr}
 #tabDtrade .dtchip{border:1px solid #556;border-radius:5px;padding:1px 6px;font-weight:600} #tabDtrade .dtwall{margin-left:4px;font-weight:600}
 #tabDtrade canvas.dtc{display:block;width:100%;height:230px;margin-top:6px}
 #tabDtrade .dtev{margin-top:12px} #tabDtrade .dtev ul{list-style:none;padding:0;margin:4px 0;columns:2 360px} #tabDtrade .dtev li{margin:2px 0;break-inside:avoid}
-.tgxseg{display:inline-flex;gap:2px;margin:0 2px;vertical-align:middle} .tgxsep{display:inline-block;width:10px} .mappos .tgxseg button{background:#222;border:1px solid #444;color:#ddd;font:600 13px system-ui,sans-serif;padding:2px 9px;border-radius:4px;cursor:pointer} .mappos .tgxseg button.active{background:#5FE0C0;color:#111;border-color:#5FE0C0} #tabExposure .extoggle button{font-size:13px;padding:4px 12px}
 #tabDtrade .dtt{color:#8a94a3;font-variant-numeric:tabular-nums} #tabDtrade .dtsub{color:#8a94a3;font-size:13px}
 </style>"""
 
@@ -121,7 +120,7 @@ rep("let MAP_T1 = 16*60; const MAP_T0 = 8*60, MAP_STEP = 2, MAP_SUB = 2, MAP_OPE
     "let MAP_T1 = 16*60; const MAP_T0 = 8*60, MAP_STEP = 2, MAP_SUB = 2, MAP_OPEN = 9*60+30;   // TEST: MAP_T1 is let (A5)")
 # 3. module after PHI
 anchor = "const PHI = x => Math.exp(-x*x/2)*0.398942280401433;\n"
-rep(anchor, anchor + HOUSE + "\n" + MOD + "\n" + LN + "\n" + PF + "\n" + CO + "\n" + FP + "\n" + OP + "\n" + PX + "\n" + DT + "\n" + GB + "\n" + BR + "\n" + SD + "\n" + SX + "\n" + BK + "\n")
+rep(anchor, anchor + HOUSE + "\n" + MOD + "\n" + LN + "\n" + PF + "\n" + CO + "\n" + FP + "\n" + OP + "\n" + PX + "\n" + DT + "\n" + GB + "\n" + BR + "\n" + SD + "\n" + BK + "\n")
 # 4. E2 inside smileBeta
 rep("function smileBeta(k,S,dte){ if(!SB) return null; ",
     "function smileBeta(k,S,dte){ if(!SB) return null; if(TG.e2){ const bs=tgBetaSmooth(k,S,dte); if(bs!=null) return bs; } ")
@@ -230,17 +229,7 @@ rep("const VCW=(()=>{ const w=[]; for(let m=0;m<=960;m++){ const x=Math.max(0,Ma
     "const VCW=(()=>{ const w=[]; for(let m=0;m<=960;m++){ w.push(houseVarW(m)); }   /* TEST 2026-12-13: curve from defs.py D19 */")
 rep("<dt>Var clock</dt><dd>Lets the projection spend time like the market does (busy open and close, quiet lunch). Test view.</dd>",
     "<dt>Var clock</dt><dd>Lets the projection spend time like the market does (busy open and close, quiet lunch). <b>Test cockpit: always on</b> (button removed); the Original switch turns it off with the rest. Curve: house definitions file (one place).</dd>")
-# 34. (2026-12-17, Mithil 13:46-13:59) SPY / QQQ MIDDLE PANEL + EXPOSURE EXPIRIES / BASIS (tg_spyx.js). Map middle panel
-#     with SPY or QQQ picked: net gamma x contracts by strike (Convex gxoi style) at the live price, ±1 expected move
-#     shaded, CW / PW labelled (was "SPX only"). Exposure By index: 0DTE · 1DTE · Week · All (0-31 d) and OI · OI + vol ·
-#     Vol, walls by the house rule (was 0DTE + OI only, put wall = biggest positive net gamma below price). Display only.
-rep('  const el=document.getElementById("mapPos"); if(!el) return; mapPosFetch(); const F=MPOS.d;\n',
-    '  const el=document.getElementById("mapPos"); if(!el) return; if(st.sym!=="SPX"){ try{ tgMpIdx(el); }catch(e){ console.error(e); } return; }   /* TEST SX */ mapPosFetch(); const F=MPOS.d;\n')
-rep('  exViewBar(); if(exView==="greek"){ exGreekRender(); return; } if(exView==="far"){ exFarRender(); return; }   // 2026-12-05\n',
-    '  exViewBar(); if(exView==="greek"){ exGreekRender(); return; } if(exView==="far"){ exFarRender(); return; }   // 2026-12-05\n  if(exView==="index"){ try{ tgExIdx(); }catch(e){ console.error(e); } return; }   // TEST SX\n')
-rep('<p class="what">Dealer exposure at each strike for today&rsquo;s expiry, about &plusmn;100 points around price.</p>',
-    '<p class="what">Dealer exposure at each strike for today&rsquo;s expiry, about &plusmn;100 points around price.</p>\n        <p class="what"><b>TEST (12/17):</b> By index now has two extra rows of buttons. <b>Expiries</b>: 0DTE (today) &middot; 1DTE (the next listed expiry) &middot; Week (to this Friday; on a Friday to next Friday) &middot; All (every expiry to 31 days). <b>Basis</b>: OI (contracts open at the start of the day) &middot; OI + vol (plus today&rsquo;s volume) &middot; Vol (today&rsquo;s volume only, where today&rsquo;s action is). Gamma is worked out at the live price. <b>CW / PW</b> on the strike labels = call wall / put wall by the house rule: biggest call gamma &times; OI at or above price, biggest put gamma &times; OI at or below, on the expiries picked (always on OI). Dealers are assumed long calls / short puts &mdash; not measured.</p>')
-rep('<dt>Breakdown by strike</dt><dd>', '<dt>Middle panel with SPY or QQQ (TEST, 12/17)</dt><dd>Net dealer gamma at each strike, in dollars per 1% move, like Convex&rsquo;s gxoi chart: <b>green right</b> = dealers long gamma there (they damp moves), <b>red left</b> = short (they push moves). Worked out at the live price, so the strike next to price stands out. Yellow band = &plusmn;1 expected move (today&rsquo;s straddle); white line = price; dotted yellow = where the sign flips; <b>CW / PW</b> dashed lines = call and put walls (house rule). Buttons: <b>0DTE</b> or <b>+ next expiry</b>; <b>OI &middot; OI + vol &middot; Vol</b>. Hover a bar for calls / puts and contracts. SPX keeps the positions-by-strike view.</dd>\n          <dt>Breakdown by strike</dt><dd>')
+# 34. (2026-12-17) SPY / QQQ middle panel + Exposure expiries / basis: moved to production 2026-12-21 (inherited).
 # 35. (2026-12-17 night, Mithil 23:19-23:40 "Same definition across board") ONE DEFINITION FOR EVERY MAP BOOK
 #     (tg_books.js, TG flag bx, on in the standard): every book = OI (wide morning book) + today's volume (book30 minute
 #     pull, contract by contract), each contract on its own clock. New "0+1" book button; Week = today through Friday

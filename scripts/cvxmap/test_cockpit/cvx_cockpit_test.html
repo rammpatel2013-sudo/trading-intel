@@ -1274,6 +1274,7 @@ main.clhas > iframe{height:calc(100% - 44px)!important}
 #denSidePane .denodds{height:300px}
 .dentip{display:flex;align-items:center;gap:10px;margin:2px 0 6px;font-size:15px}.dentipbar{flex:1;height:12px;border-radius:6px;background:#ffffff18;overflow:hidden}.dentipbar i{display:block;height:100%;background:#3FD0B0}
 #mapRead{display:none!important}
+.exiseg{display:inline-flex;gap:2px;margin:0 2px;vertical-align:middle} .exisep{display:inline-block;width:10px} .mappos .exiseg button{background:#222;border:1px solid #444;color:#ddd;font:600 13px system-ui,sans-serif;padding:2px 9px;border-radius:4px;cursor:pointer} .mappos .exiseg button.active{background:#5FE0C0;color:#111;border-color:#5FE0C0} #tabExposure .extoggle button{font-size:13px;padding:4px 12px}
 .mappos{padding:4px 10px 8px;overflow:auto;min-height:0}.mphd{font-size:14px;color:#DCE6F2;margin:2px 0 4px}.mphd b{color:#fff}.mpnote{color:#C9D3E0;font-size:14px;padding:6px 2px}
 /* 12/14 15:05 Map middle: positions by strike only (breakdown canvas gone) */
 #mapBreakPane{display:flex!important;flex-direction:column}#mapBreakPane>.body{display:none!important}#mapBreakPane .mappos{flex:1 1 auto}
@@ -1325,7 +1326,6 @@ body.phone #tabDtrade .dtgrid{grid-template-columns:1fr}
 #tabDtrade .dtchip{border:1px solid #556;border-radius:5px;padding:1px 6px;font-weight:600} #tabDtrade .dtwall{margin-left:4px;font-weight:600}
 #tabDtrade canvas.dtc{display:block;width:100%;height:230px;margin-top:6px}
 #tabDtrade .dtev{margin-top:12px} #tabDtrade .dtev ul{list-style:none;padding:0;margin:4px 0;columns:2 360px} #tabDtrade .dtev li{margin:2px 0;break-inside:avoid}
-.tgxseg{display:inline-flex;gap:2px;margin:0 2px;vertical-align:middle} .tgxsep{display:inline-block;width:10px} .mappos .tgxseg button{background:#222;border:1px solid #444;color:#ddd;font:600 13px system-ui,sans-serif;padding:2px 9px;border-radius:4px;cursor:pointer} .mappos .tgxseg button.active{background:#5FE0C0;color:#111;border-color:#5FE0C0} #tabExposure .extoggle button{font-size:13px;padding:4px 12px}
 #tabDtrade .dtt{color:#8a94a3;font-variant-numeric:tabular-nums} #tabDtrade .dtsub{color:#8a94a3;font-size:13px}
 </style>
 <div class="app">
@@ -2026,7 +2026,6 @@ body.phone #tabDtrade .dtgrid{grid-template-columns:1fr}
           <dt>Header price (TEST, always on)</dt><dd>The big price at the top uses the house price names. <b>Live price</b> (mint) = the freshest quote under 2 minutes old from Schwab (CVForge index quote or optionsdata.ai only when Schwab is late or down), checked every 2 seconds. When there is no live price (SPX and NDX after 16:00 or before 09:30) it shows the <b>Calculated live price</b> (amber) = last close &times; how far ES / NQ futures moved since that close. Then <b>Today&rsquo;s close</b>, then <b>Last close</b>. The chip says which name, which source and how many seconds old. Grey <b>Last pull price</b> = the price in the last minute&rsquo;s option chain pull: the map and every number on it are calculated at that price, not at the header price. The % is vs Last close. Every live price is also saved to the database each minute (bars_1m, source price_feed) with each source&rsquo;s delay (price_source_age); day open / RTH / night / pre-market / day high-low are saved after the close (compass_daily).</dd><dt>Map books (TEST standard, 12/17)</dt><dd>Every book follows <b>one definition</b>: open interest + today&rsquo;s volume for the expiries in its window, each contract on its own clock (AM monthlies 9:30, weeklies 4:00). <b>0DTE</b> = today. <b>0+1</b> = today + the next listed date (AM and PM). <b>Week</b> = today through this Friday (on a Friday: through next Friday). <b>All</b> = today + the morning book (1&ndash;7 days). Open interest comes from the wide morning book; today&rsquo;s volume from the minute pull (about &plusmn;4.2% of price, contract by contract) &mdash; far strikes get theirs in the next morning&rsquo;s open interest. Today&rsquo;s volume starts at the overnight session (8:15 PM the night before). Nothing is counted twice: today&rsquo;s expiry only comes from the live chain, and the &ldquo;+ next expiry vol&rdquo; switch is not used with these books. Past minutes on the map use the week book as it is now (the 0DTE part keeps its minute-by-minute history). <b>Original</b> = the main MAP (week books on morning open interest only).</dd>
           <dt>Original switch (yellow bar)</dt><dd>The test map is the <b>standard</b> by default: Smile path (shadow greeks + smooth β), real 5-minute charm, the <b>var clock</b> (always on here: the projection to the close spends time like the market does, busy open and close, quiet lunch; the curve is the one in the house definitions file, so a change is made in one place), the vanna / charm zero line and the New defs card. <b>Original ON</b> = the main cockpit&rsquo;s MAP exactly (all of that off). The goal board scores standard vs original every night on the goal rules (reaction zone held, pin, close). Each candidate is still scored on its own in the background.</dd><dt>New defs (TEST, button next to Book read)</dt><dd>The new house definitions running live next to the map, for the books you tap: <b>0DTE</b> (today&rsquo;s expiry), <b>Week</b> (to this week&rsquo;s last trading day; on that day it is the same as 0DTE, shown once), <b>Month</b> (to the monthly expiry), <b>All</b> (every expiry; up to 31 days from the Convex minute pull at &plusmn;4.2% strikes &mdash; since 12/19, the optionsdata live feed had stopped &mdash; beyond that last night&rsquo;s full chain). Each book has its own <b>window</b> = 3 expected moves to its end, overnight included. <b>Gamma flip</b> = where the book&rsquo;s gamma changes sign, nearest to price inside the window; <b>EM away</b> = how many expected moves from price; <b>edge, not trusted</b> = we do not hold strikes far enough past it; <b>fine check</b> = the exact crossing when it differs by 1+ point; <b>FLIP ZONE</b> = two crossings within 1%. <b>Vanna zero</b> = the same for vanna. <b>Max gamma level</b> = the biggest gamma price in the window, not a pin. Contracts are weighted by OI + today&rsquo;s volume (&ldquo;activity&rdquo;, a proxy - not what dealers really hold); calls count +, puts &minus;. The map above is unchanged; the nightly old-vs-new score is on flip_compare.html. <b>Vanna zero, 0DTE: actual vs the 9:45 plan</b> (2026-12-19) = the chart at the top of the card: at the first minute after 9:45 the 0DTE book is frozen and only the clock moves, so the <b>dashed yellow line</b> is where the vanna zero should go by the close if nothing new trades; the <b>solid yellow line</b> is where it actually is, white is price. <b>ABOVE the plan</b> = new trades / IV pushed the vanna zero up since 9:45 (the early sign the flip zone is moving up); <b>ON the plan</b> (within a quarter of today&rsquo;s expected move) = the move so far is just the clock. The plan points are saved (sd_levels book 0dte_p945) so it can be scored. Display only.</dd>
           <dt>Book read (TEST, button next to Building)</dt><dd>One card under the map, built each morning from our <b>signed</b> position book. <b>Yellow pill</b> = the one contract dealers are most short and its share of their net short gamma (over 100% = everything else nets long; price near that strike matters more than usual). <b>Flip</b> = where the whole book (all expiries except tomorrow&rsquo;s) changes from short to long gamma, with the gap to VolSignals&rsquo; level when we have one (within 10 points = good). <b>Bar strip</b> = dealer gamma across price: red = their hedging speeds moves up, green = it slows them; dashed lines = 50 / 200-day averages, the flip (yellow), the biggest line and the biggest long strike; white = last close. Hover a line for its number. <b>Calm</b> (green pill) = after 1 pm today&rsquo;s options turned dealers from short to long gamma (customers sold them at the money) &mdash; expect a narrow afternoon; the score line says how often that held. <b>Fed</b> rows appear 5 sessions before a Fed day: what options price for the day vs how each 2026 Fed day moved (bar = move &divide; priced). Display only.</dd>
-          <dt>Middle panel with SPY or QQQ (TEST, 12/17)</dt><dd>Net dealer gamma at each strike, in dollars per 1% move, like Convex&rsquo;s gxoi chart: <b>green right</b> = dealers long gamma there (they damp moves), <b>red left</b> = short (they push moves). Worked out at the live price, so the strike next to price stands out. Yellow band = &plusmn;1 expected move (today&rsquo;s straddle); white line = price; dotted yellow = where the sign flips; <b>CW / PW</b> dashed lines = call and put walls (house rule). Buttons: <b>0DTE</b> or <b>+ next expiry</b>; <b>OI &middot; OI + vol &middot; Vol</b>. Hover a bar for calls / puts and contracts. SPX keeps the positions-by-strike view.</dd>
           <dt>Breakdown by strike</dt><dd>Replaced 12/14: the middle panel shows the positions by strike from the newest book (see Clean-up of 2026-12-14). The old strike breakdown and the text read are gone.</dd>
           <dt>Premium / AM</dt><dd>Draw the Premium page&rsquo;s lines, or the morning levels, on the maps.</dd>
           <dt>Charm / Vanna / Change</dt><dd>Right panel. <b>Charm</b> = dealer buying or selling from time passing. <b>Vanna</b> = what dealers do if volatility rises one point. <b>Change</b> = where gamma was added (orange) or removed (cyan) in the last 30 minutes; needs the Vol or OI + vol basis.</dd>
@@ -2087,8 +2086,7 @@ body.phone #tabDtrade .dtgrid{grid-template-columns:1fr}
         </dl>
 
         <h3 class="pg" id="h-exp">Exposure</h3>
-        <p class="what">Dealer exposure at each strike for today&rsquo;s expiry, about &plusmn;100 points around price.</p>
-        <p class="what"><b>TEST (12/17):</b> By index now has two extra rows of buttons. <b>Expiries</b>: 0DTE (today) &middot; 1DTE (the next listed expiry) &middot; Week (to this Friday; on a Friday to next Friday) &middot; All (every expiry to 31 days). <b>Basis</b>: OI (contracts open at the start of the day) &middot; OI + vol (plus today&rsquo;s volume) &middot; Vol (today&rsquo;s volume only, where today&rsquo;s action is). Gamma is worked out at the live price. <b>CW / PW</b> on the strike labels = call wall / put wall by the house rule: biggest call gamma &times; OI at or above price, biggest put gamma &times; OI at or below, on the expiries picked (always on OI). Dealers are assumed long calls / short puts &mdash; not measured.</p>
+        <p class="what">Dealer exposure at each strike around price. <b>By index</b> (12/17): pick the <b>expiries</b> &mdash; 0DTE (today) &middot; 1DTE (the next listed expiry) &middot; Week (to this Friday; on a Friday to next Friday) &middot; All (every expiry to 31 days) &mdash; and the <b>basis</b> &mdash; OI (contracts open at the start of the day) &middot; OI + vol (plus today&rsquo;s volume) &middot; Vol (today&rsquo;s volume only, where today&rsquo;s action is). Gamma is worked out at the live price. <b>CW / PW</b> on the strike labels = call wall / put wall by the house rule: biggest call gamma &times; OI at or above price, biggest put gamma &times; OI at or below, on the expiries picked (always on OI). Dealers are assumed long calls / short puts &mdash; not measured.</p>
         <figure class="hshot"><a href="help/exposure.webp" target="_blank" rel="noopener"><img src="help/exposure.webp" loading="lazy" alt="Exposure page"></a><figcaption>Real screen, Thu Nov 12, 12:06 ET: delta, gamma, open interest and vanna by strike for today&rsquo;s expiry; put side left, call side right.</figcaption></figure>
         <dl>
           <dt>Header</dt><dd>Call wall, put wall (rules in <a href="#h-walls">Walls</a>), net gamma (GEX) and net delta (DEX), and whether dealers are long or short gamma.</dd>
@@ -2272,6 +2270,7 @@ body.phone #tabDtrade .dtgrid{grid-template-columns:1fr}
           <dt>Colours by meaning</dt><dd>The SPX&middot;SPY&middot;QQQ line: red = short gamma / below the zero line / selling, green = long / above / buying, grey = split. Skew alerts: green = calls rich, purple = puts rich.</dd>
           <dt>House rule: correlation</dt><dd><b>High implied correlation = risk</b> (stocks moving together). The VIX regime board's COR1M / COR3M rows now read "risk when higher" (definition D20 in greeks/defs.py).</dd>
           <dt>Top bar: gamma box + VIX zone</dt><dd>After the Switches banner, one line: <b>Long / Short &gamma;</b> and the dealer gamma now for the symbol you picked (0DTE, OI + today's volume, naive sign, $bn per 1% move &mdash; the same number as the SPX&middot;SPY&middot;QQQ cards), tiny bars = that number at the end of each 30-minute block (filled while the page is open), arrow = change over the last 30 minutes. The Switches banner now starts with the <b>VIX zone</b>: calm under 22, fragile 22&ndash;32, stress over 32 (the VIX &gt; Read cut-offs).</dd>
+          <dt>Map middle panel with SPY or QQQ</dt><dd>Net dealer gamma at each strike, in dollars per 1% move, like Convex&rsquo;s gxoi chart: <b>green right</b> = dealers long gamma there (they damp moves), <b>red left</b> = short (they push moves). Worked out at the live price, so the strike next to price stands out. Yellow band = &plusmn;1 expected move (today&rsquo;s straddle); white line = price; dotted yellow = where the sign flips; <b>CW / PW</b> dashed lines = call and put walls (house rule). Buttons: <b>0DTE</b> or <b>+ next expiry</b>; <b>OI &middot; OI + vol &middot; Vol</b>. Hover a bar for calls / puts and contracts. SPX keeps the positions-by-strike view.</dd>
           <dt>Map middle panel</dt><dd>The text read is gone. Under the strike breakdown: <b>Positions by strike</b> from the newest book (test page feed, written each morning): today's expiry + the next, Blend view (dealers = &minus;customers + 0.3 &times; the unsigned OI on the usual side, matched call/put OI taken out first). Green / red = measured from the tape, grey = the unsigned part. Yellow dot = today's open, white line = live price. SPX only. One VS3D check so far.</dd>
           <dt>Premium lines</dt><dd>A small tile: 3 call columns then 3 put columns, the top 6 strikes a side by $ premium, two lines each (&ldquo;7,150C &middot; $4.2m bought&rdquo; / when it formed &middot; held or crossed). Solid edge = mostly bought, dashed = mostly sold. Click to open the strike.</dd>
           <dt>Density</dt><dd>Width: <b>Straddle</b> (default) &middot; <b>VIX</b> &middot; <b>Model-free</b> = the variance of every quoted 0DTE strike, VIX-style, no IV model (about 5% wider than the straddle on 12/14; the minute log holds ~41 strikes, so the wings are cut off). Scored each night against the straddle width (data/mf_width_score.json: how often the close lands inside 1 width, ideal 68%). The cone shows <b>today's straddle</b> (09:31 price &plusmn; the 09:31 ATM straddle, white dotted). Right side = one picture, <b>Where it closes</b>: the close-odds bars with the pin band and put shelf shaded, now, prev close, support and walls, and a <b>Time in the pin</b> bar. Engine, Pull, Export, Key readings, the charm panel and More detail are gone.</dd>
@@ -6043,7 +6042,7 @@ function greekColTG(kind, rows, S, ty, cm){ // greekCol with the C2 / D1 / D4 / 
    Close / 1DTE / Friday prediction: zero line nearest spot on the profile at the target (target close − 10 min);
      equal distance → the lower price; no zero line on the grid → null (a miss, never dropped).
    The scorer (score_test.py) only joins these frozen records to later prices. */
-const TG_SCORE_V="score-v1"; const TG_PAGE_V="test-2a43166f4b9f";
+const TG_SCORE_V="score-v1"; const TG_PAGE_V="test-d67c95ffb9ee";
 const TG_CFGS=[["off",{}],["smp",{sg:true,e2:true}],["d4",{d4:true}],["test",{sg:true,e2:true,d4:true}],["std",{sg:true,e2:true,d4:true,vc:true}],["bx",{sg:true,e2:true,d4:true,vc:true,bx:true}],["bxp1",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"p1"}],["bxwk",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"week"}],["bx0",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"0dte"}]];   /* 2026-12-17 night: bx = std + one-definition books (All); bxp1 / bxwk / bx0 = the 0+1, Week and 0DTE books */   // 2026-12-12: off = production (= "Original"); smp = Smile path; d4 = real 5-min charm; test = all candidates; 2026-12-13 std = the STANDARD map (all candidates + var clock)
 const TG_TEST_SET={sg:true,e2:true,d4:true,bx:true};   /* 2026-12-17 night: + BX books */   // what the one TEST switch turns on (plus the zero line and the New defs card)
 function tgGrid(S,pct,dp){ const out=[]; for(let p=Math.round(S*(1-pct)/dp)*dp;p<=S*(1+pct)+1e-9;p+=dp) out.push(+p.toFixed(4)); return out; }
@@ -6870,146 +6869,6 @@ function tgSdInit(){ const b=document.getElementById("tgSdBtn"); if(!b||b._sd) r
   b.addEventListener("click",()=>{ st.sdOn=!st.sdOn; save("tgSdOn",st.sdOn?"1":"0"); tgSdSync(); TG_SD.at=0; tgSdTick(); });
   tgSdSync(); setInterval(tgSdTick,60000); if(st.sdOn) tgSdTick(); }
 
-/* ── TEST 2026-12-17 (Mithil 13:46-13:59): SPY / QQQ strike view + Exposure expiry and basis choice ──────────────
-   Why: SPY 718 (27k OI, almost all puts) was the put edge of the 716-718 pin on Convex's gxoi panel but hard to see on
-   the cockpit. (1) Map middle panel: with SPY or QQQ picked it said "SPX only" -> now draws net gamma x contracts by
-   strike (Convex gxoi style), re-priced at the live price, centred on price, ±1 expected move shaded, call / put walls
-   labelled. (2) Exposure "By index" was today's expiry + start-of-day OI only -> pick the expiries (0DTE · 1DTE · Week ·
-   All 0-31 days) and the basis (OI · OI + vol · Vol). (3) Its put wall was "biggest positive net gamma below price";
-   now the house wall rule (greeks/wall_def.py): biggest CALL gamma x OI at or above price, biggest PUT gamma x OI at or
-   below, on the expiries picked. Source: book30_live.json (the same minute pull the By greek view reads; no new feed,
-   no vendor call); today's IV from live.json, other expiries the vendor IV re-timed (as exGreekCalc). Display only:
-   the MAP maths are not touched. Dealer sign = naive (dealers long calls, short puts), not cleared positioning. */
-const TGX_BOOKS={"0dte":"0DTE","1dte":"1DTE","week":"Week","all":"All (0–31 d)"}, TGX_BASIS={oi:"OI",oiv:"OI + vol",vol:"Vol"};
-const TGX={book:null,basis:null,mBook:null,mBasis:null};
-function tgxInit(){ if(TGX.book) return;
-  TGX.book=load("tgxBook","0dte"); if(!TGX_BOOKS[TGX.book]) TGX.book="0dte";
-  TGX.basis=load("tgxBasis","oi"); if(!TGX_BASIS[TGX.basis]) TGX.basis="oi";
-  TGX.mBook=load("tgxMBook","next"); if(!["0dte","next"].includes(TGX.mBook)) TGX.mBook="next";
-  TGX.mBasis=load("tgxMBasis","oi"); if(!TGX_BASIS[TGX.mBasis]) TGX.mBasis="oi"; }
-function tgxToday(){ try{ return liveClock().date; }catch(e){ return new Date().toISOString().slice(0,10); } }
-/* which listed expiries a choice covers: "0dte" today · "1dte" the next listed date · "next" today + the next date ·
-   "week" today to this Friday (on a Friday: to next Friday) · "all" 0-31 days */
-function tgxPick(exps,book){
-  const live=exps.filter(x=>x.dte>=0&&x.dte<=31), dates=[...new Set(live.map(x=>x.e))].sort(), today=tgxToday();
-  const nxt=dates.find(e=>e>today);
-  if(book==="0dte") return live.filter(x=>x.dte===0);
-  if(book==="1dte") return live.filter(x=>x.e===nxt);
-  if(book==="next") return live.filter(x=>x.dte===0||x.e===nxt);
-  if(book==="week"){ const wd=new Date(today+"T12:00:00Z").getUTCDay(); let f=(5-wd+7)%7; if(f===0) f=7; return live.filter(x=>x.dte<=f); }
-  return live; }
-/* per strike, on the picked expiries and basis: gamma $ per 1% (gc / gp), delta $ (dc / dp), contracts (qc / qp),
-   vanna $ per vol pt (vc / vp); walls on gamma x OI (house rule) over the whole strike range of those expiries */
-function tgxCalc(sym,book,basis,half){
-  const B=EXG.d&&EXG.d.syms&&EXG.d.syms[sym], L=st.live&&st.live[sym];
-  if(!B||!B.exps) return {err:"no 30-day book for "+sym+" yet (book30_live.json)"};
-  const S=(L&&L.spot)||B.spot; if(!(S>0)) return {err:"no price"};
-  const step=B.step||(sym==="SPX"?5:1), lo=S-half, hi=S+half, ts=(st.live&&st.live.ts)||EXG.d.ts, now=Date.parse(ts);
-  const ivm=new Map(((L&&L.rows)||[]).map(r=>[r.k,r])), T0=Math.max((L&&L.T_greeks)||0,10/525600), iv0=(L&&L.iv>0)?Math.min(L.iv,3):0.2;
-  const X=tgxPick(B.exps,book); if(!X.length) return {err:"no "+(TGX_BOOKS[book]||book)+" expiry in the book"};
-  const acc=new Map(), wk=new Map(), used=new Set();
-  for(const x of X){
-    let T, re=1;
-    if(x.dte===0) T=T0;
-    else { const tau=(Date.parse(x.exp_t||(x.e+"T16:00"))-now)/60000; if(!(tau>0)) continue; T=tau/525600; re=Math.sqrt(x.dte*1440/tau); }
-    used.add(x.e); const sT=Math.sqrt(T);
-    for(let i=0;i<x.k.length;i++){ const k=x.k[i], cO=x.cOI[i]||0, pO=x.pOI[i]||0, cV=x.cV[i]||0, pV=x.pV[i]||0;
-      const qc=basis==="oi"?cO:basis==="vol"?cV:cO+cV, qp=basis==="oi"?pO:basis==="vol"?pV:pO+pV;
-      if(!cO&&!pO&&!qc&&!qp) continue;
-      let sg;
-      if(x.dte===0){ const r=ivm.get(k); const ci=r&&r.cIV>0?r.cIV:0, pi=r&&r.pIV>0?r.pIV:0; sg=k>=S?(ci||pi):(pi||ci); if(!(sg>0)) sg=iv0; }
-      else { const ci=x.cIVv[i]||0, pi=x.pIVv[i]||0, v=k>=S?(ci||pi):(pi||ci); sg=v>0?v*re:0; }
-      if(!(sg>0)) continue; sg=Math.min(3,Math.max(0.02,sg));
-      const d1=(Math.log(S/k)+0.5*sg*sg*T)/(sg*sT), ph=trPhi(d1), gx=ph/(S*sg*sT);
-      const w=wk.get(k)||{c:0,p:0}; w.c+=gx*cO; w.p+=gx*pO; wk.set(k,w);   // walls: gamma x OI, house rule
-      if(k<lo-1e-9||k>hi+1e-9) continue;
-      let a=acc.get(k); if(!a){ a={k,gc:0,gp:0,dc:0,dp:0,qc:0,qp:0,vc:0,vp:0}; acc.set(k,a); }
-      const g=gx*S*S*0.01*100, dc=trCdf(d1), v=-ph*(d1-sg*sT)/sg*0.01*S*100;
-      a.gc+=g*qc; a.gp-=g*qp; a.dc+=dc*S*100*qc; a.dp+=(dc-1)*S*100*qp; a.qc+=qc; a.qp+=qp; a.vc+=v*qc; a.vp-=v*qp; } }
-  const rows=[]; for(let k=Math.ceil((lo-1e-9)/step)*step;k<=hi+1e-9;k+=step){ const kk=+k.toFixed(4); rows.push(acc.get(kk)||{k:kk,gc:0,gp:0,dc:0,dp:0,qc:0,qp:0,vc:0,vp:0}); }
-  let cw=null,cwv=0,pw=null,pwv=0; for(const [k,o] of wk){ if(k>=S&&o.c>cwv){ cwv=o.c; cw=k; } if(k<=S&&o.p>pwv){ pwv=o.p; pw=k; } }
-  let flip=null; for(let i=1;i<rows.length;i++){ const a=rows[i-1].gc+rows[i-1].gp, b=rows[i].gc+rows[i].gp;
-    if(a&&b&&Math.sign(a)!==Math.sign(b)){ const z=rows[i-1].k+(rows[i].k-rows[i-1].k)*(-a)/(b-a); if(flip==null||Math.abs(z-S)<Math.abs(flip-S)) flip=z; } }
-  const em=(L&&L.straddle>0)?L.straddle:S*((L&&L.iv>0)?L.iv:0.2)*Math.sqrt(T0);
-  return {S,step,rows,cw,pw,flip,em,exps:[...used].sort()}; }
-function tgxSeg(attr,opts,cur){ return `<span class="tgxseg">`+Object.entries(opts).map(([v,l])=>`<button data-${attr}="${v}" aria-pressed="${v===cur}" class="${v===cur?"active":""}">${l}</button>`).join("")+`</span>`; }
-function tgxK(k){ return k==null?"–":fmtN(k,Math.abs(k-Math.round(k))<1e-9?0:1); }
-function tgxLbl(e){ return e.slice(5).replace("-","/"); }
-
-/* (1) Map middle panel for SPY / QQQ: net gamma x contracts by strike, highest strike on top */
-function tgMpIdx(el){
-  tgxInit(); exFetch(EXG,"book30_live.json",60e3); const sym=st.sym, dp=sym==="SPX"?0:2;
-  const bar=`<div class="mphd">${tgxSeg("tmb",{"0dte":"0DTE",next:"+ next expiry"},TGX.mBook)} ${tgxSeg("tms",TGX_BASIS,TGX.mBasis)}</div>`;
-  if(!EXG.d){ el.innerHTML=bar+`<div class="mpnote">${EXG.err?esc(EXG.err):"Loading the 30-day book …"}</div>`; return; }
-  const L=st.live&&st.live[sym], S0=(L&&L.spot)||0, half=Math.max(S0*0.012,(L&&L.straddle>0?L.straddle:0)*2.5);
-  const R=tgxCalc(sym,TGX.mBook,TGX.mBasis,half);
-  if(R.err){ el.innerHTML=bar+`<div class="mpnote">${esc(R.err)}</div>`; return; }
-  const A=[...R.rows].reverse(), net=r=>r.gc+r.gp;
-  const Wd=Math.max(260,el.clientWidth||320), rh=Math.max(9,Math.min(18,Math.floor(((el.clientHeight||520)-70)/A.length))), top=16, H=top+A.length*rh+22, Lx=52, mid=Lx+(Wd-Lx)/2, hf=(Wd-Lx)/2-8;
-  let mx=1; for(const r of A) mx=Math.max(mx,Math.abs(net(r))); const x=v=>mid+v/mx*hf;
-  const yAt=v=>{ const k0=A[0].k; return top+(k0-v)/R.step*rh+rh/2; };
-  let h="";
-  { const y1=yAt(R.S+R.em), y2=yAt(R.S-R.em); h+=`<rect x="${Lx}" y="${Math.max(top,y1).toFixed(1)}" width="${Wd-Lx}" height="${Math.max(0,Math.min(H-22,y2)-Math.max(top,y1)).toFixed(1)}" fill="#FFD23F" opacity=".07"><title>±1 expected move (today's straddle ${fmtN(R.em,2)})</title></rect>`; }
-  h+=`<line x1="${mid}" y1="${top-4}" x2="${mid}" y2="${H-18}" stroke="#30363d"/>`;
-  const every=R.step<5?(A.length>30?2:1):(A.length>30?20:10);
-  A.forEach((r,i)=>{ const y=top+i*rh, v=net(r), wall=r.k===R.cw?"CW":r.k===R.pw?"PW":"";
-    if(wall||Math.abs(Math.round(r.k/every)*every-r.k)<1e-9) h+=`<text x="${Lx-4}" y="${y+rh-2}" fill="${wall==="CW"?EX_UP:wall==="PW"?EX_DN:"#C9D3E0"}" font-size="${wall?12:11}" font-weight="${wall?700:400}" text-anchor="end">${wall?wall+" ":""}${fmtN(r.k,R.step<5?0:0)}</text>`;
-    if(v) h+=`<rect x="${Math.min(x(0),x(v)).toFixed(1)}" y="${y+1}" width="${Math.max(1,Math.abs(x(v)-x(0))).toFixed(1)}" height="${rh-2}" fill="${v>0?EX_UP:EX_DN}"><title>${sym} ${tgxK(r.k)}: net ${exUsd(v)} per 1% (calls ${exUsd(r.gc)} · puts ${exUsd(r.gp)}) · ${exCnt(r.qc)} calls / ${exCnt(r.qp)} puts</title></rect>`;
-    if(wall) h+=`<line x1="${Lx}" x2="${Wd}" y1="${y+rh/2}" y2="${y+rh/2}" stroke="${wall==="CW"?EX_UP:EX_DN}" stroke-dasharray="4 3" opacity=".8"/>`; });
-  { const y=yAt(R.S); h+=`<line x1="${Lx}" x2="${Wd}" y1="${y}" y2="${y}" stroke="#fff" stroke-width="1.5"/><text x="${Wd-14}" y="${y-3}" fill="#fff" font-size="12" text-anchor="end">now ${fmtN(R.S,dp)}</text>`; }
-  if(R.flip!=null&&R.flip>=A[A.length-1].k&&R.flip<=A[0].k){ const y=yAt(R.flip); h+=`<line x1="${Lx}" x2="${Wd}" y1="${y}" y2="${y}" stroke="#FFD23F" stroke-dasharray="2 3"/><text x="${Lx+3}" y="${y-3}" fill="#FFD23F" font-size="11">sign flips ${fmtN(R.flip,dp)}</text>`; }
-  h+=`<text x="${mid}" y="${H-5}" fill="#C9D3E0" font-size="11" text-anchor="middle">dealers short ← | → long gamma · biggest bar ${exUsd(mx)} per 1%</text>`;
-  const out=(k,t)=>k!=null&&(k>A[0].k||k<A[A.length-1].k)?` · ${t} ${tgxK(k)} (off chart)`:"";
-  el.innerHTML=bar+`<div class="mphd"><b>${sym}</b> net gamma × ${TGX_BASIS[TGX.mBasis]} · ${R.exps.map(tgxLbl).join(" + ")} · CW ${tgxK(R.cw)} · PW ${tgxK(R.pw)}${out(R.cw,"CW")}${out(R.pw,"PW")} <span style="color:#ffcc00">TEST</span></div><svg width="${Wd}" height="${H}" style="display:block">${h}</svg>`; }
-
-/* (2) Exposure "By index": same four columns, now with expiries + basis; walls by the house rule */
-function tgExIdx(){
-  tgxInit(); exFetch(EXG,"book30_live.json",60e3); const sym=st.sym, dp=sym==="SPX"?0:2;
-  const tog=`<button data-ex="total" aria-pressed="${exMode==="total"}">Total (call | put)</button><button data-ex="net" aria-pressed="${exMode==="net"}">Net</button>`
-    +`<span class="tgxsep"></span>`+tgxSeg("txb",TGX_BOOKS,TGX.book)+`<span class="tgxsep"></span>`+tgxSeg("txs",TGX_BASIS,TGX.basis);
-  exSet("exToggle",tog);
-  if(!EXG.d){ exSet("exHead",`<h2>Exposure Board — ${esc(sym)}</h2>`); exSet("exSummary",`<div class="exnote">${EXG.err?esc(EXG.err):"Loading the 30-day book …"}</div>`); exSet("exDesc",""); exSet("exButterfly",""); exSet("exFoot",""); return; }
-  const L=st.live&&st.live[sym], step=(EXG.d.syms&&EXG.d.syms[sym]&&EXG.d.syms[sym].step)||(sym==="SPX"?5:1);
-  const R=tgxCalc(sym,TGX.book,TGX.basis,20*step);
-  if(R.err){ exSet("exHead",`<h2>Exposure Board — ${esc(sym)}</h2>`); exSet("exSummary",`<div class="exnote">${esc(R.err)}</div>`); exSet("exDesc",""); exSet("exButterfly",""); exSet("exFoot",""); return; }
-  const rows=R.rows, gT=rows.reduce((a,r)=>a+r.gc+r.gp,0), dT=rows.reduce((a,r)=>a+r.dc+r.dp,0);
-  exSet("exHead",`<h2>Exposure Board — ${esc(sym)} @ ${fmtN(R.S,dp)} <span style="color:#ffcc00;font-size:14px">TEST</span></h2>`);
-  const lv=(l,v,c)=>`<div class="exlv"><span class="exlvlbl">${l}</span><span class="exlvval" style="color:${c}">${v}</span></div>`;
-  exSet("exSummary",`<div class="exlvl">${lv("Call wall",tgxK(R.cw),EX_UP)}${R.flip!=null?lv("Sign flips",fmtN(R.flip,dp),"#FFD23F"):""}${lv("Put wall",tgxK(R.pw),EX_DN)}${lv("Net gamma",exUsd(gT),gT>=0?EX_UP:EX_DN)}${lv("Net delta",exUsd(dT),dT>=0?EX_UP:EX_DN)}</div>`
-    +`<div style="text-align:center;font-size:14px;color:${gT>=0?EX_UP:EX_DN}">${gT>=0?"Long gamma — dealers damp moves":"Short gamma — dealers chase moves"}</div>`);
-  const qName=TGX.basis==="oi"?"Open interest":TGX.basis==="vol"?"Today's volume":"OI + today's volume";
-  exSet("exDesc",`<b>${TGX_BOOKS[TGX.book]}: ${R.exps.map(tgxLbl).join(", ")}</b> · <b>${qName}</b> · ${rows.length} strikes around ${fmtN(R.S,dp)}, every ${fmtN(step,0)} · gamma at the live price. `
-    +(exMode==="total"?`<b>Total</b>: puts left (red), calls right (green).`:`<b>Net</b>: calls + puts at each strike; right/green = dealers long, left/red = short.`)
-    +` Walls = biggest call gamma × OI at or above price / put gamma × OI at or below, on these expiries (house rule; always OI). Dealer side assumed (long calls, short puts), not measured. Description only.`);
-  const mk=r=>[r.k===R.cw?{c:EX_UP,t:"CW"}:null,r.k===R.pw?{c:EX_DN,t:"PW"}:null].filter(Boolean);
-  const cols=[["Delta ($)","dp","dc",exUsd],["Gamma ($ per 1%)","gp","gc",exUsd],[TGX.basis==="oi"?"Open interest":TGX.basis==="vol"?"Volume today":"OI + volume","qp","qc",exCnt],["Vanna ($ per vol pt)","vp","vc",exUsd]];
-  const near=rows.reduce((a,r)=>Math.abs(r.k-R.S)<Math.abs(a.k-R.S)?r:a,rows[0]).k;
-  let html="";
-  for(const [title,pk,ck,fmt] of cols){
-    const isQ=pk==="qp", nv=r=>isQ?r.qc-r.qp:r[ck]+r[pk];
-    const mx=Math.max(1e-12,...rows.map(r=>exMode==="net"?Math.abs(nv(r)):Math.max(Math.abs(r[pk]),Math.abs(r[ck]))));
-    let rh="";
-    for(const r of [...rows].reverse()){
-      let lp=0,rp=0,lv2="",rv2="";
-      if(exMode==="net"){ const v=nv(r); if(v<0){ lp=-v/mx*100; lv2=fmt(v); } else { rp=v/mx*100; rv2=v?fmt(v):""; } }
-      else { lp=Math.abs(r[pk])/mx*100; rp=Math.abs(r[ck])/mx*100; lv2=r[pk]?fmt(r[pk]):""; rv2=r[ck]?fmt(r[ck]):""; }
-      const m=mk(r), sp=r.k===near;
-      rh+=`<div class="bfrow${sp?" bfspot":""}"${m.length?` style="border-top:1px dashed ${m[0].c}"`:""} title="${esc(sym)} ${tgxK(r.k)}: calls ${fmt(r[ck])} · puts ${fmt(r[pk])}">`
-        +`<div class="bf-left">${lv2?`<span class="bfval">${lv2}</span>`:""}<div class="bfbar" style="width:${lp.toFixed(1)}%;background:${EX_DN}"></div></div>`
-        +`<div class="bf-strike"${m.length?` style="color:${m[0].c};font-weight:800"`:""}>${m.length?m.map(z=>z.t).join("/")+" ":""}${sp?"▶":""}${tgxK(r.k)}</div>`
-        +`<div class="bf-right"><div class="bfbar" style="width:${rp.toFixed(1)}%;background:${EX_UP}"></div>${rv2?`<span class="bfval">${rv2}</span>`:""}</div></div>`; }
-    const lab=exMode==="net"?["Negative","Positive"]:["Put","Call"];
-    html+=`<section class="exsec" style="position:relative;overflow:hidden"><div class="bfcol-title">${title}</div><div style="display:flex;justify-content:space-between;font-size:13px;color:#ddd;margin-bottom:4px"><span style="color:${EX_DN}">&larr; ${lab[0]}</span><span style="color:${EX_UP}">${lab[1]} &rarr;</span></div>${rh}</section>`; }
-  exSet("exButterfly",html);
-  exSet("exFoot",`30-day book ${esc((EXG.d.ts||"").slice(11,16))} ET · live price ${esc(((st.live&&st.live.ts)||"").slice(11,16))} ET · TEST view (production By index = 0DTE + OI only)`); }
-
-document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest("button[data-txb],button[data-txs],button[data-tmb],button[data-tms]"); if(!b) return; tgxInit();
-  if(b.dataset.txb){ TGX.book=b.dataset.txb; save("tgxBook",TGX.book); }
-  if(b.dataset.txs){ TGX.basis=b.dataset.txs; save("tgxBasis",TGX.basis); }
-  if(b.dataset.tmb){ TGX.mBook=b.dataset.tmb; save("tgxMBook",TGX.mBook); }
-  if(b.dataset.tms){ TGX.mBasis=b.dataset.tms; save("tgxMBasis",TGX.mBasis); }
-  if(b.dataset.txb||b.dataset.txs){ if(st.tab==="exposure") exRender(); } else { try{ mapPosRender(); }catch(err){ console.error(err); } } });
-
 /* ── TEST 2026-12-17 (Mithil 23:19-23:40): ONE DEFINITION FOR EVERY MAP BOOK ──────────────────────────────────────
    "0 DTE: OI for today and today volume with their own clock · 0+1DTE: both days OI, volume for today n tomorrow with
    each their own clock · week: OI up to Friday and volume up to Friday with each volume their own clock" ... "Build this
@@ -7817,7 +7676,8 @@ var MPOS={d:null,at:0,busy:false};
 function mapPosFetch(){ const now=Date.now(); if(MPOS.busy||now-MPOS.at<10*60e3) return; MPOS.busy=true; MPOS.at=now;
   fetch("test/pos_strikes.json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).then(j=>{ MPOS.busy=false; MPOS.d=j||{err:1}; if(st.tab==="map") mapPosRender(); }).catch(()=>{ MPOS.busy=false; MPOS.d={err:1}; }); }
 function mapPosRender(){
-  const el=document.getElementById("mapPos"); if(!el) return; if(st.sym!=="SPX"){ try{ tgMpIdx(el); }catch(e){ console.error(e); } return; }   /* TEST SX */ mapPosFetch(); const F=MPOS.d;
+  const el=document.getElementById("mapPos"); if(!el) return; if(st.sym!=="SPX"){ try{ mpIdxRender(el); }catch(e){ console.error(e); } return; }   // 2026-12-17 SPY / QQQ strike view
+  mapPosFetch(); const F=MPOS.d;
   if(!F){ el.innerHTML=`<div class="mpnote">Loading positions by strike…</div>`; return; }
   if(F.err||!F.rows||!F.expiries){ el.innerHTML=`<div class="mpnote">No positions feed (test/pos_strikes.json, written each morning).</div>`; return; }
   if(st.sym!=="SPX"){ el.innerHTML=`<div class="mpnote">Positions by strike: SPX only.</div>`; return; }
@@ -9500,9 +9360,149 @@ function exFarRender(){
   exSet("exFoot",`far_flow.json built ${esc(F.asof||"–")} ET · ${esc(F.rule||"")}`);
 }
 
+/* ── 2026-12-17 (Mithil 13:46-13:59), moved from the test cockpit (tg_spyx.js) to main 2026-12-21 ("yes"): SPY / QQQ Map
+   middle panel + Exposure "By index" expiries and basis ──────────────────────────────────────────────────────────────
+   Why: SPY 718 (put-heavy, the put edge of the 716-718 pin on Convex's gxoi panel) was hard to see. (1) Map middle panel
+   with SPY or QQQ picked (was "SPX only"): net gamma x contracts by strike at the live price, ±1 expected move shaded,
+   CW / PW labelled, 0DTE / + next expiry, OI / OI + vol / Vol. (2) Exposure By index: 0DTE · 1DTE · Week · All (0-31 d)
+   and OI · OI + vol · Vol (was today's expiry + start-of-day OI from live.json rows). (3) Walls by the house rule
+   (greeks/wall_def.py: biggest CALL gamma x OI at or above price, biggest PUT gamma x OI at or below, on the expiries
+   picked) - the old By index put wall was the biggest positive net gamma below price. Source: book30_live.json (the
+   minute pull By greek reads; no new feed, no vendor call); today's IV from live.json, later expiries the vendor IV
+   re-timed (as exGreekCalc). Display only: MAP maths untouched. Dealer sign = naive (long calls, short puts). */
+const EXI_BOOKS={"0dte":"0DTE","1dte":"1DTE","week":"Week","all":"All (0–31 d)"}, EXI_BASIS={oi:"OI",oiv:"OI + vol",vol:"Vol"};
+const EXI={book:null,basis:null,mBook:null,mBasis:null};
+function exiInit(){ if(EXI.book) return;
+  EXI.book=load("exiBook","0dte"); if(!EXI_BOOKS[EXI.book]) EXI.book="0dte";
+  EXI.basis=load("exiBasis","oi"); if(!EXI_BASIS[EXI.basis]) EXI.basis="oi";
+  EXI.mBook=load("exiMBook","next"); if(!["0dte","next"].includes(EXI.mBook)) EXI.mBook="next";
+  EXI.mBasis=load("exiMBasis","oi"); if(!EXI_BASIS[EXI.mBasis]) EXI.mBasis="oi"; }
+function exiToday(){ try{ return liveClock().date; }catch(e){ return new Date().toISOString().slice(0,10); } }
+/* which listed expiries a choice covers: "0dte" today · "1dte" the next listed date · "next" today + the next date ·
+   "week" today to this Friday (on a Friday: to next Friday) · "all" 0-31 days */
+function exiPick(exps,book){
+  const live=exps.filter(x=>x.dte>=0&&x.dte<=31), dates=[...new Set(live.map(x=>x.e))].sort(), today=exiToday();
+  const nxt=dates.find(e=>e>today);
+  if(book==="0dte") return live.filter(x=>x.dte===0);
+  if(book==="1dte") return live.filter(x=>x.e===nxt);
+  if(book==="next") return live.filter(x=>x.dte===0||x.e===nxt);
+  if(book==="week"){ const wd=new Date(today+"T12:00:00Z").getUTCDay(); let f=(5-wd+7)%7; if(f===0) f=7; return live.filter(x=>x.dte<=f); }
+  return live; }
+/* per strike, on the picked expiries and basis: gamma $ per 1% (gc / gp), delta $ (dc / dp), contracts (qc / qp),
+   vanna $ per vol pt (vc / vp); walls on gamma x OI (house rule) over the whole strike range of those expiries */
+function exiCalc(sym,book,basis,half){
+  const B=EXG.d&&EXG.d.syms&&EXG.d.syms[sym], L=st.live&&st.live[sym];
+  if(!B||!B.exps) return {err:"no 30-day book for "+sym+" yet (book30_live.json)"};
+  const S=(L&&L.spot)||B.spot; if(!(S>0)) return {err:"no price"};
+  const step=B.step||(sym==="SPX"?5:1), lo=S-half, hi=S+half, ts=(st.live&&st.live.ts)||EXG.d.ts, now=Date.parse(ts);
+  const ivm=new Map(((L&&L.rows)||[]).map(r=>[r.k,r])), T0=Math.max((L&&L.T_greeks)||0,10/525600), iv0=(L&&L.iv>0)?Math.min(L.iv,3):0.2;
+  const X=exiPick(B.exps,book); if(!X.length) return {err:"no "+(EXI_BOOKS[book]||book)+" expiry in the book"};
+  const acc=new Map(), wk=new Map(), used=new Set();
+  for(const x of X){
+    let T, re=1;
+    if(x.dte===0) T=T0;
+    else { const tau=(Date.parse(x.exp_t||(x.e+"T16:00"))-now)/60000; if(!(tau>0)) continue; T=tau/525600; re=Math.sqrt(x.dte*1440/tau); }
+    used.add(x.e); const sT=Math.sqrt(T);
+    for(let i=0;i<x.k.length;i++){ const k=x.k[i], cO=x.cOI[i]||0, pO=x.pOI[i]||0, cV=x.cV[i]||0, pV=x.pV[i]||0;
+      const qc=basis==="oi"?cO:basis==="vol"?cV:cO+cV, qp=basis==="oi"?pO:basis==="vol"?pV:pO+pV;
+      if(!cO&&!pO&&!qc&&!qp) continue;
+      let sg;
+      if(x.dte===0){ const r=ivm.get(k); const ci=r&&r.cIV>0?r.cIV:0, pi=r&&r.pIV>0?r.pIV:0; sg=k>=S?(ci||pi):(pi||ci); if(!(sg>0)) sg=iv0; }
+      else { const ci=x.cIVv[i]||0, pi=x.pIVv[i]||0, v=k>=S?(ci||pi):(pi||ci); sg=v>0?v*re:0; }
+      if(!(sg>0)) continue; sg=Math.min(3,Math.max(0.02,sg));
+      const d1=(Math.log(S/k)+0.5*sg*sg*T)/(sg*sT), ph=trPhi(d1), gx=ph/(S*sg*sT);
+      const w=wk.get(k)||{c:0,p:0}; w.c+=gx*cO; w.p+=gx*pO; wk.set(k,w);   // walls: gamma x OI, house rule
+      if(k<lo-1e-9||k>hi+1e-9) continue;
+      let a=acc.get(k); if(!a){ a={k,gc:0,gp:0,dc:0,dp:0,qc:0,qp:0,vc:0,vp:0}; acc.set(k,a); }
+      const g=gx*S*S*0.01*100, dc=trCdf(d1), v=-ph*(d1-sg*sT)/sg*0.01*S*100;
+      a.gc+=g*qc; a.gp-=g*qp; a.dc+=dc*S*100*qc; a.dp+=(dc-1)*S*100*qp; a.qc+=qc; a.qp+=qp; a.vc+=v*qc; a.vp-=v*qp; } }
+  const rows=[]; for(let k=Math.ceil((lo-1e-9)/step)*step;k<=hi+1e-9;k+=step){ const kk=+k.toFixed(4); rows.push(acc.get(kk)||{k:kk,gc:0,gp:0,dc:0,dp:0,qc:0,qp:0,vc:0,vp:0}); }
+  let cw=null,cwv=0,pw=null,pwv=0; for(const [k,o] of wk){ if(k>=S&&o.c>cwv){ cwv=o.c; cw=k; } if(k<=S&&o.p>pwv){ pwv=o.p; pw=k; } }
+  let flip=null; for(let i=1;i<rows.length;i++){ const a=rows[i-1].gc+rows[i-1].gp, b=rows[i].gc+rows[i].gp;
+    if(a&&b&&Math.sign(a)!==Math.sign(b)){ const z=rows[i-1].k+(rows[i].k-rows[i-1].k)*(-a)/(b-a); if(flip==null||Math.abs(z-S)<Math.abs(flip-S)) flip=z; } }
+  const em=(L&&L.straddle>0)?L.straddle:S*((L&&L.iv>0)?L.iv:0.2)*Math.sqrt(T0);
+  return {S,step,rows,cw,pw,flip,em,exps:[...used].sort()}; }
+function exiSeg(attr,opts,cur){ return `<span class="exiseg">`+Object.entries(opts).map(([v,l])=>`<button data-${attr}="${v}" aria-pressed="${v===cur}" class="${v===cur?"active":""}">${l}</button>`).join("")+`</span>`; }
+function exiK(k){ return k==null?"–":fmtN(k,Math.abs(k-Math.round(k))<1e-9?0:1); }
+function exiLbl(e){ return e.slice(5).replace("-","/"); }
+
+/* (1) Map middle panel for SPY / QQQ: net gamma x contracts by strike, highest strike on top */
+function mpIdxRender(el){
+  exiInit(); exFetch(EXG,"book30_live.json",60e3); const sym=st.sym, dp=sym==="SPX"?0:2;
+  const bar=`<div class="mphd">${exiSeg("tmb",{"0dte":"0DTE",next:"+ next expiry"},EXI.mBook)} ${exiSeg("tms",EXI_BASIS,EXI.mBasis)}</div>`;
+  if(!EXG.d){ el.innerHTML=bar+`<div class="mpnote">${EXG.err?esc(EXG.err):"Loading the 30-day book …"}</div>`; return; }
+  const L=st.live&&st.live[sym], S0=(L&&L.spot)||0, half=Math.max(S0*0.012,(L&&L.straddle>0?L.straddle:0)*2.5);
+  const R=exiCalc(sym,EXI.mBook,EXI.mBasis,half);
+  if(R.err){ el.innerHTML=bar+`<div class="mpnote">${esc(R.err)}</div>`; return; }
+  const A=[...R.rows].reverse(), net=r=>r.gc+r.gp;
+  const Wd=Math.max(260,el.clientWidth||320), rh=Math.max(9,Math.min(18,Math.floor(((el.clientHeight||520)-70)/A.length))), top=16, H=top+A.length*rh+22, Lx=52, mid=Lx+(Wd-Lx)/2, hf=(Wd-Lx)/2-8;
+  let mx=1; for(const r of A) mx=Math.max(mx,Math.abs(net(r))); const x=v=>mid+v/mx*hf;
+  const yAt=v=>{ const k0=A[0].k; return top+(k0-v)/R.step*rh+rh/2; };
+  let h="";
+  { const y1=yAt(R.S+R.em), y2=yAt(R.S-R.em); h+=`<rect x="${Lx}" y="${Math.max(top,y1).toFixed(1)}" width="${Wd-Lx}" height="${Math.max(0,Math.min(H-22,y2)-Math.max(top,y1)).toFixed(1)}" fill="#FFD23F" opacity=".07"><title>±1 expected move (today's straddle ${fmtN(R.em,2)})</title></rect>`; }
+  h+=`<line x1="${mid}" y1="${top-4}" x2="${mid}" y2="${H-18}" stroke="#30363d"/>`;
+  const every=R.step<5?(A.length>30?2:1):(A.length>30?20:10);
+  A.forEach((r,i)=>{ const y=top+i*rh, v=net(r), wall=r.k===R.cw?"CW":r.k===R.pw?"PW":"";
+    if(wall||Math.abs(Math.round(r.k/every)*every-r.k)<1e-9) h+=`<text x="${Lx-4}" y="${y+rh-2}" fill="${wall==="CW"?EX_UP:wall==="PW"?EX_DN:"#C9D3E0"}" font-size="${wall?12:11}" font-weight="${wall?700:400}" text-anchor="end">${wall?wall+" ":""}${fmtN(r.k,R.step<5?0:0)}</text>`;
+    if(v) h+=`<rect x="${Math.min(x(0),x(v)).toFixed(1)}" y="${y+1}" width="${Math.max(1,Math.abs(x(v)-x(0))).toFixed(1)}" height="${rh-2}" fill="${v>0?EX_UP:EX_DN}"><title>${sym} ${exiK(r.k)}: net ${exUsd(v)} per 1% (calls ${exUsd(r.gc)} · puts ${exUsd(r.gp)}) · ${exCnt(r.qc)} calls / ${exCnt(r.qp)} puts</title></rect>`;
+    if(wall) h+=`<line x1="${Lx}" x2="${Wd}" y1="${y+rh/2}" y2="${y+rh/2}" stroke="${wall==="CW"?EX_UP:EX_DN}" stroke-dasharray="4 3" opacity=".8"/>`; });
+  { const y=yAt(R.S); h+=`<line x1="${Lx}" x2="${Wd}" y1="${y}" y2="${y}" stroke="#fff" stroke-width="1.5"/><text x="${Wd-14}" y="${y-3}" fill="#fff" font-size="12" text-anchor="end">now ${fmtN(R.S,dp)}</text>`; }
+  if(R.flip!=null&&R.flip>=A[A.length-1].k&&R.flip<=A[0].k){ const y=yAt(R.flip); h+=`<line x1="${Lx}" x2="${Wd}" y1="${y}" y2="${y}" stroke="#FFD23F" stroke-dasharray="2 3"/><text x="${Lx+3}" y="${y-3}" fill="#FFD23F" font-size="11">sign flips ${fmtN(R.flip,dp)}</text>`; }
+  h+=`<text x="${mid}" y="${H-5}" fill="#C9D3E0" font-size="11" text-anchor="middle">dealers short ← | → long gamma · biggest bar ${exUsd(mx)} per 1%</text>`;
+  const out=(k,t)=>k!=null&&(k>A[0].k||k<A[A.length-1].k)?` · ${t} ${exiK(k)} (off chart)`:"";
+  el.innerHTML=bar+`<div class="mphd"><b>${sym}</b> net gamma × ${EXI_BASIS[EXI.mBasis]} · ${R.exps.map(exiLbl).join(" + ")} · CW ${exiK(R.cw)} · PW ${exiK(R.pw)}${out(R.cw,"CW")}${out(R.pw,"PW")}</div><svg width="${Wd}" height="${H}" style="display:block">${h}</svg>`; }
+
+/* (2) Exposure "By index": same four columns, now with expiries + basis; walls by the house rule */
+function exIdxRender(){
+  exiInit(); exFetch(EXG,"book30_live.json",60e3); const sym=st.sym, dp=sym==="SPX"?0:2;
+  const tog=`<button data-ex="total" aria-pressed="${exMode==="total"}">Total (call | put)</button><button data-ex="net" aria-pressed="${exMode==="net"}">Net</button>`
+    +`<span class="exisep"></span>`+exiSeg("txb",EXI_BOOKS,EXI.book)+`<span class="exisep"></span>`+exiSeg("txs",EXI_BASIS,EXI.basis);
+  exSet("exToggle",tog);
+  if(!EXG.d){ exSet("exHead",`<h2>Exposure Board — ${esc(sym)}</h2>`); exSet("exSummary",`<div class="exnote">${EXG.err?esc(EXG.err):"Loading the 30-day book …"}</div>`); exSet("exDesc",""); exSet("exButterfly",""); exSet("exFoot",""); return; }
+  const L=st.live&&st.live[sym], step=(EXG.d.syms&&EXG.d.syms[sym]&&EXG.d.syms[sym].step)||(sym==="SPX"?5:1);
+  const R=exiCalc(sym,EXI.book,EXI.basis,20*step);
+  if(R.err){ exSet("exHead",`<h2>Exposure Board — ${esc(sym)}</h2>`); exSet("exSummary",`<div class="exnote">${esc(R.err)}</div>`); exSet("exDesc",""); exSet("exButterfly",""); exSet("exFoot",""); return; }
+  const rows=R.rows, gT=rows.reduce((a,r)=>a+r.gc+r.gp,0), dT=rows.reduce((a,r)=>a+r.dc+r.dp,0);
+  exSet("exHead",`<h2>Exposure Board — ${esc(sym)} @ ${fmtN(R.S,dp)}</h2>`);
+  const lv=(l,v,c)=>`<div class="exlv"><span class="exlvlbl">${l}</span><span class="exlvval" style="color:${c}">${v}</span></div>`;
+  exSet("exSummary",`<div class="exlvl">${lv("Call wall",exiK(R.cw),EX_UP)}${R.flip!=null?lv("Sign flips",fmtN(R.flip,dp),"#FFD23F"):""}${lv("Put wall",exiK(R.pw),EX_DN)}${lv("Net gamma",exUsd(gT),gT>=0?EX_UP:EX_DN)}${lv("Net delta",exUsd(dT),dT>=0?EX_UP:EX_DN)}</div>`
+    +`<div style="text-align:center;font-size:14px;color:${gT>=0?EX_UP:EX_DN}">${gT>=0?"Long gamma — dealers damp moves":"Short gamma — dealers chase moves"}</div>`);
+  const qName=EXI.basis==="oi"?"Open interest":EXI.basis==="vol"?"Today's volume":"OI + today's volume";
+  exSet("exDesc",`<b>${EXI_BOOKS[EXI.book]}: ${R.exps.map(exiLbl).join(", ")}</b> · <b>${qName}</b> · ${rows.length} strikes around ${fmtN(R.S,dp)}, every ${fmtN(step,0)} · gamma at the live price. `
+    +(exMode==="total"?`<b>Total</b>: puts left (red), calls right (green).`:`<b>Net</b>: calls + puts at each strike; right/green = dealers long, left/red = short.`)
+    +` Walls = biggest call gamma × OI at or above price / put gamma × OI at or below, on these expiries (house rule; always OI). Dealer side assumed (long calls, short puts), not measured. Description only.`);
+  const mk=r=>[r.k===R.cw?{c:EX_UP,t:"CW"}:null,r.k===R.pw?{c:EX_DN,t:"PW"}:null].filter(Boolean);
+  const cols=[["Delta ($)","dp","dc",exUsd],["Gamma ($ per 1%)","gp","gc",exUsd],[EXI.basis==="oi"?"Open interest":EXI.basis==="vol"?"Volume today":"OI + volume","qp","qc",exCnt],["Vanna ($ per vol pt)","vp","vc",exUsd]];
+  const near=rows.reduce((a,r)=>Math.abs(r.k-R.S)<Math.abs(a.k-R.S)?r:a,rows[0]).k;
+  let html="";
+  for(const [title,pk,ck,fmt] of cols){
+    const isQ=pk==="qp", nv=r=>isQ?r.qc-r.qp:r[ck]+r[pk];
+    const mx=Math.max(1e-12,...rows.map(r=>exMode==="net"?Math.abs(nv(r)):Math.max(Math.abs(r[pk]),Math.abs(r[ck]))));
+    let rh="";
+    for(const r of [...rows].reverse()){
+      let lp=0,rp=0,lv2="",rv2="";
+      if(exMode==="net"){ const v=nv(r); if(v<0){ lp=-v/mx*100; lv2=fmt(v); } else { rp=v/mx*100; rv2=v?fmt(v):""; } }
+      else { lp=Math.abs(r[pk])/mx*100; rp=Math.abs(r[ck])/mx*100; lv2=r[pk]?fmt(r[pk]):""; rv2=r[ck]?fmt(r[ck]):""; }
+      const m=mk(r), sp=r.k===near;
+      rh+=`<div class="bfrow${sp?" bfspot":""}"${m.length?` style="border-top:1px dashed ${m[0].c}"`:""} title="${esc(sym)} ${exiK(r.k)}: calls ${fmt(r[ck])} · puts ${fmt(r[pk])}">`
+        +`<div class="bf-left">${lv2?`<span class="bfval">${lv2}</span>`:""}<div class="bfbar" style="width:${lp.toFixed(1)}%;background:${EX_DN}"></div></div>`
+        +`<div class="bf-strike"${m.length?` style="color:${m[0].c};font-weight:800"`:""}>${m.length?m.map(z=>z.t).join("/")+" ":""}${sp?"▶":""}${exiK(r.k)}</div>`
+        +`<div class="bf-right"><div class="bfbar" style="width:${rp.toFixed(1)}%;background:${EX_UP}"></div>${rv2?`<span class="bfval">${rv2}</span>`:""}</div></div>`; }
+    const lab=exMode==="net"?["Negative","Positive"]:["Put","Call"];
+    html+=`<section class="exsec" style="position:relative;overflow:hidden"><div class="bfcol-title">${title}</div><div style="display:flex;justify-content:space-between;font-size:13px;color:#ddd;margin-bottom:4px"><span style="color:${EX_DN}">&larr; ${lab[0]}</span><span style="color:${EX_UP}">${lab[1]} &rarr;</span></div>${rh}</section>`; }
+  exSet("exButterfly",html);
+  exSet("exFoot",`30-day book ${esc((EXG.d.ts||"").slice(11,16))} ET · live price ${esc(((st.live&&st.live.ts)||"").slice(11,16))} ET · a description, not a signal`); }
+
+document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest("button[data-txb],button[data-txs],button[data-tmb],button[data-tms]"); if(!b) return; exiInit();
+  if(b.dataset.txb){ EXI.book=b.dataset.txb; save("exiBook",EXI.book); }
+  if(b.dataset.txs){ EXI.basis=b.dataset.txs; save("exiBasis",EXI.basis); }
+  if(b.dataset.tmb){ EXI.mBook=b.dataset.tmb; save("exiMBook",EXI.mBook); }
+  if(b.dataset.tms){ EXI.mBasis=b.dataset.tms; save("exiMBasis",EXI.mBasis); }
+  if(b.dataset.txb||b.dataset.txs){ if(st.tab==="exposure") exRender(); } else { try{ mapPosRender(); }catch(err){ console.error(err); } } });
+
 function exRender(){
   exViewBar(); if(exView==="greek"){ exGreekRender(); return; } if(exView==="far"){ exFarRender(); return; }   // 2026-12-05
-  if(exView==="index"){ try{ tgExIdx(); }catch(e){ console.error(e); } return; }   // TEST SX
+  if(exView==="index"){ try{ exIdxRender(); }catch(e){ console.error(e); } return; }   // 2026-12-17 expiries + basis + house walls (old live.json view below kept as code only)
   const d=st.live&&st.live[st.sym];
   if(!d||!d.rows||!d.rows.length){
     exSet("exHead",`<h2>Exposure Board — ${esc(st.sym)}</h2>`);
