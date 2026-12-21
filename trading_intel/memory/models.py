@@ -1718,6 +1718,9 @@ class BreadthSnapshot(Base):
     # 2026-11-13 overnight (brief item 5): extra counts from the same constituent bars
     up_volume: Mapped[int | None] = mapped_column(BigInteger)
     down_volume: Mapped[int | None] = mapped_column(BigInteger)
+    # 2026-12-21 (0118): Lowry points, dollars gained by rising / lost by falling stocks (nyse, nasdaq, nyse_nasdaq rows)
+    points_gained: Mapped[float | None] = mapped_column(Float)
+    points_lost: Mapped[float | None] = mapped_column(Float)
     up4: Mapped[int | None] = mapped_column(Integer)
     down4: Mapped[int | None] = mapped_column(Integer)
     up25q: Mapped[int | None] = mapped_column(Integer)

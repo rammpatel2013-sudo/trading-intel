@@ -52,6 +52,7 @@ POSTS: tuple[Post, ...] = (
     P("day_plan_card", "SPX day plan card", "Our plan for the day as a picture, with what changed", J + "day_plan.py", "map", runs_in="day_plan, odte_card_report, letters_digest", sender="trading-intel plan"),
     P("vol_rolloff", "Vol-control roll-off", "Which day big old moves drop out, rough fund buying or selling, what turns it", J + "vol_rolloff.py", "map", runs_in="day_plan, vol_rolloff", sender="Vol-control roll-off"),
     P("bottom_watch", "SPX bottom watch", "Watch / wait / buy / cut, only on nights with an event", J + "bottom_watch.py", "signal", sender="SPX bottom watch"),
+    P("lowry", "NYSE panic or turn day", "Only on a 90% down day, or when the Lowry turn signal completes", J + "exchange_breadth.py", "signal", runs_in="exchange_breadth", sender="NYSE volume"),
     P("story", "Daily story read", "What happened, what is behind it, what to watch", J + "one_read.py", "internal", runs_in="one_read", sender="trading-intel story"),
     P("regime_strip", "Market regime score", "Credit / gamma / breadth / vol score, only when it changes", S + "safety_page.py", "internal", runs_in="safety_page", sender="Market regime"),
     P("day_loop", "SPX daily loop", "Tomorrow's plan, today's grade, what we learned", J + "day_loop.py", "internal", sender="SPX daily loop"),
@@ -138,7 +139,7 @@ POSTS: tuple[Post, ...] = (
     P("claude_note", "Notes Claude sends", "Sent on request from a chat", "trading_intel/mcp/telegram_tool.py", runs_in="Claude"),
     # ------------------------------------------------------------ listed only
     P("image_reads", "Reads of shared pictures", "Claude posts these by hand from a chat", "none (a chat)", "image-reads", runs_in="Claude", fixed=True),
-    P("discord_bot", "Stock-card bot", "Type a ticker, get its two pictures. It answers where you ask", S + "discord_bot.py", "stocks", runs_in="run_bot.sh", fixed=True),
+    P("discord_bot", "Stock-card bot", "Type a ticker for its pictures (options + VWAP), or swing for the VWAP list. It answers where you ask", S + "discord_bot.py", "stocks", runs_in="run_bot.sh", fixed=True),
 )
 BY_NAME = {p.post: p for p in POSTS}
 BY_SENDER = {p.sender: p.post for p in POSTS if p.sender}

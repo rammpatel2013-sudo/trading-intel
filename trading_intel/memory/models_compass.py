@@ -137,3 +137,13 @@ VN_FLOATS = ("vn_near", "vn_near_oi", "vn_z")
 for _c in VN_FLOATS:
     setattr(CompassDaily, _c, mapped_column(_c, Float, nullable=True))
 CompassDaily.vn_room = mapped_column("vn_room", Boolean, nullable=True)
+# 2026-12-21 (0118, anchored VWAP swing scan): written ONLY by scripts/stock_vwap.py (nightly, end of stock_feed) for every
+# stock with daily bars. Maths: market/avwap.py. av_ytd / av_high / av_low / av_vol = the average price paid since Jan 1 /
+# the 52-week high / the 6-month low / the 6-month biggest-volume day; av_state TURN / AT LINE / ABOVE / BELOW / MIXED;
+# av_n = rising lines the dip touched; av_stop; av_5up = 5-day average not falling. Descriptor, no edge in the 12/21 test.
+AV_FLOATS = ("av_ytd", "av_high", "av_low", "av_vol", "av_stop")
+for _c in AV_FLOATS:
+    setattr(CompassDaily, _c, mapped_column(_c, Float, nullable=True))
+CompassDaily.av_state = mapped_column("av_state", String(8), nullable=True)
+CompassDaily.av_n = mapped_column("av_n", Integer, nullable=True)
+CompassDaily.av_5up = mapped_column("av_5up", Boolean, nullable=True)

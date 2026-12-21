@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from datetime import date
 from itertools import pairwise
 
+from trading_intel.market.avwap import wavg
 from trading_intel.market.confluence_greeks import strike_for_delta
 
 DEFAULT_BETA_PTS = 2.0  # VIX points per 1% SPX drop (15-year check); a parameter
@@ -225,12 +226,7 @@ def swing_pivots(bars: Sequence[Bar], *, k: int = 5, lookback: int = 250) -> lis
 
 def anchored_vwap(bars: Sequence[Bar], anchor: date) -> float | None:
     """Volume-weighted typical price (H+L+C)/3 from ``anchor`` through the last bar."""
-    num = den = 0.0
-    for x in bars:
-        if x.d >= anchor and x.volume:
-            num += (x.high + x.low + x.close) / 3.0 * float(x.volume)
-            den += float(x.volume)
-    return num / den if den > 0 else None
+    return wavg((x.high, x.low, x.close, x.volume) for x in bars if x.d >= anchor)   # the house VWAP (avwap.py)
 
 
 def price_levels(

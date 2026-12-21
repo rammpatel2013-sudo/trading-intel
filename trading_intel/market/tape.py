@@ -10,6 +10,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from trading_intel.market.avwap import wavg
+
 
 @dataclass(frozen=True, slots=True)
 class Bar:
@@ -63,9 +65,7 @@ def cmf(bars: Sequence[Bar], n: int = 20) -> float | None:
 
 def anchored_vwap(bars: Sequence[Bar]) -> float | None:
     """VWAP of the typical price over ``bars`` (anchor = first bar)."""
-    num = sum((b.high + b.low + b.close) / 3 * b.volume for b in bars)
-    den = sum(b.volume for b in bars)
-    return num / den if den else None
+    return wavg((b.high, b.low, b.close, b.volume) for b in bars)      # the house VWAP (market/avwap.py)
 
 
 def volume_profile(bars: Sequence[Bar], *, bins: int = 24, value_area: float = 0.70

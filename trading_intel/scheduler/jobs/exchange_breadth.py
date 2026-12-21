@@ -20,6 +20,9 @@ study (batch5). ``--refetch`` pulls the full window for everyone (the old behavi
 DSM: chained on the 18:xx "breadth" task -> ``run_job.sh breadth exchange_breadth`` (no new task).
 Manual:  python -m trading_intel.scheduler.jobs.exchange_breadth [--days 5] [--backfill 260]
          bars only, one-time history (2026-12-02, stage scan): ... exchange_breadth --since 2023-01-01
+         Lowry points only, from the stored bars (one-time, 2026-12-21): ... exchange_breadth --points 2025-11-17
+2026-12-21: also points gained / lost, and the Lowry alert (market/lowry.py): one Discord post on a 90% down day or when
+the turn signal completes, nothing on any other night. Kept once per day in signals LOWRY_DAY.
 Descriptive only (rule 4).
 """
 from __future__ import annotations
@@ -240,11 +243,77 @@ def run(session: Session, settings: Settings, *, days: int = 5, backfill: int = 
         except Exception as exc:  # noqa: BLE001 - the small-cap rail never fails the exchange breadth run
             session.rollback()
             bound.warning("exchange_breadth.small_caps_failed", error=str(exc)[:160])
+    if written.get("nyse"):
+        try:
+            written["lowry"] = lowry_alert(session, settings, today)
+        except Exception as exc:  # noqa: BLE001 - the alert never fails the breadth run
+            session.rollback()
+            bound.warning("exchange_breadth.lowry_failed", error=str(exc)[:160])
     last = {g: agg[g][max(agg[g])] for g in agg if agg[g]}
     bound.info("exchange_breadth.done", universe=len(uni), with_bars=got, written=written, pulls=pulls,
                latest={g: {k: last[g].get(k) for k in ("advancers", "decliners", "new_highs", "new_lows")}
                        for g in last})
     return {"universe": len(uni), "with_bars": got, "written": written, "pulls": pulls}
+
+
+def lowry_days(session: Session, end: date, n: int = 60) -> list[dict]:
+    from trading_intel.market import lowry
+
+    b = BreadthSnapshot
+    q = (select(b.ts, b.up_volume, b.down_volume, b.points_gained, b.points_lost)
+         .where(b.source == "nyse", b.ts <= end).order_by(b.ts.desc()).limit(n))
+    return lowry.days([dict(r._mapping) for r in session.execute(q)][::-1])
+
+
+def lowry_alert(session: Session, settings: Settings, today: date) -> str:
+    """Post today's Lowry event once. '' on a normal night."""
+    from datetime import datetime, time
+
+    from trading_intel.market import lowry
+    from trading_intel.memory.models import Signal
+    from trading_intel.posts import deliver
+
+    ds = lowry_days(session, today)
+    e = lowry.on(ds, today)
+    if not e:
+        return ""
+    ts = datetime.combine(today, time(16, 0))
+    row = session.execute(select(Signal).where(Signal.signal_type == "LOWRY_DAY", Signal.symbol == "NYSE", Signal.ts == ts)).scalar_one_or_none()
+    if row is None:
+        d = ds[-1]
+        row = Signal(ts=ts, symbol="NYSE", signal_type="LOWRY_DAY", confidence=None,
+                     payload={"kind": e["kind"], "how": e["how"], "panic": str(e["panic"]), "vol": round(d["vol"], 4), "pts": round(d["pts"], 4)})
+        session.add(row)
+        session.commit()
+    if not (row.payload or {}).get("posted") and deliver.send("lowry", lowry.text(e, ds[-1]), settings=settings):
+        row.payload = {**(row.payload or {}), "posted": True}
+        session.commit()
+    return e["kind"]
+
+
+def fill_points(session: Session, uni: dict[str, str], since: date) -> dict:
+    """One-time back-fill of points_gained / points_lost from equity_bars. Fills only empty cells; no vendor bars."""
+    from sqlalchemy import update
+
+    from trading_intel.memory.models_equity import EquityBar
+
+    acc = xb.new_acc()
+    names = sorted(uni)
+    want = [d for (d,) in session.execute(select(BreadthSnapshot.ts).where(BreadthSnapshot.source == "nyse", BreadthSnapshot.ts >= since))]
+    for i in range(0, len(names), CHUNK):
+        by: dict[str, list] = {}
+        for r in session.execute(select(EquityBar.symbol, EquityBar.date, EquityBar.high, EquityBar.low, EquityBar.close, EquityBar.volume)
+                                 .where(EquityBar.symbol.in_(names[i:i + CHUNK]), EquityBar.date >= since - timedelta(days=10))):
+            by.setdefault(r.symbol, []).append(r)
+        for sym, rs in by.items():
+            xb.fold(acc, xb.per_symbol(_bar_dicts(rs), want), uni[sym])
+    n = 0
+    for group, rows in xb.finalize(acc).items():
+        for d, r in rows.items():
+            n += session.execute(update(BreadthSnapshot).where(BreadthSnapshot.ts == d, BreadthSnapshot.source == group, BreadthSnapshot.points_gained.is_(None))
+                                 .values(points_gained=r["points_gained"], points_lost=r["points_lost"])).rowcount
+    session.commit()
+    return {"points_rows": n}
 
 
 def backfill_history(session: Session, client, uni: dict[str, str], since: date,  # noqa: ANN001
@@ -314,9 +383,20 @@ def main() -> None:
     ap.add_argument("--no-store", action="store_true", help="do not use / fill equity_bars (pre-batch5 path)")
     ap.add_argument("--since", type=date.fromisoformat,
                     help="bars only: back-fill every name's history to this date (e.g. 2023-01-01), no breadth")
+    ap.add_argument("--points", type=date.fromisoformat, help="fill empty Lowry points since this date from the stored bars")
     a = ap.parse_args()
     settings = get_settings()
     with make_session_factory(settings)() as session:
+        if a.points:
+            from trading_intel.clients.cvforge import CVForgeClient
+            from trading_intel.market import lowry
+
+            print(fill_points(session, universe(CVForgeClient(settings, timeout=60.0)), a.points))
+            ds = lowry_days(session, eastern_today(), 300)
+            for d in ds[-8:]:
+                print(d["day"], f"up volume {100 * d['vol']:.0f}%", f"up points {100 * (d['pts'] or 0):.0f}%")
+            print("lowry events:", [(str(e["day"]), e["kind"]) for e in lowry.events(ds)])
+            return
         if a.since:
             from trading_intel.clients.cvforge import CVForgeClient
 

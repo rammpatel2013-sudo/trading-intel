@@ -6,6 +6,8 @@ about 1,900 + 3,400 names. Per session and per group (nyse / nasdaq / nyse_nasda
 
     advancers / decliners      close vs the prior close
     up_volume / down_volume    the session volume of advancing / declining stocks
+    points_gained / points_lost  dollars gained by the rising / lost by the falling stocks (Lowry's second half,
+                               2026-12-21); prices of $5,000+ and 60%+ jumps left out, one name would drown the rest
     up4 / down4                stocks up / down 4%+ on the day
     new_highs / new_lows       high >= the highest high of the prior 251 sessions (low <= lowest low);
                                names with fewer than 200 prior sessions are not counted (no 52-week history)
@@ -24,6 +26,7 @@ from typing import Any, Iterable
 
 GROUPS = ("nyse", "nasdaq", "nyse_nasdaq")
 LOOKBACK = 251      # prior sessions for a 52-week high / low
+MAX_PX, MAX_JUMP = 5000.0, 0.60     # points only: BRK-A-size prices and split glitches
 MIN_HISTORY = 200   # prior sessions needed before a name counts for highs / lows
 
 
@@ -52,6 +55,8 @@ def per_symbol(bars: list[dict], days: Iterable[date]) -> dict[date, dict[str, A
         if i == 0 or d not in want or pd.isna(chg.iat[i]):
             continue
         row: dict[str, Any] = {"chg": float(chg.iat[i]), "vol": float(v.iat[i])}
+        if c.iat[i] < MAX_PX and abs(chg.iat[i]) < MAX_JUMP:
+            row["pts"] = float(c.iat[i] - c.iat[i - 1])
         if not pd.isna(prior_hi.iat[i]):
             row["hi52"] = bool(h.iat[i] >= prior_hi.iat[i])
             row["lo52"] = bool(lo.iat[i] <= prior_lo.iat[i])
@@ -81,6 +86,9 @@ def fold(acc: dict, by_day: dict[date, dict[str, Any]], ex: str | None) -> None:
             elif r["chg"] < 0:
                 a["dec"] += 1
                 a["downv"] += r["vol"]
+            p = r.get("pts", 0.0)
+            a["ptsup"] += max(p, 0.0)
+            a["ptsdn"] += max(-p, 0.0)
             a["up4"] += r["chg"] >= 0.04
             a["down4"] += r["chg"] <= -0.04
             if "hi52" in r:
@@ -103,6 +111,7 @@ def finalize(acc: dict) -> dict[str, dict[date, dict[str, Any]]]:
             out[g][d] = {
                 "advancers": adv, "decliners": dec, "net_adv": adv - dec,
                 "up_volume": int(a["upv"]), "down_volume": int(a["downv"]),
+                "points_gained": round(a["ptsup"], 2), "points_lost": round(a["ptsdn"], 2),
                 "up4": int(a["up4"]), "down4": int(a["down4"]),
                 "new_highs": int(a["nh"]), "new_lows": int(a["nl"]),
                 "pct_above_50": round(100 * a["a50"] / a["n50"]) if a["n50"] else None,

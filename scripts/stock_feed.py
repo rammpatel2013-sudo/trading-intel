@@ -815,6 +815,14 @@ def main() -> int:
         print(f"stock_feed.vn_backfill rows={n}", flush=True)
         return 0
     idx = build(sf, day, h4=not a.no_h4, symbols=syms, limit=a.limit)
+    if not (a.ai or syms or a.limit):      # 2026-12-21: the VWAP swing columns for every stock, off the bars just stored
+        try:
+            sys.path.insert(0, str(HERE))
+            import stock_vwap
+
+            stock_vwap.scan(sf, date.fromisoformat(idx["asof"]))
+        except Exception as exc:  # noqa: BLE001 - the Stock tab files are already written
+            print(f"stock_feed.vwap_failed {type(exc).__name__}: {str(exc)[:200]}", flush=True)
     if a.ai:
         names = [x.strip().upper() for x in a.symbols.split(",")] if a.symbols else idx["ai_names"]
         n = ai_reads(sf, names, date.fromisoformat(idx["asof"]))

@@ -19,6 +19,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from trading_intel.market.avwap import wavg
 from trading_intel.prices.technicals import ema, rsi, sma
 
 TF_WEIGHTS = {"4h": 0.50, "d": 0.35, "w": 0.15}
@@ -102,10 +103,8 @@ def swing(daily: pd.DataFrame, *, high_lookback: int = 30, low_lookback: int = 4
     av = None
     if "v" in d.columns:
         seg = d.loc[lo_ix:]
-        tp = (seg["h"] + seg["l"] + seg["c"]) / 3.0
-        vol = seg["v"].astype(float)
-        if vol.sum() > 0:
-            av = round(float((tp * vol).sum() / vol.sum()), 2)
+        v = wavg(zip(seg["h"], seg["l"], seg["c"], seg["v"].fillna(0), strict=True))      # the house VWAP (market/avwap.py)
+        av = round(v, 2) if v is not None else None
     return Swing(lo, hi, lo_ix, hi_ix, fibs, av)
 
 

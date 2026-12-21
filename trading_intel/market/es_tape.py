@@ -22,6 +22,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 
+from trading_intel.market.avwap import wavg
+
 STEP = {"ES": 1.0, "NQ": 5.0}          # profile bin size, index points
 MAX_JUMP = 25_000                      # contracts in one update; more = contract switch / reset -> not counted
 RTH_OPEN, RTH_CLOSE = time(9, 30), time(16, 0)
@@ -160,14 +162,8 @@ def value_area(prof: Mapping[float, float], step: float, pct: float = 0.70) -> t
 
 def vwap(bars: Iterable[Mapping]) -> float | None:
     """Volume-weighted average of each bar's typical price (high + low + close) / 3."""
-    num = den = 0.0
-    for b in bars:
-        v, h, lo, c = b.get("volume") or 0, b.get("high"), b.get("low"), b.get("close")
-        if not v or h is None or lo is None or c is None:
-            continue
-        num += (h + lo + c) / 3.0 * v
-        den += v
-    return round(num / den, 2) if den > 0 else None
+    v = wavg((b.get("high"), b.get("low"), b.get("close"), b.get("volume")) for b in bars)   # market/avwap.py
+    return round(v, 2) if v is not None else None
 
 
 def opening_range(bars: Sequence[Mapping], start: datetime, minutes: int = 30) -> dict | None:
