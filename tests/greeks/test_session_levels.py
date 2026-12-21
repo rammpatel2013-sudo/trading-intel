@@ -184,3 +184,63 @@ def test_no_chain_or_broken_table_never_raises(s):
 def test_price_ladder_scales_with_the_price():
     assert ladder_step(7301) == 25.0 and ladder_step(727) == 2.5 and ladder_step(678) == 2.5
     assert len(spot_ladder(727.33)) > 60 and spot_ladder(7376.86)[1] - spot_ladder(7376.86)[0] == 25.0
+
+
+def _rows(price: float, at: datetime, exps, source: str = "convex_am") -> list[dict]:
+    """One chain quoted while the index trades at ``price`` (open interest placed around 7,200)."""
+    ks = np.arange(6400.0, 8000.0, 10.0)
+    out = []
+    for e in exps:
+        t = cb.years(at, cb.settle_dt(e, False))
+        f = price * math.exp(0.0375 * t)
+        iv = np.full(len(ks), 0.14)
+        for cp in ("C", "P"):
+            px = cb.b76(f, ks, iv, t, np.full(len(ks), cp == "C"))
+            out += [{"expiry": e, "strike": float(k), "cp": cp, "oi": _oi(k, 7200.0, cp, e),
+                     "bid": p * 0.99 if p >= 0.05 else None, "ask": p * 1.01 if p >= 0.05 else None,   # worthless: no quote
+                     "source": source, "iv": float(v)} for k, v, p in zip(ks, iv, px)]
+    return out
+
+
+@pytest.mark.parametrize("gap", [-0.02, -0.005, 0.005, 0.02])
+def test_overnight_gap_does_not_move_the_morning_flip(gap):
+    """2026-12-21: 08:35 quotes at +-2% against the prior close moved the flip by the same 2% (150 points)."""
+    at, exps = datetime(2026, 12, 18, 8, 35), (FRI, MON, date(2026, 12, 31), date(2027, 1, 15), date(2027, 3, 19))
+    flat = sl.price_books(_rows(7200.0, at, exps), 7200.0, at, FRI, 5.0)
+    moved = sl.price_books(_rows(7200.0 * (1 + gap), at, exps), 7200.0, at, FRI, 5.0)
+    for bk in ("0dte", "week", "all"):
+        assert abs(moved[bk]["gamma_flip"] - flat[bk]["gamma_flip"]) < 3.0
+
+
+def test_session_and_close_chains_are_not_shifted():
+    at = datetime(2026, 12, 18, 16)
+    rows = _rows(7230.0, at, (MON, date(2027, 1, 15)), "cvx_full")
+    sm = cb.build_smiles(rows, at)
+    assert sl._open_shift(sm, 7200.0, at, MON, sl.D.LAST_RESORT) == 1.0
+
+
+def test_far_expiries_from_the_morning_pull_follow_the_live_price():
+    """09:45 card: near expiries live at 7,340, far ones from 08:35 when price was 7,200."""
+    am, live = datetime(2026, 12, 18, 8, 35), datetime(2026, 12, 18, 9, 45)
+    near, far = (FRI, MON), (date(2027, 1, 15), date(2027, 3, 19))
+    truth = sl.price_books(_rows(7340.0, live, near + far), 7340.0, live, FRI, 5.0)["all"]["gamma_flip"]
+    mixed = _rows(7340.0, live, near) + _rows(7200.0, am, far)
+    got = sl.price_books(mixed, 7340.0, live, FRI, 5.0, late=(MON, 7200.0))["all"]["gamma_flip"]
+    assert abs(got - truth) < 3.0
+
+
+def test_rolloff_path_starts_at_the_stored_house_flip(s):
+    from trading_intel.greeks.rolloff_path import rolloff_path
+
+    _spot(s, "SPX", datetime(2026, 12, 18, 15), 7200.0)
+    at = datetime(2026, 12, 18, 16)
+    for r in _rows(7200.0, at, EXPS, "cvx_full"):
+        s.add(OiChainEod(symbol="SPX", ts=datetime(2026, 12, 18), source="cvx_full", expiry=r["expiry"], cp=r["cp"],
+                         strike=r["strike"], dte=1, oi=r["oi"], iv=r["iv"], bid_price=r["bid"], ask_price=r["ask"],
+                         gamma=0.0, gxoi=0.0, dxoi=0.0))
+    s.commit()
+    b = sl.next_book(s, "SPX")
+    p = rolloff_path(b["chain"], b["spot"], FRI)
+    want = sl.rows_for(s, "SPX")[-1]["gamma_flip"]
+    assert p["steps"][0]["zero_line"] == pytest.approx(want, abs=0.02)
+    assert p["steps"][1]["zero_line"] is not None        # the later dates are priced the same way

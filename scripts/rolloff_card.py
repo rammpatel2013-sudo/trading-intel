@@ -12,7 +12,7 @@ bars + zero-line path cards per symbol stay on disk (reports/rolloff).
 Maths: ``trading_intel.greeks.rolloff_path`` (spot and IV held, clock
 moved to each expiry, naive dealer book - read timing and shape, not size).
 
-Reads only existing tables (oi_chain_eod via ``tenor_data.load_book``, greeks_snapshots spot, sd_levels,
+Reads only existing tables (oi_chain_eod via ``session_levels.next_book``, greeks_snapshots spot, sd_levels,
 squeezemetrics_daily). No table, no new
 DSM task: chained on "TI desk brief" 19:00 (after squeezemetrics 18:xx).
 
@@ -58,19 +58,12 @@ POS, NEG, VPOS, VNEG, GOLD = (
 
 # ---------------------------------------------------------------- inputs
 def load_books(session: Any, symbols: tuple[str, ...], as_of: date | None) -> dict[str, Any]:
-    """{SYM: {"ts", "spot", "chain" (DataFrame)}} from the newest close book on/before ``as_of``."""
-    from trading_intel.market import tenor_data as td
+    """{SYM: {"ts", "spot", "chain" (DataFrame)}} from the newest chain on/before ``as_of``: the every-expiry chain
+    priced the house way (2026-12-21, greeks/session_levels), so "now" IS the stored house flip."""
+    from trading_intel.greeks.session_levels import next_book
 
-    out: dict[str, Any] = {}
-    for sym in symbols:
-        ts = td.latest_book_ts(session, sym, as_of)
-        if ts is None:
-            continue
-        day = ts.date() if isinstance(ts, datetime) else ts
-        spot = td.spot_on(session, sym, day)
-        if spot:
-            out[sym] = {"ts": ts, "spot": spot, "chain": td.load_book(session, sym, ts)}
-    return out
+    got = {sym: next_book(session, sym, as_of) for sym in symbols}
+    return {sym: b for sym, b in got.items() if b}
 
 
 def load_squeeze(session: Any) -> dict[str, Any] | None:
@@ -228,29 +221,29 @@ def _p(x: float | None, spot: float) -> str:
 
 
 # Where price opened vs the gamma zero line made before the open, and what the session did.
-# Walk-forward test 2026-12-19 (doc claude/zero-line-history-20261219.md): SPX 08:35 books 2026-07-28 -> 12-18,
-# 100 sessions; "normal move" = one day's expected move; trend day = next_day_call.trend_day (TTWD strict, base 11%).
+# Walk-forward test, re-run 2026-12-21 with each expiry on its own forward (the line sits ~12 pts lower; before:
+# 11/26, 8/45, 20/0): SPX 08:35 books 2026-07-28 -> 12-18, 100 sessions; "normal move" = one day's expected move; trend day = next_day_call.trend_day (TTWD strict, base 11%).
 ZONES = {
     "above": {
         "head": "No clear edge",
         "trend": 11,
-        "tag": 26,
-        "n": 38,
-        "say": "above the line: no edge seen - trend day 11%, line re-tested 26% of days",
+        "tag": 33,
+        "n": 45,
+        "say": "above the line: no edge seen - trend day 11%, line re-tested 33% of days",
     },
     "near": {
         "head": "Quieter day more likely",
-        "trend": 8,
-        "tag": 45,
-        "n": 40,
-        "say": "within 1 normal move under the line: trend day 8%, price tagged the line 45% of days",
+        "trend": 6,
+        "tag": 53,
+        "n": 34,
+        "say": "within 1 normal move under the line: trend day 6%, price tagged the line 53% of days",
     },
     "far": {
         "head": "Trend day risk x2",
-        "trend": 20,
+        "trend": 21,
         "tag": 0,
-        "n": 21,
-        "say": "more than 1 normal move under the line: trend day 20%, the line was never reached",
+        "n": 20,
+        "say": "more than 1 normal move under the line: trend day 21%, the line was never reached",
     },
     "none": {
         "head": "One side all the way",
@@ -787,8 +780,11 @@ def render_watch(sym: str, p: dict[str, Any], path: Path, sq: dict[str, Any] | N
     py = y(spot)
     dr.polygon([(bx0 - 22, py - 16), (bx0 - 22, py + 16), (bx0 + 4, py)], fill=TEXT)
     dr.line((bx0, py, bx1, py), fill=TEXT, width=4)
+    ly = py  # the price label moves off the gamma line's label when the two are close
+    if z is not None and abs(y(z) - py) < 38:
+        ly = y(z) + (38 if py > y(z) else -38)
     dr.text(
-        (bx1 + 20, py + (18 if z is not None and abs(y(z) - py) < 40 and py > y(z) else -18)),
+        (bx1 + 20, ly - 18),
         f"price {_p(spot, spot)}",
         font=lab,
         fill=TEXT,

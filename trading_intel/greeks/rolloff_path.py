@@ -5,7 +5,10 @@ Alphatica "SPY Quarterly OPEX Gamma Decay" chart: surviving net gamma after each
 
 For each step date D (an expiry date) the value is the book that is still alive after D's close:
 every contract with expiry > D, priced at the SAME spot, each strike keeping its stored IV (sticky
-strike), with the clock moved to D (time to expiry = expiry - D), the VolSignals 12/17 method. The
+strike), with the clock moved to D (time to expiry = expiry - D), the VolSignals 12/17 method. 2026-12-21: each expiry
+is priced off its OWN forward (columns ``fwd`` + ``rate`` from session_levels.legs_frame), and the forward runs back
+to spot as the clock moves on; before, every expiry used today's cash price, which put the 12/18 SPX zero line at
+7,316 against the house 7,299. Tables without those columns keep the plain spot price. The
 first bar ("now") is the whole live book on the book day.
 
     gamma$ = sign * gamma * oi * 100 * S^2 * 0.01   -> $bn of delta per 1% move
@@ -43,6 +46,7 @@ from trading_intel.greeks.defs import (
 MULT = 100.0
 NEAR_DAYS = 14
 HORIZON_MIN_DAYS = 20
+REACH = 0.16  # a full chain has strikes from 200 to 12,000: look for the zero line within 16% of price
 DISCLAIMER = "naive dealer book (dealers long calls, short puts) - read timing and shape, not size"
 
 
@@ -87,22 +91,35 @@ def _prepare(chain: pd.DataFrame, book_day: date) -> pd.DataFrame:
     return df.reset_index(drop=True)
 
 
-def _book(df: pd.DataFrame, spot: float, clock: date) -> Book:
+def _book(df: pd.DataFrame, spot: float, clock: date, book_day: date) -> Book:
     """House flip-engine book (defs D1/D6) as it stands at ``clock``'s close.
 
-    T = minutes to each expiry's settlement, each strike keeps its own IV, carry left out
-    (F = spot, r = 0), weight = open interest."""
+    T = minutes to each expiry's settlement (AM-settled ones at the open), each strike keeps its own IV, weight =
+    open interest. F = spot x (forward / spot at the book) ^ (time left / time then): same carry a year, less time.
+    No ``fwd`` column -> F = spot, r = 0."""
     asof = settlement_dt(clock)
-    t = np.array([years_to_settlement(e, asof) or np.nan for e in df["expiry"]], dtype=float)
+    am = df["am"].to_numpy(bool) if "am" in df else np.zeros(len(df), bool)
+    keys = list(zip(df["expiry"], am, strict=True))
+
+    def years(at: Any) -> np.ndarray:  # noqa: ANN401
+        got = {k: years_to_settlement(k[0], at, "AM" if k[1] else "PM") or np.nan for k in set(keys)}
+        return np.array([got[k] for k in keys], dtype=float)
+
+    t = years(asof)
     n = len(df)
+    fwd, rate = np.full(n, float(spot)), np.zeros(n)
+    if {"fwd", "rate"}.issubset(df.columns) and n:
+        left = np.ones(n) if clock == book_day else t / years(settlement_dt(book_day))
+        fwd = float(spot) * (df["fwd"].to_numpy(float) / float(spot)) ** left
+        rate = df["rate"].to_numpy(float)
     return Book.build(
         df["strike"].to_numpy(float),
         t,
         df["iv"].to_numpy(float),
         list(df["cp"].astype(str)),
         df["oi"].to_numpy(float),
-        np.full(n, float(spot)),
-        np.zeros(n),
+        fwd,
+        rate,
         spot,
         MULT,
     )
@@ -129,7 +146,7 @@ def _one_day_move(df: pd.DataFrame, spot: float) -> float:
     return expected_move(spot, iv, 1.0)
 
 
-def _state(df: pd.DataFrame, spot: float, clock: date, step: float) -> dict[str, Any]:
+def _state(df: pd.DataFrame, spot: float, clock: date, step: float, book_day: date) -> dict[str, Any]:
     """Gamma, vanna, zero line and most-short price of the book alive after ``clock``."""
     if df.empty:
         return {
@@ -141,11 +158,11 @@ def _state(df: pd.DataFrame, spot: float, clock: date, step: float) -> dict[str,
             "most_long": None,
             "em": None,
         }
-    b = _book(df, spot, clock)
+    b = _book(df, spot, clock, book_day)
     g = float(gex_at(b, spot, "gamma")[0])
     v = float(gex_at(b, spot, "vanna")[0])
     em = _one_day_move(df, spot)
-    fr = flip_scan(b, step, em) if em > 0 else None
+    fr = flip_scan(b, step, em, reach=REACH) if em > 0 else None
     off = fr.official if fr else None
     lv = max_abs_level(b, step, em) if em > 0 else {}
     return {
@@ -208,7 +225,7 @@ def rolloff_path(
         {
             "date": book_day.isoformat(),
             "label": "now",
-            **_state(df, spot, book_day, step),
+            **_state(df, spot, book_day, step, book_day),
             "expiring_contracts": 0.0,
             "is_monthly": False,
         }
@@ -219,7 +236,7 @@ def rolloff_path(
             {
                 "date": d.isoformat(),
                 "label": d.isoformat(),
-                **_state(alive, spot, d if move_clock else book_day, step),
+                **_state(alive, spot, d if move_clock else book_day, step, book_day),
                 "expiring_contracts": float(df.loc[df["expiry"] == d, "oi"].sum()),
                 "is_monthly": d == monthly_opex(d.year, d.month),
             }

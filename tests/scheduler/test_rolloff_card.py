@@ -95,7 +95,7 @@ def test_zone_buckets_by_normal_moves():
     assert m.zone(st, 7250.0) == "far"
     assert m.zone(st, 7320.0) == "above"
     assert m.zone({**st, "zero_line": None}, 7305.0) == "none"
-    assert m.ZONES["near"]["head"] == "Quieter day more likely" and m.ZONES["far"]["trend"] == 20
+    assert m.ZONES["near"]["head"] == "Quieter day more likely" and m.ZONES["far"]["trend"] == 21
 
 
 def test_minute_summary_counts_calm_and_crosses():

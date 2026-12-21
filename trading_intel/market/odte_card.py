@@ -207,12 +207,15 @@ def _house_switches(session: Session, sym: str, ts: datetime, bdt: datetime, spo
     chain (09:45) covers the near expiries; the later ones come from the stored chain."""
     try:
         ref = sl.chain_at(session, sym, ts, bdt if live_rows is None else cb.book_time("am", ts.date()))
-        rows, serves = sl.chain_rows(session, ref), ref.session
+        rows, serves, late = sl.chain_rows(session, ref), ref.session, None
         if live_rows is not None:
             last = max(r["expiry"] for r in live_rows)
+            fr = cb.front(cb.build_smiles(rows, ref.priced_at), ref.session)      # where price was at that pull
+            late = (last, float(fr.forward)) if fr is not None and fr.forward else None
             rows, serves = [*live_rows, *(r for r in rows if r["expiry"] > last)], bdt.date()
         books: dict[str, Any] = {}
-        got = sl.price_books(rows, spot, bdt, serves, sl.step_for(sym, spot), sl.curve_on(session, ts.date()), books)
+        got = sl.price_books(rows, spot, bdt, serves, sl.step_for(sym, spot), sl.curve_on(session, ts.date()), books,
+                             late)
         return {**got, "book": books["all"]} if "all" in got else None
     except Exception:  # noqa: BLE001 - the card keeps its own numbers rather than fail
         session.rollback()

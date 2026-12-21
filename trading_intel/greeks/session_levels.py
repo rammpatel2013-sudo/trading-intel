@@ -167,37 +167,91 @@ def _vendor_smile(rows: Iterable[dict[str, Any]]) -> tuple[np.ndarray, np.ndarra
     return ks, np.array([float(np.mean(by[k])) for k in ks])
 
 
-def price_books(rows: list[dict[str, Any]], spot: float, priced_at: datetime, serves: date, step: float,
-                curve: D.RateCurve = D.LAST_RESORT, keep: dict[str, D.Book] | None = None) -> dict[str, dict[str, Any]]:
-    """The calculation (pure). rows = expiry, strike, cp, oi, bid, ask, source, iv. {book: numbers}. ``keep`` (a dict)
-    receives the priced books, for a caller that also needs gamma at other prices (the 0DTE card)."""
-    legs, terms, used_vendor = {}, [], 0
+def _open_shift(smiles: dict, spot: float, priced_at: datetime, serves: date, curve: D.RateCurve) -> float:
+    """2026-12-21: before the open the quotes already carry the overnight move while ``spot`` is still the prior close.
+    A forward / spot ratio then holds the gap, not only the carry, and the flip came out wrong by the whole gap (36
+    mornings 10/26-12/18: median 35 SPX points, worst 176). The nearest expiry's own forward tells the move; every
+    forward is put back on the prior close. In the session quotes and spot are from the same minute: no shift."""
+    if priced_at.time() >= time(9, 30):
+        return 1.0
+    fr = cb.front(smiles, serves)
+    if fr is None or not fr.forward or abs(fr.forward / spot - 1.0) > 2 * SPOT_TOL:
+        return 1.0
+    return spot * math.exp(curve.rate(fr.t) * fr.t) / fr.forward
+
+
+def price_legs(rows: list[dict[str, Any]], spot: float, priced_at: datetime, serves: date,
+               curve: D.RateCurve = D.LAST_RESORT, late: tuple[date, float] | None = None,
+               ) -> tuple[dict[tuple[date, bool], list[tuple]], list[tuple[float, float]], int]:
+    """The ONE pricing of a stored chain: {(expiry, AM?): [(strikes, years, IVs, C / P, OI, forwards, rates)]}, the
+    ATM term structure and how many expiries fell back to the vendor IV. ``late`` = (day, spot then): expiries after
+    that day were quoted when spot was there (the 09:45 card adds the 08:35 far expiries)."""
+    legs: dict[tuple[date, bool], list[tuple]] = {}
+    terms: list[tuple[float, float]] = []
+    used_vendor = 0
     by_exp: dict[tuple[date, bool], list[dict]] = {}
     for r in rows:
         by_exp.setdefault((r["expiry"], str(r.get("source") or "").endswith("_set")), []).append(r)
-    for (exp, am), sm in cb.build_smiles(rows, priced_at).items():
+    smiles = cb.build_smiles(rows, priced_at)
+    shift = _open_shift(smiles, spot, priced_at, serves, curve)
+    for (exp, am), sm in smiles.items():
         if exp < serves or (am and exp <= serves):       # AM contracts settling at this session's open carry no hedge
             continue
         t = D.years_to_settlement(exp, priced_at, "AM" if am else "PM")
         if t is None:
             continue
         r = curve.rate(t)
-        fwd, ks, ivs = sm.forward, sm.strikes, sm.ivs
+        raw, ks, ivs = sm.forward, sm.strikes, sm.ivs
+        fwd = None if raw is None else raw * (spot / late[1] if late and exp > late[0] else shift)
         if fwd is None or abs(fwd / spot - 1.0) > SPOT_TOL * (1.0 + t):
-            fwd = spot * math.exp(r * t)
+            raw = fwd = spot * math.exp(r * t)
             ks = np.array([])
         if len(ks) < 5:                                  # no usable quotes on this expiry -> the vendor's IV, counted
             ks, ivs = _vendor_smile(by_exp[(exp, am)])
             if len(ks) < 5:
                 continue
             used_vendor += 1
-        terms.append((t, float(np.interp(fwd, ks, ivs))))
+        terms.append((t, float(np.interp(raw, ks, ivs))))
         for oi, cp in ((sm.oi_call, "C"), (sm.oi_put, "P")):
             k = np.array([x for x, v in oi.items() if v > 0])
             if len(k):
                 legs.setdefault((exp, am), []).append(
                     (k, np.full(len(k), t), np.interp(k, ks, ivs), [cp] * len(k), np.array([oi[x] for x in k]),
                      np.full(len(k), fwd), np.full(len(k), r)))
+    return legs, terms, used_vendor
+
+
+def legs_frame(legs: dict[tuple[date, bool], list[tuple]]) -> Any:  # noqa: ANN401
+    """The priced legs as a table (strike, cp, iv, oi, expiry, am, fwd, rate) for the roll-off path (rolloff_path)."""
+    import pandas as pd
+
+    out = [pd.DataFrame({"strike": k, "cp": cp, "iv": iv, "oi": np.asarray(oi, float), "expiry": exp, "am": am,
+                         "fwd": f, "rate": r})
+           for (exp, am), parts in legs.items() for k, _t, iv, cp, oi, f, r in parts]
+    return pd.concat(out, ignore_index=True) if out else pd.DataFrame(
+        columns=["strike", "cp", "iv", "oi", "expiry", "am", "fwd", "rate"])
+
+
+def next_book(session: Any, symbol: str, as_of: date | None = None) -> dict[str, Any] | None:  # noqa: ANN401
+    """The newest stored chain priced the house way: {"ts", "spot", "chain" (legs_frame)}. Same legs as the stored
+    flips, so a roll-off path that starts here starts at the house flip."""
+    ref = newest_chain(session, symbol, as_of)
+    spot = chain_spot(session, ref) if ref else None
+    if not spot:
+        return None
+    legs, _terms, _n = price_legs(chain_rows(session, ref), float(spot), ref.priced_at, ref.session,
+                                  curve_on(session, ref.priced_at.date()))
+    df = legs_frame(legs)
+    return None if df.empty else {"ts": ref.priced_at, "spot": float(spot), "chain": df}
+
+
+def price_books(rows: list[dict[str, Any]], spot: float, priced_at: datetime, serves: date, step: float,
+                curve: D.RateCurve = D.LAST_RESORT, keep: dict[str, D.Book] | None = None,
+                late: tuple[date, float] | None = None) -> dict[str, dict[str, Any]]:
+    """The calculation (pure). rows = expiry, strike, cp, oi, bid, ask, source, iv. {book: numbers}. ``keep`` (a dict)
+    receives the priced books, for a caller that also needs gamma at other prices (the 0DTE card). ``late``: see
+    price_legs."""
+    legs, terms, used_vendor = price_legs(rows, spot, priced_at, serves, curve, late)
     out: dict[str, dict[str, Any]] = {}
     pick_at = datetime.combine(serves, time(9, 30))      # which expiries belong to a book: seen from the session's open
     exps = [(e, "AM" if am else "PM") for e, am in legs]
