@@ -2018,7 +2018,9 @@ body.phone #tabDtrade .dtgrid{grid-template-columns:1fr}
           <dt>Ledger</dt><dd><b>Test view.</b> Starts today&rsquo;s book from a running count of customers&rsquo; buys minus sells from earlier days, then adds today&rsquo;s trades. The closest estimate of real dealer positions, but scored nightly before it is trusted.</dd>
           <dt>De-trend</dt><dd>Removes each minute&rsquo;s background level so small structure shows. <b>Warning:</b> blue and red then mean &ldquo;above or below this minute&rsquo;s average&rdquo;, not long or short.</dd>
           <dt>AM cone</dt><dd>Amber cone from the open, sized by this morning&rsquo;s 0DTE IV: &plusmn;1&sigma; dashed, &plusmn;2&sigma; dotted. Frozen for the day.</dd>
-          <dt>Live cone</dt><dd>Thin white cone that follows price and live IV.</dd>
+          <dt>Live cone</dt><dd>Thin white cone that follows price and live IV. With it on, the gamma map also shows <b style="color:#B49CFF">purple curves</b> from price to the King and to the gamma flip, with the <b>chance price touches each one before the close</b> (from today&rsquo;s IV; solid = the more likely one). A touch is not a close there.</dd>
+          <dt><b style="color:#F5C451">King (gold)</b></dt><dd>Added 12/21. The strike where dealers hold the <b>most long gamma</b> within reach of price (today&rsquo;s options, open interest + today&rsquo;s volume) &mdash; the same number as &ldquo;Magnet (in reach)&rdquo; in the top cards. Gold line from now to the close, gold trail = where the King sat through the day, <b>▲/▼ from X</b> = it moved since 15 minutes ago. Tested on 14 days: the King is <b>not</b> a close call (it did not beat today&rsquo;s price); read it as where the biggest cushion sits and whether it is climbing or sliding. With <b>AM cone</b> on, dotted lines show the 9:35 King (gold) and the 9:35 gamma flip (white), so you see how far the map has moved since the open.</dd>
+          <dt>Gamma colours (12/21)</dt><dd>One brightness scale for the whole day: weak gamma stays dark and only strong gamma lights up, so the big strikes and the build-up into the close stand out (before 12/21 most of the map was one flat blue). The last 5 minutes do not set the scale. Colours only &mdash; the lines and the read-out are unchanged.</dd>
           <dt>Speed</dt><dd>Pink dotted lines where gamma changes fastest with price: the edges where a pin starts to let go. Test view.</dd>
           <dt>Smile</dt><dd>Lets each strike&rsquo;s IV move with price when computing gamma and charm, by the amount actually measured: re-measured every night from our own data (same-day options in 15-minute steps, longer expiries day to day). In practice IV at a fixed strike falls as SPX rises and rises as SPX falls. Test view, scored nightly against the plain map.</dd>
           <dt>Var clock</dt><dd>Lets the projection spend time like the market does (busy open and close, quiet lunch). <b>Test cockpit: always on</b> (button removed); the Original switch turns it off with the rest. Curve: house definitions file (one place).</dd>
@@ -7300,6 +7302,11 @@ function buildMap(kind,se,d,bookArg,view){
   let base=null, cgrid=grid;
   if((near&&use0&&kind!=="gamma")||st.gDet){ base=grid.map(col=>{ const a=col.slice().sort((x,y)=>x-y); return a[Math.floor(a.length/2)]; }); cgrid=grid.map((col,j)=>col.map(v=>v-base[j])); }
   { const all=[]; for(const col of cgrid) for(const v of col) all.push(Math.abs(v)); all.sort((a,b)=>a-b); vmax=Math.max(1e-9, all[Math.floor(all.length*0.95)]||1e-9); }   // robust scale: 95th pct of |value|
+  // 2026-12-21 (Mithil): gamma COLOUR scale only = 98th pct of |value| over the columns up to 15:55 (the last minutes would set it).
+  // vmax above still picks the peak / trough lines, so the MAP maths and its lines are unchanged.
+  // Long and short gamma each get their own scale, so the weaker red (short) side stays readable next to big long-gamma strikes.
+  let dmax=vmax, dneg=vmax; if(kind==="gamma"){ const a=[], b=[]; cgrid.forEach((col,j)=>{ if(times[j]<=MAP_T1-5) for(const v of col) if(v!=null) (v>=0?a:b).push(Math.abs(v)); });
+    const q98=x=>{ x.sort((p,q)=>p-q); return Math.max(1e-9,x[Math.floor(x.length*0.98)]||1e-9); }; if(a.length) dmax=q98(a); if(b.length) dneg=q98(b); }
   // contours per column: zero crossings, local max (peak) and min (trough)
   const feats=grid.map(col=>{ const z=[],pk=[],tr=[]; for(let i=1;i<col.length;i++){ if((col[i-1]<0&&col[i]>=0)||(col[i-1]>0&&col[i]<=0)) z.push(i-1+(0-col[i-1])/(col[i]-col[i-1]||1)); }
     for(let i=1;i<col.length-1;i++){ if(col[i]>col[i-1]&&col[i]>=col[i+1]&&col[i]>0.08*vmax) pk.push(i); if(col[i]<col[i-1]&&col[i]<=col[i+1]&&col[i]<-0.08*vmax) tr.push(i); }
@@ -7312,14 +7319,14 @@ function buildMap(kind,se,d,bookArg,view){
     const g0=greekCol(kind,liveRows,prices[i0],ty); const nr=near||(book==="0dte"?((TGB_CUR="raw"),nearRows()):null); const gw=nr?greekColNear(kind,nr,prices[i0],tN):0;
     share={d0:g0,wk:gw,p0:(Math.abs(g0)+Math.abs(gw))>0?Math.abs(g0)/(Math.abs(g0)+Math.abs(gw)):null}; }
   const colMax=cgrid.map(col=>{ let a=1e-9; for(const v of col) if(v!=null&&Math.abs(v)>a) a=Math.abs(v); return a; });
-  return {kind,prices,times,grid,cgrid,base,vmax,now,S,feats,dp,near:!!near,nearN:near?near.length:0,book,share,colMax,view:V,led:!!LB};
+  return {kind,prices,times,grid,cgrid,base,vmax,dmax,dneg,now,S,feats,dp,near:!!near,nearN:near?near.length:0,book,share,colMax,view:V,led:!!LB};
 }
 /* Gradient ramp (2026-11-04): dark at zero, then several colours per side so each size reads as its own colour. */
 const HRAMP={ pos_g:[[12,22,42],[22,48,128],[45,105,225],[110,180,255],[225,242,255]], neg_g:[[12,22,42],[105,18,30],[200,45,45],[250,125,80],[255,226,196]],
              pos_c:[[12,22,42],[115,58,10],[210,120,22],[250,190,60],[255,246,205]], neg_c:[[12,22,42],[14,60,120],[30,135,215],[110,215,250],[232,250,255]] };
 function heatGrad(kind,v,vmax){ const x=Math.max(-1,Math.min(1,v/vmax)), a=Math.abs(x); const R=kind==="gamma"?(x>=0?HRAMP.pos_g:HRAMP.neg_g):(x>=0?HRAMP.pos_c:HRAMP.neg_c);
   const f=a*(R.length-1), i=Math.min(R.length-2,Math.floor(f)), u=f-i; return [0,1,2].map(q=>R[i][q]+(R[i+1][q]-R[i][q])*u); }
-function heatRGB(kind,v,vmax){ const x=Math.max(-1,Math.min(1,v/vmax)); const a=Math.pow(Math.abs(x),0.6); const bg=[12,22,42];
+function heatRGB(kind,v,vmax,pw){ const x=Math.max(-1,Math.min(1,v/vmax)); const a=Math.pow(Math.abs(x),pw||0.6); const bg=[12,22,42];
   const c = kind!=="gamma" ? (x>=0?[245,166,35]:[64,196,232]) : (x>=0?[49,98,214]:[214,52,52]);     // charm: orange + / cyan −; gamma: blue + / red −
   return [bg[0]+(c[0]-bg[0])*a, bg[1]+(c[1]-bg[1])*a, bg[2]+(c[2]-bg[2])*a]; }
 /* 2026-11-12 ZONE view - Map > Gamma, button "Zone", OFF by default (Mithil's yes 11/12 to the 11/11 vendor chart:
@@ -7480,8 +7487,9 @@ function drawHeat(id,m,se,d,legendTxt){
   const oc=off.getContext("2d"), img=oc.createImageData(nc,nr);
   const ZONE=!!st.mapZone&&m.kind==="gamma"&&id==="mapGammaC";   // 2026-11-12 Zone view (raw grid, its own 95th-pct scale)
   let zMax=m.vmax; if(ZONE&&m.cgrid!==m.grid){ const a=[]; for(const col of m.grid) for(const v of col) if(v!=null) a.push(Math.abs(v)); a.sort((x,y)=>x-y); zMax=Math.max(1e-9,a[Math.floor(a.length*0.95)]||1e-9); }
-  const cg=ZONE?m.grid:(m.cgrid||m.grid), HF=ZONE?zoneRGB:st.mapCol==="grad"?heatGrad:heatRGB, SC=j=>ZONE?zMax:(st.mapScale==="col"&&m.colMax)?m.colMax[j]:m.vmax;
-  for(let j=0;j<nc;j++){ const sc=SC(j); for(let i=0;i<nr;i++){ const v=cg[j][i]; const [r,g,b]=v==null?[12,22,42]:HF(m.kind,v,sc); const q=((nr-1-i)*nc+j)*4; img.data[q]=r; img.data[q+1]=g; img.data[q+2]=b; img.data[q+3]=255; } }
+  const cg=ZONE?m.grid:(m.cgrid||m.grid), HF=ZONE?zoneRGB:st.mapCol==="grad"?heatGrad:heatRGBk, SC=j=>ZONE?zMax:(st.mapScale==="col"&&m.colMax)?m.colMax[j]:(m.kind==="gamma"&&m.dmax)?m.dmax:m.vmax;   // 2026-12-21 gamma colours: day 98th pct, power 1.4
+  const SPLIT=!ZONE&&m.kind==="gamma"&&st.mapScale!=="col"&&st.mapCol!=="grad"&&m.dneg;   // 2026-12-21: short gamma on its own scale
+  for(let j=0;j<nc;j++){ const sc=SC(j); for(let i=0;i<nr;i++){ const v=cg[j][i]; const [r,g,b]=v==null?[12,22,42]:HF(m.kind,v,SPLIT&&v<0?m.dneg:sc); const q=((nr-1-i)*nc+j)*4; img.data[q]=r; img.data[q+1]=g; img.data[q+2]=b; img.data[q+3]=255; } }
   oc.putImageData(img,0,0); ctx.imageSmoothingEnabled=true; ctx.imageSmoothingQuality="high";
   const cw=W/(nc-1), rh=H/(nr-1); ctx.drawImage(off,0,0,nc,nr,padL-cw/2,padT-rh/2,W+cw,H+rh);
   // contours: link each column's feature to the nearest one in the next column (within 3 rows)
@@ -7499,6 +7507,7 @@ function drawHeat(id,m,se,d,legendTxt){
     if(st.mapFlipLine&&m.kind==="gamma"&&id==="mapGammaC"){ zoneOverlay(ctx,m,X,Y,padL,padT,W,H,{band:false,legend:false}); if(MAP_VF) vannaFlipOverlay(ctx,MAP_VF,X,Y,padL,padT,W,H); }   // 2026-11-12 Flip line · 2026-12-14 + vanna flip (pink)
     if(st.zeroR&&id==="mapRightC"&&(m.kind==="vanna"||m.kind==="charm")) tgZeroOverlay(ctx,m,X,Y,padL,padT,W,H); }   // TEST ZR
   if(id==="mapGammaC"&&m.kind==="gamma"){ mfPinOverlay(ctx,m,X,Y,padL,padT,W,H); mfWarnFrame(ctx,padL+W+2,padT+H+2); }   // 2026-11-21 Close pin + Data check
+  if(id==="mapGammaC"&&m.kind==="gamma"&&typeof kingOverlay==="function") kingOverlay(ctx,m,X,Y,padL,padT,W,H,se,d);   // 2026-12-21 King line + trail, AM King / flip, touch odds
   if(st.mapHedge&&m.kind==="gamma"&&id==="mapGammaC"&&HEDGE.cur) hedgeOverlay(ctx,m,X,Y,padL,padT,W,H,HEDGE.cur);   // 2026-11-13 Hedge lines
   // ±1σ anchored at 9:35 from ATM IV of today's expiry
   const sg=(d&&d.iv>0)?d.iv:null; if(sg&&st.coneLive){ const t0=9*60+35; ctx.strokeStyle="#ffffff66"; ctx.lineWidth=1; for(const s of [1,-1]){ ctx.beginPath(); let on=false;
@@ -7530,6 +7539,58 @@ function drawHeat(id,m,se,d,legendTxt){
   ctx.fillStyle=C("--faint"); ctx.fillText(legendTxt,padL+6,padT+12);
   if(typeof premOverlay==="function"){ ctx.save(); ctx.beginPath(); ctx.rect(padL,padT,W,H); ctx.clip(); premOverlay(ctx,{id,m,X,Y,padL,padT,W,H}); ctx.restore(); }
 }
+/* 2026-12-21 KING LINE on the Gamma map (Mithil 12/21: "build on both, restore point first"; plan claude/map-gradient-king-review-20261220.md,
+   idea from the Nightglass heatmap replays). King = the house magnet, the same rule as the top tile's "Magnet (in reach)" (trCalc):
+   today's 0DTE strike with the largest POSITIVE dealer gamma (OI + today's volume, naive sign) within reach = max(0.3%, IV x sqrt(time left))
+   of price. Always OI + volume, whatever basis the map shows (one definition).
+   Draws: gold line from now to the close + label "King 7,305  ▲ from 7,300" (vs 15 min ago); gold trail = the King on every 5-minute
+   book of the minute log. AM cone on: the 9:35 King (gold dotted) + the 9:35 gamma flip (white dotted). Live cone on: touch odds by the
+   close to the King and to the gamma flip (purple curves; solid = the more likely one).
+   Display only: MAP maths, its lines and the read-out are unchanged. Tested 12/20 (14 sessions): the King is NOT a close call - it did
+   not beat current price - it shows where the biggest long-gamma strike sits and how it moves. A pin forms only where dealers are long. */
+const KING_CACHE={key:null,trail:[]};
+function kingFromRows(rows,S,tleft){ if(!rows||!rows.length||!(S>0)) return null; const ty=Math.max(tleft,10)/525600, sq=Math.sqrt(ty);
+  let atm=null; for(const r of rows) if(r.sg>0&&(atm==null||Math.abs(r.k-S)<Math.abs(atm.k-S))) atm=r; const iv=atm?Math.min(atm.sg,3):0.2;
+  const reach=Math.max(0.003,iv*sq)*S; let best=null,bv=0;
+  for(const r of rows){ if(!(r.sg>0)||Math.abs(r.k-S)>reach) continue; const pos=r.cp-r.pp; if(!(pos>0)) continue;
+    const F=S+(r.fb||0), d1=(Math.log(F/r.k)+0.5*r.sg*r.sg*ty)/(r.sg*sq), g=pos*PHI(d1)/(F*r.sg*sq); if(g>bv){ bv=g; best=r.k; } }
+  return best; }
+function kingTrail(m,se,d){ const snaps=st.flow[st.sym]||[]; if(!snaps.length) return [];
+  const key=st.sym+"|"+snaps.length+"|"+snaps[snaps.length-1].t+"|"+MAP_T1; if(KING_CACHE.key===key) return KING_CACHE.trail;
+  const byT=new Map(snaps.map((s,j)=>[tmin(s.t),j])), out=[], b0=st.basis, l0=st.mapLed;
+  try{ st.basis="oiv"; st.mapLed=false;   // one definition: the King is always on OI + today's volume
+    for(let t=MAP_OPEN+5;t<=Math.min(m.now,MAP_T1);t+=5){ let j=null; for(let q=0;q<4;q++){ if(byT.has(t+q)){ j=byT.get(t+q); break; } } if(j==null) continue;
+      const k=kingFromRows(mapRowsAt(j,se,d),+snaps[j].x,MAP_T1-t); if(k!=null) out.push({t,k}); } }
+  finally{ st.basis=b0; st.mapLed=l0; }
+  KING_CACHE.key=key; KING_CACHE.trail=out; return out; }
+function kingTag(ctx,txt,x,y,col,padL,W){ ctx.font="bold 11px system-ui"; const tw=ctx.measureText(txt).width; const xx=Math.max(padL+2,Math.min(x,padL+W-tw-8));
+  ctx.fillStyle="#000000cc"; ctx.fillRect(xx,y-11,tw+8,15); ctx.fillStyle=col; ctx.fillText(txt,xx+4,y+1); }
+function kingOverlay(ctx,m,X,Y,padL,padT,W,H,se,d){ if(!d||!d.rows) return;
+  const tr=kingTrail(m,se,d); let tc=null; try{ tc=trCalc(d,d.spot||0); }catch(e){ tc=null; }
+  const now=Math.max(MAP_OPEN,Math.min(m.now,MAP_T1)), K=(tc&&tc.mag!=null)?tc.mag:(tr.length?tr[tr.length-1].k:null);
+  ctx.save();
+  if(tr.length){ ctx.strokeStyle="#F5C451"; ctx.globalAlpha=0.6; ctx.lineWidth=2.2; ctx.beginPath();   // trail (step line)
+    tr.forEach((p,i)=>{ const x0=X(p.t), x1=i+1<tr.length?X(tr[i+1].t):X(now), y=Y(p.k); i?ctx.lineTo(x0,y):ctx.moveTo(x0,y); ctx.lineTo(x1,y); }); ctx.stroke(); ctx.globalAlpha=1; }
+  if(st.coneAm&&tr.length){ const a=tr[0], j=colAt(m,a.t), z=(m.feats[j]||{}).z||[]; let fl=null;   // AM King + AM gamma flip (the 9:35 map)
+    const S0=(()=>{ const sn=(st.flow[st.sym]||[]).find(s=>tmin(s.t)>=a.t); return sn?+sn.x:m.S; })();
+    for(const i of z){ const v=m.prices[0]+i*m.dp; if(fl==null||Math.abs(v-S0)<Math.abs(fl-S0)) fl=v; }
+    ctx.setLineDash([2,4]); ctx.lineWidth=1.2; ctx.strokeStyle="#F5C451aa"; ctx.beginPath(); ctx.moveTo(padL,Y(a.k)); ctx.lineTo(padL+W,Y(a.k)); ctx.stroke();
+    if(fl!=null){ ctx.strokeStyle="#ffffffaa"; ctx.beginPath(); ctx.moveTo(padL,Y(fl)); ctx.lineTo(padL+W,Y(fl)); ctx.stroke(); }
+    ctx.setLineDash([]); ctx.font="10px system-ui"; ctx.fillStyle="#F5C451"; ctx.fillText("AM King "+fmtN(a.k),padL+W-78,Y(a.k)-3);
+    if(fl!=null){ ctx.fillStyle="#ffffffcc"; ctx.fillText("AM flip "+fmtN(fl),padL+W-78,Y(fl)-3); } }
+  if(K!=null){ const y=Y(K), xn=X(now); ctx.strokeStyle="#F5C451"; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(xn,y); ctx.lineTo(padL+W,y); ctx.stroke();
+    let ago=null; for(const p of tr) if(p.t<=now-15) ago=p.k; const mv=ago==null||ago===K?"":K>ago?"  ▲ from "+fmtN(ago):"  ▼ from "+fmtN(ago);
+    kingTag(ctx,"★ King "+fmtN(K)+mv,xn+6,y-4,"#FFE9A8",padL,W); }
+  const S=m.S, left=MAP_T1-now, iv=d.iv>0?Math.min(d.iv,3):null;   // touch odds by the close (Live cone on)
+  if(st.coneLive&&iv&&left>3&&S>0){ const j=colAt(m,now), z=(m.feats[j]||{}).z||[]; let fl=null; for(const i of z){ const v=m.prices[0]+i*m.dp; if(fl==null||Math.abs(v-S)<Math.abs(fl-S)) fl=v; }
+    const sd=iv*Math.sqrt(left/525600), odds=L=>Math.min(1,2*(1-ncdf(Math.abs(Math.log(L/S))/sd)));
+    const tg=[]; if(K!=null&&Math.abs(K-S)>=2) tg.push({L:K,n:"King"}); if(fl!=null&&Math.abs(fl-S)>=2) tg.push({L:fl,n:"flip"});
+    tg.forEach(o=>o.p=odds(o.L)); tg.sort((a,b)=>b.p-a.p);
+    tg.forEach((o,i)=>{ ctx.strokeStyle="#B49CFF"; ctx.lineWidth=i?1.3:1.7; ctx.setLineDash(i?[5,3]:[]); ctx.beginPath();
+      for(let q=0;q<=40;q++){ const u=q/40, f=3*u*u-2*u*u*u, x=X(now+left*u), y=Y(S+(o.L-S)*f); q?ctx.lineTo(x,y):ctx.moveTo(x,y); } ctx.stroke(); ctx.setLineDash([]);
+      kingTag(ctx,o.n+" "+fmtN(o.L)+" · "+Math.round(o.p*100)+"% touch by close",padL+W-190,Y(o.L)+(o.L>S?-6:14),"#D9CCFF",padL,W); }); }
+  ctx.restore(); }
+function heatRGBk(kind,v,sc){ return heatRGB(kind,v,sc,kind==="gamma"?1.4:0.6); }   // 2026-12-21: gamma keeps weak values dark (power 1.4); charm / vanna unchanged
 function drawBreakdown(id,se,d,m){
   const cv=document.getElementById(id); if(!cv) return; const {ctx,w,h}=fitCanvas(cv); ctx.clearRect(0,0,w,h);
   if(!d||!d.rows||!m) return;
@@ -7745,7 +7806,7 @@ function renderMapTab(se,d){
   const ledTxt=st.mapLed?(()=>{ const L=ledBook(), I=ledgerInfo(); return L?` LEDGER book: as of ${L.asof}, ${L.n} 0DTE strikes, median ${L.cov??"?"} days of measured flow (the ledger starts 10/26; older flow is missing). The OI / Vol / OI + vol buttons are not used by the maps while Ledger is on. `:` LEDGER on but not usable (${st.sym!=="SPX"?"SPX only":I&&I.asof?"file is as of "+I.asof+", not today":"ledger not loaded"}) — showing ${st.basis.toUpperCase()}. `; })():"";
   const wbi=WEEK_CLOCK_V2&&(st.mapBook||"all")!=="0dte"?wkBookInfo():null;
   const rw=WEEK_CLOCK_V2&&st.live&&st.live[st.sym]&&st.live[st.sym].root_warn;   // feed groups whose settlement root could not be read
-  const nt=document.getElementById("mapNote"); if(nt) nt.textContent=(rw&&rw.length?"⚠ Feed: "+rw.join(", ")+" (excluded or chosen by listing order). ":"")+(wbi&&wbi.warn.length?"⚠ "+wbi.warn.join(" · ")+". ":"")+ledTxt+`Left of the dashed line: the book as it stood each minute. Right: today's book carried to the close as time decays (sticky-strike IV). ${st.sym} · basis ${st.basis.toUpperCase()} (Flow tab dealer book). Sign is naive OI (customers long puts / short calls) — no cleared positioning, so a put-heavy book reads short gamma. Colour scale = 95th percentile. Week book = morning OI only (no volume).${v1On()?` 0+1DTE vol: next expiry (${v1Exp()||"not in the feed yet"}) volume added, priced as that expiry.`:st.vol1==="1"?" 0+1DTE vol is on but adds nothing on the OI basis (no volume).":""}`;
+  const nt=document.getElementById("mapNote"); if(nt) nt.textContent=(rw&&rw.length?"⚠ Feed: "+rw.join(", ")+" (excluded or chosen by listing order). ":"")+(wbi&&wbi.warn.length?"⚠ "+wbi.warn.join(" · ")+". ":"")+ledTxt+`Left of the dashed line: the book as it stood each minute. Right: today's book carried to the close as time decays (sticky-strike IV). ${st.sym} · basis ${st.basis.toUpperCase()} (Flow tab dealer book). Sign is naive OI (customers long puts / short calls) — no cleared positioning, so a put-heavy book reads short gamma. Gamma colours: one scale for the day (98th percentile), weak gamma kept dark. Gold = King (biggest long-gamma strike in reach) and its trail. Week book = morning OI only (no volume).${v1On()?` 0+1DTE vol: next expiry (${v1Exp()||"not in the feed yet"}) volume added, priced as that expiry.`:st.vol1==="1"?" 0+1DTE vol is on but adds nothing on the OI basis (no volume).":""}`;
 }
 document.querySelectorAll("#viewSeg button[data-go]").forEach(b=>b.addEventListener("click",()=>{ st.mapRight=b.dataset.go; save("mapRight",st.mapRight); syncSeg("mapRightSeg",st.mapRight); st.tab="map"; save("tab","map"); render(); }));
 document.getElementById("mapDocBtn").addEventListener("click",()=>{ st.docOn=!st.docOn; save("docOn",st.docOn?"1":"0"); render(); });
