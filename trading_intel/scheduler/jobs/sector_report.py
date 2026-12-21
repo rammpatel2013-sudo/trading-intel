@@ -16,12 +16,29 @@ import structlog
 log = structlog.get_logger(__name__)
 
 
+def _refresh_corr(session, settings) -> None:
+    """Fill sector_corr_snapshots for any recent session that has no row. Never stops the report."""
+    from trading_intel.scheduler.jobs import sector_corr
+
+    try:
+        if session is not None:
+            sector_corr.run(session, settings=settings)
+            return
+        from trading_intel.memory.db import make_session_factory
+
+        with make_session_factory(settings)() as s:
+            sector_corr.run(s, settings=settings)
+    except Exception as exc:  # noqa: BLE001
+        log.error("sector_report.sector_corr_failed", error=str(exc))
+
+
 def run(session=None, settings=None, *, push: bool = True) -> str:
     """Build the sector report (via reports.build_sector) and push to Telegram. Returns path."""
     from trading_intel.config import get_settings
     from trading_intel.reports import build_sector
 
     settings = settings or get_settings()
+    _refresh_corr(session, settings)  # 2026-12-21: realized sector correlation, any missing session (equity_bars)
     path = build_sector(settings=settings)
     if push:
         from trading_intel.clients.telegram import TelegramClient

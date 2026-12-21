@@ -53,6 +53,7 @@ POSTS: tuple[Post, ...] = (
     P("vol_rolloff", "Vol-control roll-off", "Which day big old moves drop out, rough fund buying or selling, what turns it", J + "vol_rolloff.py", "map", runs_in="day_plan, vol_rolloff", sender="Vol-control roll-off"),
     P("bottom_watch", "SPX bottom watch", "Watch / wait / buy / cut, only on nights with an event", J + "bottom_watch.py", "signal", sender="SPX bottom watch"),
     P("story", "Daily story read", "What happened, what is behind it, what to watch", J + "one_read.py", "internal", runs_in="one_read", sender="trading-intel story"),
+    P("regime_strip", "Market regime score", "Credit / gamma / breadth / vol score, only when it changes", S + "safety_page.py", "internal", runs_in="safety_page", sender="Market regime"),
     P("day_loop", "SPX daily loop", "Tomorrow's plan, today's grade, what we learned", J + "day_loop.py", "internal", sender="SPX daily loop"),
     P("surface_read", "SPX surface read", "How option prices moved at the same strikes, 4 cards", J + "surface_read.py", "volatility", sender="SPX surface read"),
     P("week_calls", "Weekly + monthly SPX calls", "Sunday: last calls scored, the next three questions locked", J + "week_calls.py", "internal", runs_in="sunday_edition", sender="SPX weekly calls"),

@@ -366,6 +366,7 @@ def assemble(inp: dict, today: date | None = None) -> dict:  # noqa: C901, PLR09
         "sources": inp.get("sources") or [],
         "heal": _heal(inp.get("heal")),
         "swing_gate": gate,
+        "regime": _regime(inp.get("regime")),
     }
 
 
@@ -376,6 +377,15 @@ def _gate(g: dict | None, today: date) -> dict | None:
     from trading_intel.market import swing_gate
 
     return swing_gate.build(g, today)
+
+
+def _regime(c: dict | None) -> dict | None:
+    """2026-12-21: market regime score (4 pillars) + moving-average chips (trading_intel/market/regime_strip.py)."""
+    if not c:
+        return None
+    from trading_intel.market import regime_strip
+
+    return regime_strip.build(c)
 
 
 def _heal(h: dict | None) -> dict | None:
@@ -566,6 +576,13 @@ def collect(session: Any, today: date | None = None) -> dict:  # noqa: ANN401, C
         note("repair checklist", bool(inp["heal"].get("idx")))
     except Exception:  # noqa: BLE001
         note("repair checklist", False)
+    try:
+        from trading_intel.market import regime_strip
+
+        inp["regime"] = regime_strip.collect(session, today)
+        note("regime score", inp["regime"].get("day") is not None)
+    except Exception:  # noqa: BLE001
+        note("regime score", False)
     try:
         from trading_intel.market import swing_gate_data
 

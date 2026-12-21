@@ -77,6 +77,18 @@ line.ld{stroke:var(--r);stroke-width:2;stroke-dasharray:4 3}line.lc{stroke:var(-
 .old{background:var(--ns)}.stale{opacity:.55}
 .xs{grid-column:2/4;font-size:14px}.xok{color:var(--g);font-weight:800}.xbad{color:var(--r);font-weight:800}
 .mk{font-weight:800;margin-left:4px}.fl2{margin:4px 0;font-size:15px}
+.rc{display:grid;grid-template-columns:minmax(0,1fr);gap:0 14px}
+@media(min-width:900px){.rc{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.rg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
+@media(min-width:900px){.rg{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.pl{border-radius:12px;padding:8px 10px;border:2px solid}.pl .pn{font-size:14px;color:var(--mut);font-weight:600}
+.pl .pw{font-size:20px;font-weight:800}.pl .px{font-size:13px;color:var(--mut)}
+.ix{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:7px 0;border-bottom:1px solid var(--line)}
+.ix:last-child{border:0}.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chip{font-weight:800;font-size:15px;border-radius:7px;padding:2px 9px;color:#fff}
+.cg{background:var(--g)}.cr{background:var(--r)}.cn2{background:var(--n)}
+.lg{display:grid;grid-template-columns:52px 70px minmax(0,1fr);gap:6px;padding:4px 0;border-bottom:1px solid var(--line);font-size:15px}
+.lg:last-child{border:0}
 """
 
 
@@ -211,6 +223,57 @@ def heal_html(hb: dict | None) -> str:
             'counted in the score. RSP stands in for the TC2000 T1+T2 index. Slopes in % per day. Thresholds v1.</div>')
 
 
+PCOL = {1: "g", 0: "a", -1: "r", None: "n"}
+EVW = {"watch": "fear spike seen", "wait": "still falling", "buy": "bounce confirmed", "cut": "failed, fear again",
+       "done": "trade done", "expire": "timed out"}
+
+
+def regime_html(r: dict | None) -> str:
+    """2026-12-21: market regime score (credit / gamma / breadth / vol) + moving-average chips + bounce log."""
+    if not r:
+        return ""
+    sc = r["score"]
+    c = "g" if sc >= 3 else "r" if sc <= -3 else "a"
+    pills = "".join(
+        f'<div class="pl v{PCOL[p["v"]]}"><div class="pn">{e(p["name"])}</div>'
+        f'<div class="pw" style="color:{COL[PCOL[p["v"]]]}">{e(p["word"])}</div><div class="px">{e(p["why"])}</div></div>'
+        for p in r["pillars"])
+    idx = []
+    for x in r["indexes"]:
+        ch = "".join(f'<span class="chip {"cn2" if k["above"] is None else "cg" if k["above"] else "cr"}">{e(k["k"])}</span>'
+                     for k in x["chips"])
+        w, g = x["weekly"], x["golden"]
+        wl = ("weekly 8/21 " + ("uptrend" if w["up"] else "downtrend") + (f' since {_md(w["since"])}' if w["since"] else "")
+              if w["up"] is not None else "weekly 8/21 n/a")
+        gl = ("50-day " + ("above" if g["up"] else "below") + " 200-day" + (f' since {_md(g["since"])}' if g["since"] else "")
+              if g["up"] is not None else "")
+        idx.append(f'<div class="ix"><div><b>{e(x["sym"])}</b> {x["close"]:,.2f} · {x["n_above"]} of 5 lines under price</div>'
+                   f'<div class="chips">{ch}</div><div class="note" style="margin:0">{e(wl)}{" · " + e(gl) if gl else ""}</div></div>')
+    secs = "".join(f'<span class="chip {"cg" if x["above50"] else "cr"}" title="{e(x["name"])}">{e(x["sym"])}</span>'
+                   for x in r["sectors"])
+    ctx = "".join(f'<div class="hr"><i style="background:{COL[x["c"]]}"></i><div class="hn">{e(x["name"])}</div><div></div>'
+                  f'<div class="hval">{e(x["val"])}</div><div class="hpl">{e(x["plain"])}</div></div>' for x in r["context"])
+    lg = "".join(f'<div class="lg"><b>{e(_md(x["day"]))}</b><span>{e(x["event"].upper())}</span>'
+                 f'<span>{e(EVW.get(x["event"], ""))} · SPX {x["close"]:,.0f}'
+                 + (f' · {x["result"]:+.1f}%' if x.get("result") is not None else "") + "</span></div>"
+                 for x in reversed(r.get("bounce_log") or []))
+    lg = lg or '<div class="note">No bounce attempt in the last few weeks.</div>'
+    return (f'<h2 style="margin-top:14px">Market regime</h2>'
+            f'<div class="v v{c} hv"><span class="vw">{f"{sc:+d}" if sc else "0"} {e(r["label"])}</span>'
+            f'<span class="vh">score −4 to +4 · {r["n"]} of 4 pillars with data</span>'
+            f'<span class="vs">close of {e(_md(r.get("day") or ""))}</span></div>'
+            f'<div class="rg">{pills}</div>'
+            f'<div class="rc"><div><h2>Indexes vs their lines</h2><div class="card">{"".join(idx)}'
+            '<div class="note">Boxes = daily 8 and 21 EMA, 50 / 100 / 200 SMA. Green = price above that line.</div></div></div>'
+            f'<div><h2>Sectors vs 50-day</h2><div class="card"><div class="chips">{secs}</div>'
+            f'<div class="note">{e(r["sector_line"])}.</div></div>'
+            f'<h2>Bounce log (SPX bottom watch)</h2><div class="card">{lg}</div></div>'
+            f'<div><h2>Behind the score</h2><div class="card">{ctx or "<div class=note>No context data.</div>"}</div></div></div>'
+            '<div class="note">Pillar rules v1 (12/21, not back-tested): credit = HYG/IEF vs its 21- and 50-day lines; '
+            'gamma = price vs the all-expiry flip on SPX, SPY and QQQ; breadth = % of S&amp;P stocks above the 50-day '
+            '(55 / 45); vol = VIX/VIX3M (0.90 / 1.00) and VVIX (105 / 115). The rows under "Behind the score" do not change it.</div>')
+
+
 def gate_html(g: dict | None) -> str:
     """2026-12-10: Swing Go/No-Go (trading_intel/market/swing_gate.py) - verdict, the five recession checks + trend with
     their cross-check marks (✱ agrees with a second number, ⚠ differs), and the back-test odds."""
@@ -300,6 +363,7 @@ def render(p: dict) -> str:
 <style>{CSS}</style></head><body><main>
 <h1>How safe to trade?</h1><div class="sub">Close of {e(str(p.get('asof') or '?'))} · SPX {spot or 0:,.0f} · our own data · built {date.today():%m/%d}</div>
 <div class="vg3">{v}</div>
+{regime_html(p.get("regime"))}
 {gate_html(p.get("swing_gate"))}
 <div class="cols">
 <div><h2>Where SPX sits</h2><div class="card lad">{ladder_svg(p["ladder"], key)}<div class="note">{keyline}</div></div>
@@ -318,6 +382,27 @@ def render(p: dict) -> str:
 </main></body></html>"""
 
 
+def _post_regime(s, r: dict | None, st) -> None:  # noqa: ANN001
+    """2026-12-21: store tonight's regime score (signals REGIME_SCORE); post only when it changes (post_routes)."""
+    if not r or not r.get("day"):
+        return
+    try:
+        from trading_intel.market import regime_strip as rs
+        from trading_intel.memory.models import Signal
+        from trading_intel.posts import deliver
+
+        prev = rs.save(s, r)
+        row = s.query(Signal).filter(Signal.signal_type == rs.SIGNAL, Signal.symbol == "SPX").order_by(Signal.ts.desc()).first()
+        if rs.changed(r, prev) and row is not None and not (row.payload or {}).get("posted"):
+            ok = deliver.send("regime_strip", rs.discord_text(r, prev), settings=st)
+            if ok:
+                row.payload = {**(row.payload or {}), "posted": True}
+                s.commit()
+            print("regime_posted=", ok)
+    except Exception as exc:  # noqa: BLE001 - the page still builds
+        print("regime_post_failed:", exc)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(OUT))
@@ -330,6 +415,7 @@ def main() -> int:
     st = get_settings()
     with make_session_factory(st)() as s:
         p = ts.assemble(ts.collect(s))
+        _post_regime(s, p.get("regime"), st)
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(".html.tmp")

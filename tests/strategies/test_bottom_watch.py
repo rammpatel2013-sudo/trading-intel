@@ -77,3 +77,12 @@ def test_event_words_and_text():
     t = bw.discord_text(dict(GOLD, headline="H", status="S"))
     assert t.startswith("**SPX bottom watch · 12/18: H**") and "not a trade call" in t
     assert bw.story_line(None) is None
+
+
+def test_payload_keeps_the_bounce_log():
+    """2026-12-21: the payload carries every step with its day, close and result (Safety page bounce log)."""
+    rows = seq("f.t..f..")
+    p = bw.payload(rows, bw.walk(rows), None)
+    assert [x["event"] for x in p["log"]] == ["watch", "buy", "cut"]
+    assert p["log"][0]["day"] == "2026-01-05" and p["log"][2]["close"] == 7050.0
+    assert p["log"][2]["result"] is not None and p["log"][0]["result"] is None

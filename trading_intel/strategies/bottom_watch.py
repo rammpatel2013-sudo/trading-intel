@@ -123,6 +123,10 @@ def payload(rows: list[dict[str, Any]], st: dict[str, Any], ma200: float | None)
         "entry": {"day": iso(entry), "close": rows[entry]["close"], "days_in": len(rows) - 1 - entry,
                   "pnl": _pct(last["close"], rows[entry]["close"])} if entry is not None else None,
         "result": st.get("result"),
+        # 2026-12-21: every step in the replayed window, newest last (watch / wait / buy / cut / done / expire),
+        # so pages can show how each bounce attempt ended (Rhodie-style log; read by market/regime_strip.py)
+        "log": [{"day": iso(x["i"]), "event": x["event"], "close": rows[x["i"]]["close"], "result": x["result"]}
+                for x in st.get("log") or []][-12:],
         "checks": {k: last.get(k) for k in ("r5", "dvix5", "fs5", "dskew5", "vvix", "vvix_hi10", "vvix_ok", "fire",
                                             "trigger", "avg5", "hi3")},
         "fire_checks": None, "record": RECORD,
