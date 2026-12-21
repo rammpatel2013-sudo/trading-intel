@@ -40,7 +40,7 @@ Known type drift (report 2026-11-19, not fixed — renaming/retyping costs more 
 in the DB but naive in the ORM; the server TimeZone is UTC. `documents.ingested_at` now writes an
 aware UTC instant. `themes.scope` is VARCHAR in the DB, Enum in the ORM.
 
-## Tables (100)
+## Tables (103)
 
 ### Options chains and greeks
 
@@ -196,5 +196,13 @@ aware UTC instant. `themes.scope` is VARCHAR in the DB, Enum in the ORM.
 | `filing_holdings` | fund × quarter × CUSIP | cik+period+cusip | — | filings_fetch | FMP, EDGAR | raw |
 | `themes` | one theme name | name | — | research ingest | Ollama | LLM |
 | `theme_observations` | one theme sighting | none (re-sightings are kept) | `date` | research ingest | Ollama | LLM |
+
+### What we send and what the NAS runs
+
+| Table | One row = | Key | Time key | Writer | Source | Kind |
+| --- | --- | --- | --- | --- | --- | --- |
+| `post_routes` | one thing we send to Discord or Telegram (0117, 2026-12-20): `send_to` (channel names) + `enabled` = THE switch, read at every send (trading_intel/posts/routes.py); plus title, what, code file, the jobs it runs in, last send. Changed only by the `posts` job or the MCP tool `set_post`; never write a channel in code | post | `changed_at` | jobs/posts.py, mcp/posts_tools.py (switch); posts/routes.py (last send) | Mithil's choice; texts from posts/registry.py | manual |
+| `post_channels` | one destination: a Discord channel or the Telegram chat, with the NAME of its .env line (never the address) (0117) | name | — | jobs/posts.py | Mithil + .env line names | manual |
+| `dsm_tasks` | one task of the Synology Task Scheduler: on / off, time, days, command (0117). A copy; the NAS scheduler is the truth | task_id | `ingested_at` | scripts/nas/dsm_sync.sh -> jobs/dsm_tasks.py (end of backup_db.sh, 03:15) | synoschedtask on the NAS | raw |
 
 Dropped 2026-11-19 (migration 0059): `flow_buckets`, `alerts_sent` — never written, 0 rows.

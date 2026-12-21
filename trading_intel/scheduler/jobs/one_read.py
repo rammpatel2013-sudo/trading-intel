@@ -9,7 +9,7 @@ scripts off) and a dated copy oneread/<YYYYMMDD>.json. The page's own small scri
 minute from files the cockpit already writes (live.json, es_live.json, test/sd_live.json) - no vendor calls here or
 there. No new table, no Telegram (Mithil 12/16 "No telegram"). Descriptor only (rule 4).
 2026-12-18: the evening run (after 16:00) also builds the plain story read (synthesis/story_read.py), puts it at the
-top of the page and posts it once a day to Discord ("internal" channel).
+top of the page and sends it once a day (post ``story``, channel in post_routes).
 """
 from __future__ import annotations
 
@@ -142,7 +142,7 @@ def run(session: Any, now: datetime | None = None, out_dir: Path = DATA) -> dict
 def story(session: Any, now: datetime, inp: dict[str, Any], out_dir: Path, post: bool = True) -> dict[str, Any] | None:  # noqa: ANN401
     """2026-12-18 (Mithil "Discord post going forward"): the plain story read for the day - what happened, what's
     behind it, why it matters, vol, the key line, what to watch. Shown at the top of the Read tab and posted once a
-    day to Discord ("internal" channel, DISCORD_INTERNALS_WEBHOOK_URL). A failure never stops the page."""
+    day to Discord (post ``story`` in post_routes). A failure never stops the page."""
     from trading_intel.synthesis import story_read as sr
 
     try:
@@ -155,13 +155,9 @@ def story(session: Any, now: datetime, inp: dict[str, Any], out_dir: Path, post:
     mark = sdir / f"{now:%Y%m%d}.posted"
     if post and st.get("parts") and not mark.exists():
         try:
-            from trading_intel.clients.discord import post_text, webhook
-            from trading_intel.config import get_settings
+            from trading_intel.posts.deliver import send
 
-            url = webhook(get_settings(), "DISCORD_INTERNALS_WEBHOOK_URL")
-            if not url:
-                log.warning("one_read.story_no_webhook")
-            elif post_text(url, st["text"], username="trading-intel story"):
+            if send("story", st["text"]):
                 mark.write_text(now.isoformat(timespec="minutes"), encoding="utf-8")
                 st["posted"] = True
         except Exception as exc:  # noqa: BLE001

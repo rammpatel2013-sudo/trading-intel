@@ -329,6 +329,23 @@ def assemble(asof: date, spot: float, k: float, vc: dict[str, Any], path: list[d
 
 
 # ---------------------------------------------------------------- DB
+def index_closes(session: Any) -> tuple[str, float, list[date], list[float]]:  # noqa: ANN401
+    """(symbol, SPX per unit, dates, closes): SPX closes, or SPY when the SPX rows lag it. 2026-12-20: split out of
+    collect() so the roll-off watch reads the same series."""
+    from trading_intel.mcp import em_tools as em
+
+    sd, sc = em._index_series(session, "SPX")
+    yd, yc = em._index_series(session, "SPY")
+    idx, k, dates, closes = "SPX", 1.0, sd, sc
+    if yd and (not sd or yd[-1] > sd[-1]):
+        common = sorted(set(sd) & set(yd))
+        if common:
+            c = common[-1]
+            k = sc[sd.index(c)] / yc[yd.index(c)]
+        idx, dates, closes = "SPY", yd, yc
+    return idx, k, dates, closes
+
+
 def collect(session: Any, *, today: date | None = None) -> dict[str, Any] | None:  # noqa: ANN401
     """DB -> the lean dict. Uses SPX closes, or SPY x (SPX/SPY) when SPX quotes lag SPY (SPX rows are not refreshed
     every evening). None when there is too little history."""
@@ -342,15 +359,7 @@ def collect(session: Any, *, today: date | None = None) -> dict[str, Any] | None
 
     st = get_settings()
     aum = float(st.VOL_CONTROL_AUM)
-    sd, sc = em._index_series(session, "SPX")
-    yd, yc = em._index_series(session, "SPY")
-    idx, k, dates, closes = "SPX", 1.0, sd, sc
-    if yd and (not sd or yd[-1] > sd[-1]):
-        common = sorted(set(sd) & set(yd))
-        if common:
-            c = common[-1]
-            k = sc[sd.index(c)] / yc[yd.index(c)]
-        idx, dates, closes = "SPY", yd, yc
+    idx, k, dates, closes = index_closes(session)
     if len(closes) < 70:
         return None
     vc = vcr.read(dates, closes, aum_usd=aum) or {}

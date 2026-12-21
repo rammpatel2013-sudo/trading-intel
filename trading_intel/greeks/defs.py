@@ -368,17 +368,21 @@ def _linear_roots(P: np.ndarray, G: np.ndarray) -> list[float]:
 
 
 def flip_scan(book: Book, step: float, em: float, kind: str = "gamma", n_em: float = 3.0,
-              fine_step: float | None = None, edge_buffer_em: float = 1.5, slope_h: float | None = None) -> FlipResult:
+              fine_step: float | None = None, edge_buffer_em: float = 1.5, slope_h: float | None = None,
+              reach: float | None = None) -> FlipResult:
     """D6 / plan section 7 (v4 5.2-5.4). Official crossing = nearest to spot inside S +- n_em x EM, found on the
     strike-step grid with straight-line interpolation (the map's method). Fine grid and Brent are diagnostics only
     (stored, never silently promoted). No crossing in the window -> official None ("NO FLIP") and the farther
-    crossings are still listed. Ties -> the lower price."""
+    crossings are still listed. Ties -> the lower price. ``reach`` (share of S) only limits how far the far crossings are
+    looked for (2026-12-20: a full chain has strikes from 200 to 12,000); the house window itself is never cut."""
     S = book.S
     lo, hi = S - n_em * em, S + n_em * em
     if len(book.K) == 0 or not (em > 0):
         return FlipResult(kind, S, em, (lo, hi), None, [], False, "empty book")
     kmin, kmax = float(np.min(book.K)), float(np.max(book.K))
     g_lo, g_hi = min(lo, kmin), max(hi, kmax)
+    if reach is not None:
+        g_lo, g_hi = max(g_lo, min(lo, S * (1 - reach))), min(g_hi, max(hi, S * (1 + reach)))
     P = np.arange(math.floor(g_lo / step) * step, math.ceil(g_hi / step) * step + step / 2, step)
     G = gex_at(book, P, kind)
     roots = _linear_roots(P, G)

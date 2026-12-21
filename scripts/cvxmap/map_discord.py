@@ -10,7 +10,7 @@ AM level lines, cones and the gap lines are switched off for these shots (the pr
 levels go out as a second, text-only post: per SPX / SPY / QQQ the page's own trio-card numbers (gamma
 side, zero line, vol flip, flow since open) at both times, then the AM level list.
 
-Channel: DISCORD_VEX_WEBHOOK_URL (the "map" channel, Mithil 2026-12-17).
+Channels: posts ``map_pictures`` and ``map_levels`` in post_routes (2026-12-20; started on "map").
 
 Re-send a finished day by hand (reads reports/replay/<ymd>/discord/shots.json):
   python scripts/cvxmap/map_discord.py --date 20261217
@@ -18,7 +18,6 @@ Re-send a finished day by hand (reads reports/replay/<ymd>/discord/shots.json):
 import argparse
 import datetime
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -29,19 +28,6 @@ SYMS = ("SPX", "SPY", "QQQ")
 
 def log(msg):
     print("[map_discord] %s" % msg, flush=True)
-
-
-def webhook():
-    """DISCORD_VEX_WEBHOOK_URL from Settings (.env), else the environment. '' when not set."""
-    try:
-        sys.path.insert(0, str(HERE.parent.parent))
-        from trading_intel.config import Settings
-        v = Settings().DISCORD_VEX_WEBHOOK_URL.get_secret_value()
-        if v:
-            return v.strip()
-    except Exception:
-        pass
-    return (os.environ.get("DISCORD_VEX_WEBHOOK_URL") or "").strip()
 
 
 # ------------------------------------------------------------------ text
@@ -148,32 +134,19 @@ def combine(gamma_png, vanna_png, title, out_png):
 
 
 # ------------------------------------------------------------------ send
-def post(url, content, files=()):
-    """One webhook message, optional PNG attachments. True on 2xx."""
-    import httpx
-    payload = {"username": "trading-intel MAP", "content": content[:2000]}
+def post(name, content, files=()):
+    """One post by its name in post_routes ("map_pictures" / "map_levels"). True when it went out."""
     try:
-        if files:
-            payload["attachments"] = [{"id": i, "filename": Path(f).name} for i, f in enumerate(files)]
-            mp = [("files[%d]" % i, (Path(f).name, Path(f).read_bytes(), "image/png")) for i, f in enumerate(files)]
-            r = httpx.post(url, data={"payload_json": json.dumps(payload)}, files=mp, timeout=60)
-        else:
-            r = httpx.post(url, json=payload, timeout=30)
-        if r.status_code >= 300:
-            log("post failed %s: %s" % (r.status_code, r.text[:200]))
-            return False
-        return True
+        sys.path.insert(0, str(HERE.parent.parent))
+        from trading_intel.posts.deliver import send as deliver
+        return deliver(name, content, files)
     except Exception as exc:
-        log("post failed: %s" % exc)
+        log("post failed: %s" % type(exc).__name__)
         return False
 
 
-def send(day_iso, shots, out_dir, url=None, late_note=None):
+def send(day_iso, shots, out_dir, late_note=None):
     """Post 1 = the map pictures (one per time), post 2 = lines & levels. Returns (pictures_ok, levels_ok)."""
-    url = url if url is not None else webhook()
-    if not url:
-        log("DISCORD_VEX_WEBHOOK_URL not set - nothing posted")
-        return False, False
     if not shots:
         log("no map shots - nothing posted")
         return False, False
@@ -189,10 +162,10 @@ def send(day_iso, shots, out_dir, url=None, late_note=None):
     if late_note:
         head += "\n⚠ " + late_note
     files = [f for p in pics for f in p]
-    ok1 = post(url, head, files[:10])
+    ok1 = post("map_pictures", head, files[:10])
     ok2 = True
     for m in levels_text(day_iso, shots, late_note):
-        ok2 = post(url, m) and ok2
+        ok2 = post("map_levels", m) and ok2
     log("discord: pictures %s, levels %s" % ("sent" if ok1 else "FAILED", "sent" if ok2 else "FAILED"))
     return ok1, ok2
 

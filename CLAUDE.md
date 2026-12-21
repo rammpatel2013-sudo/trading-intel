@@ -73,6 +73,13 @@ This file is the rulebook for any AI coding assistant (Claude, GPT, Cursor, Copi
 - `tests/test_db_rules.py` enforces this (ratchet: legacy exceptions listed there may only shrink). A ship whose
   full `pytest -q` is not green does not ship.
 
+### 9. Sending: one list decides where every post goes (2026-12-20)
+- Discord and Telegram posts are rows in `post_routes` (`send_to`, `enabled`); addresses stay in `.env`, named by
+  `post_channels`. Never write a channel, a webhook name or an on / off list in code.
+- New post = one line in `trading_intel/posts/registry.py` + `trading_intel.posts.deliver.send("<post>", text, files)`.
+- Change a destination with the `posts` job or MCP `set_post`. `tests/posts/test_posts.py` enforces this.
+- What runs when = the NAS Task Scheduler; `dsm_tasks` is its nightly copy.
+
 ---
 
 ## Code style

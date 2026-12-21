@@ -1,12 +1,14 @@
 """Discord webhook poster (2026-12-18, Mithil "Discord post going forward").
 
-One small sync helper for every report that posts a text read to Discord. The webhook URLs live in Settings
-(.env); which channel each one is: see memory map-discord-post (DISCORD_INTERNALS_WEBHOOK_URL = "internal",
-DISCORD_SIGNALS_WEBHOOK_URL = "signal", DISCORD_VEX_WEBHOOK_URL = "map", DISCORD_WEBHOOK_URL = "schwab").
+2026-12-20: WHERE a post goes is the ``post_routes`` table (trading_intel/posts/). New code calls
+``trading_intel.posts.deliver.send("<post>", text, files)``. ``post_text`` / ``post_files`` below stay for older
+callers: they look the post up too (by ``post``, the sender name or the running job) and use the given URL only
+for a post that is not listed. ``raw_text`` / ``raw_files`` do the actual sending.
 Never logs the URL (rule 2). A failed post returns False and never raises.
 """
 from __future__ import annotations
 
+from mimetypes import guess_type
 from typing import Any
 
 import structlog
@@ -52,7 +54,35 @@ def chunks(text: str, limit: int = LIMIT) -> list[str]:
     return out
 
 
-def post_text(url: str, text: str, username: str = "trading-intel") -> bool:
+def _routed(url: str, text: str, files: list[Any], username: str, post: str | None) -> bool:
+    from trading_intel.config import get_settings
+    from trading_intel.posts import deliver, routes
+
+    raw = (lambda u: raw_files(u, text, files, username)) if files else (lambda u: raw_text(u, text, username))
+    r = routes.resolve(post, username)
+    if r is None:
+        return raw(url)
+    if not r.on:
+        log.info("posts.off", post=r.post)
+        return True                                              # nothing left to do for the caller
+    try:
+        settings = get_settings()
+    except Exception:  # noqa: BLE001 - secrets are then read from the environment / .env
+        settings = None
+    return deliver.fan_out(r, settings, discord=raw, telegram=lambda: deliver.to_telegram(settings, text, files))
+
+
+def post_text(url: str, text: str, username: str = "trading-intel", post: str | None = None) -> bool:
+    """Post one text read to wherever ``post_routes`` says (``url`` only for a post that is not listed)."""
+    return _routed(url, text, [], username, post) if text.strip() else False
+
+
+def post_files(url: str, text: str, files: list[Any], username: str = "trading-intel", post: str | None = None) -> bool:
+    """The same with files attached."""
+    return _routed(url, text, list(files), username, post)
+
+
+def raw_text(url: str, text: str, username: str = "trading-intel") -> bool:
     """Post one text read (split into several messages if long). True when every message went through."""
     if not url or not text.strip():
         return False
@@ -71,7 +101,7 @@ def post_text(url: str, text: str, username: str = "trading-intel") -> bool:
     return ok
 
 
-def post_files(url: str, text: str, files: list[Any], username: str = "trading-intel") -> bool:
+def raw_files(url: str, text: str, files: list[Any], username: str = "trading-intel") -> bool:
     """Post one message with images attached (2026-12-19, bottom watch cards; Discord allows up to 10 files).
     ``files`` = paths. Falls back to text only when no file can be read. True when Discord accepted it."""
     if not url:
@@ -85,11 +115,11 @@ def post_files(url: str, text: str, files: list[Any], username: str = "trading-i
     for i, f in enumerate(files[:10]):
         try:
             p = Path(f)
-            parts.append((f"files[{i}]", (p.name, p.read_bytes(), "image/png")))
+            parts.append((f"files[{i}]", (p.name, p.read_bytes(), guess_type(p.name)[0] or "application/octet-stream")))
         except OSError:
             continue
     if not parts:
-        return post_text(url, text, username=username)
+        return raw_text(url, text, username=username)
     body = {"username": username, "content": text[:LIMIT]}
     try:
         r = httpx.post(url, data={"payload_json": json.dumps(body)}, files=parts, timeout=60)

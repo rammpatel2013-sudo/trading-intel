@@ -35,7 +35,6 @@ OUT = ROOT / "reports" / "surface_read"
 SOURCE = "convex_eod_set"
 BOOK_TIME = time(16, 0)
 TREND = 5
-WEBHOOK = "DISCORD_IV_WEBHOOK_URL"     # Discord "volatility" channel
 
 
 # ---------------------------------------------------------------- DB reads
@@ -165,15 +164,10 @@ def run(args: argparse.Namespace) -> dict[str, Any] | None:
 
     _, pngs = write_cards(p, OUT)
     if not args.no_discord:
-        from trading_intel.clients.discord import post_files, webhook
+        from trading_intel.posts.deliver import send
 
-        url = webhook(settings, WEBHOOK)
-        if not url:
-            print(f"surface_read: {WEBHOOK} not set - not posted")
-        elif post_files(url, discord_text(p), pngs, username="SPX surface read"):
-            print(f"surface_read: posted to Discord volatility ({len(pngs)} cards)")
-        else:
-            print("surface_read: Discord post failed")
+        ok = send("surface_read", discord_text(p), pngs, settings=settings)
+        print(f"surface_read: {'sent' if ok else 'sending FAILED'} ({len(pngs)} cards)")
     from trading_intel.scheduler import track
 
     track.report(rows_attempted=1, rows_written=1)

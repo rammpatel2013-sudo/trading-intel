@@ -75,8 +75,16 @@ def bucket_for(sessions: int) -> str:
     return "gt_1m"
 
 
-def spot_ladder(spot: float, *, span: float = 0.12, step: float = 25.0) -> np.ndarray:
-    """Round-step ladder covering spot +/- ``span`` (multiples of ``step``)."""
+def ladder_step(spot: float) -> float:
+    """Price step for the ladder: 25 points on SPX, the same share of price elsewhere (SPY / QQQ 2.5). 2026-12-20: a
+    fixed 25 put 9 prices on the whole SPY ladder, so its zero cross was a straight line across 25 dollars."""
+    raw = spot * 25.0 / 7500.0
+    return min((0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 25.0, 50.0, 100.0), key=lambda x: abs(np.log(x / raw)))
+
+
+def spot_ladder(spot: float, *, span: float = 0.12, step: float | None = None) -> np.ndarray:
+    """Round-step ladder covering spot +/- ``span`` (multiples of ``step``; None = ``ladder_step``)."""
+    step = step or ladder_step(spot)
     lo = np.floor(spot * (1 - span) / step) * step
     hi = np.ceil(spot * (1 + span) / step) * step
     return np.arange(lo, hi + step / 2, step, dtype=float)
@@ -131,7 +139,7 @@ def _share(part: float, total: float) -> float | None:
 
 
 def tenor_gamma(
-    chain: pd.DataFrame, spot: float, book_day: date, *, span: float = 0.12, step: float = 25.0
+    chain: pd.DataFrame, spot: float, book_day: date, *, span: float = 0.12, step: float | None = None
 ) -> dict:
     """Gamma-by-tenor curves on the spot ladder + value/zero-cross/share per bucket."""
     df = prepare_chain(chain, book_day)

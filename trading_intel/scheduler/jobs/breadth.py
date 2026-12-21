@@ -25,6 +25,8 @@ Manual run:
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 import structlog
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -59,6 +61,41 @@ def _spx_line_inputs(session: Session, as_of=None) -> tuple[list[float], float |
     if bars and close is None:
         log.warning("breadth.spx_bar_stale", newest=str(bars[-1].d), as_of=str(as_of))
     return [b.high for b in bars], close
+
+
+def heal_spx_closes(session: Session, as_of, *, days: int = 20) -> int:
+    """Rewrite banked ``spx_close`` with the REAL SPX close once its bar has landed.
+
+    2026-12-20 fix: at 18:30 the SPX daily bar is often not in yet, so ``spx_bars`` fills
+    today with SPY x the last SPX/SPY ratio. That provisional close was banked for good:
+    since 11/18 nearly every row was off 1-22 pts (12/18: 7,279.16 vs the real 7,301.33).
+    Each run (weekends too) now swaps the provisional value for the real bar's close in
+    the last ``days`` sessions and re-derives ``above_bbl``. Same owner table, idempotent.
+    """
+    from trading_intel.strategies.norseman_regime import _bars
+
+    start = as_of - timedelta(days=int(days * 1.5) + 3)
+    real = {b.d: b.close for b in _bars(session, "SPX", as_of=as_of) if b.d >= start}
+    if not real:
+        return 0
+    rows = session.execute(
+        select(BreadthSnapshot).where(
+            BreadthSnapshot.source == _SOURCE, BreadthSnapshot.ts >= start, BreadthSnapshot.ts <= as_of,
+        )
+    ).scalars().all()
+    n = 0
+    for r in rows:
+        c = real.get(r.ts)
+        if c is None or (r.spx_close is not None and abs(float(r.spx_close) - c) < 0.005):
+            continue
+        r.spx_close = c
+        if r.bull_bear_line is not None:
+            r.above_bbl = c > float(r.bull_bear_line)
+        n += 1
+    if n:
+        session.commit()
+        log.info("breadth.spx_close_healed", n=n, as_of=str(as_of))
+    return n
 
 
 def _history(session: Session, cols, as_of, *filters) -> list:
@@ -161,7 +198,8 @@ def run(session: Session, settings: Settings, *, client: object | None = None) -
         # Weekend/holiday runs would re-bank Friday's stale constituent counts as
         # a new session and cumulate them into ad_line. Skip, don't upsert.
         log.info("breadth.skipped_non_session", as_of=str(as_of))
-        return {"skipped": "not_a_trading_session", "as_of": str(as_of)}
+        return {"skipped": "not_a_trading_session", "as_of": str(as_of),
+                "spx_healed": heal_spx_closes(session, as_of)}
 
     # 1) constituent breadth (best-effort — never crashes the row)
     cvforge = client
@@ -215,6 +253,7 @@ def run(session: Session, settings: Settings, *, client: object | None = None) -
     mcc_osc, mcc_sum = bm.mcclellan(net_series, prev.mcclellan_sum if prev else None)
 
     # 6) divergence: banked (spx_close, ad_line) history + today
+    heal_spx_closes(session, as_of)  # swap earlier provisional (SPY-scaled) closes for real ones
     hist_rows = _history(
         session, (BreadthSnapshot.spx_close, BreadthSnapshot.ad_line), as_of,
         BreadthSnapshot.spx_close.isnot(None), BreadthSnapshot.ad_line.isnot(None),
@@ -270,6 +309,8 @@ def run(session: Session, settings: Settings, *, client: object | None = None) -
 
 def main() -> None:
     """Manual/scheduled entrypoint."""
+    import sys
+
     from trading_intel.memory.db import make_session_factory
 
     structlog.configure(
@@ -282,6 +323,10 @@ def main() -> None:
     settings = get_settings()
     session_factory = make_session_factory(settings)
     with session_factory() as session:
+        if "--heal-days" in sys.argv:  # one-off back-fill: python -m ...breadth --heal-days 400
+            days = int(sys.argv[sys.argv.index("--heal-days") + 1])
+            print(f"spx_close healed: {heal_spx_closes(session, eastern_now().date(), days=days)} rows")
+            return
         run(session, settings)
 
 

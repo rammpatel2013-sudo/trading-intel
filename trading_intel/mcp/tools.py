@@ -307,10 +307,9 @@ def get_gamma_history(session: Session, symbol: str, *, days: int = 30) -> dict[
             "current_regime": rows[-1]["regime"],
         }
     return {"symbol": sym, "rows": rows, "count": len(rows), "summary": summary, "found": True,
-            "flip_def": ("gex_flip = the strike where dealer gamma summed strike by strike from "
-                         "the bottom crosses zero (all stored expiries, naive sign); the cockpit "
-                         "Map and get_close_odds re-price gamma at each price instead, so their "
-                         "flips differ by a few to tens of points"),
+            "flip_def": ("gex_flip = that day's stored flip (greeks_snapshots, last pull of the day, every "
+                         "expiry, naive sign): the house engine since 2026-12-13, an older method before. "
+                         "The flip to quote for the next session is get_house_levels"),
             "vs_tenor_history": ("get_tenor_history re-prices the whole book across spot (gamma at "
                                  "spot per 1% and its zero-cross); this tool sums dealer gamma strike "
                                  "by strike at the pull's spot. The two can disagree on long/short "

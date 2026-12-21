@@ -35,6 +35,16 @@ def _read(path: Path) -> dict[str, Any] | None:
         return None
 
 
+ZERO_NOTE = ("zero_cross = where this tool's own curve crosses zero (a shape read, vendor IVs, whole-day clock); the "
+             "flip to quote is house_flips")
+
+
+def _house(session: Session, symbol: str, day: date | None) -> dict[str, Any]:
+    from trading_intel.greeks import session_levels as sl
+
+    return sl.read(session, symbol, as_of=day)
+
+
 def _day(d: str | None) -> date | None:
     return date.fromisoformat(d) if d else None
 
@@ -179,12 +189,24 @@ def register(mcp: Any, settings: Any, session_factory: sessionmaker[Session]) ->
         """Dealer gamma by tenor across spot (BofA "Exhibit 7" style), $bn per 1% move.
 
         Naive book (calls +, puts -), Black-Scholes, per-strike IV, spot ladder +/-12% in
-        25-pt steps. Buckets by business days: 1 day, 2 days-1 week, 1 week-1 month,
+        25-pt steps (SPY / QQQ 2.5). Buckets by business days: 1 day, 2 days-1 week, 1 week-1 month,
         > 1 month, + total; each with curve, value at spot, zero-cross, share.
         ``date`` (YYYY-MM-DD) = the book on/before that day. Positioning read, not a trade signal.
         """
         with session_factory() as s:
-            return gamma_by_tenor(s, symbol, _day(date))
+            out = gamma_by_tenor(s, symbol, _day(date))
+            return {**out, "house_flips": _house(s, symbol, _day(date)), "zero_cross_note": ZERO_NOTE}
+
+    @mcp.tool()
+    def get_house_levels(symbol: str = "SPX", date: str | None = None) -> dict[str, Any]:
+        """THE gamma flips to quote for SPX / SPY / QQQ, one per book: 0dte (the session's own expiry), week,
+        month, all (every expiry). Read from the database (sd_levels): the live minute during a session, else the
+        rows stored for the NEXT session after the nightly chain and again at 08:35. Each flip says whether price is
+        above or below, how many points and expected moves away. Use this whenever a flip is asked for and always
+        name the book. ``date`` = the chain on/before that day. Descriptor, not a trade signal.
+        """
+        with session_factory() as s:
+            return _house(s, symbol, _day(date))
 
     @mcp.tool()
     def get_vega_by_tenor(symbol: str = "SPX", date: str | None = None) -> dict[str, Any]:

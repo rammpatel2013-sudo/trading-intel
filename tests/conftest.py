@@ -17,4 +17,10 @@ def _stub_env(monkeypatch):
     }
     for k, v in stubs.items():
         monkeypatch.setenv(k, v)
+    # 2026-12-20: the post list (trading_intel/posts) uses its starting values in tests - no database, no saved copy
+    monkeypatch.setenv("TI_POSTS_DB", "off")
+    from trading_intel.posts import routes
+
+    routes.forget()
     yield
+    routes.forget()

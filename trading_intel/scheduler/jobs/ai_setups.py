@@ -156,7 +156,7 @@ def run(
     if send:
         from trading_intel.clients.telegram import TelegramClient
 
-        tg = TelegramClient(settings)
+        tg = TelegramClient(settings, "ai_setups")
         if tg.enabled:
             doc = Path("reports") / f"ai_setups_{day:%Y%m%d}.html"
             doc.parent.mkdir(parents=True, exist_ok=True)

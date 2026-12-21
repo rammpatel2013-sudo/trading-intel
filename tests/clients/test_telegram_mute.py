@@ -34,9 +34,12 @@ def test_unmuted_job_still_sends(monkeypatch):
     assert sent["text"] == "hello"
 
 
-def test_env_override(monkeypatch):
-    monkeypatch.setenv("TELEGRAM_UNMUTE", "breadth_report")
-    monkeypatch.setenv("TELEGRAM_MUTE", "oi_am")
+def test_the_table_decides(monkeypatch):
+    from trading_intel.posts import routes
+
+    d = routes.seed()
+    d["posts"]["breadth_report"]["on"], d["posts"]["oi_am"]["on"] = True, False
+    monkeypatch.setattr(routes, "load", lambda force=False: d)
     assert not tg.is_muted("breadth_report")
     assert tg.is_muted("oi_am")
     assert not tg.is_muted("")

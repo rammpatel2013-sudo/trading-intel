@@ -69,39 +69,21 @@ def test_combine_puts_gamma_left_vanna_right(tmp_path):
 def test_send_posts_pictures_then_levels(tmp_path, monkeypatch):
     pytest.importorskip("PIL")
     calls = []
-    monkeypatch.setattr(md, "post", lambda url, content, files=(): calls.append((content, list(files))) or True)
-    ok = md.send("2026-12-16", _shots(tmp_path, with_png=True), tmp_path, url="https://example.invalid/hook")
+    monkeypatch.setattr(md, "post", lambda name, content, files=(): calls.append((content, list(files))) or True)
+    ok = md.send("2026-12-16", _shots(tmp_path, with_png=True), tmp_path)
     assert ok == (True, True)
     assert len(calls[0][1]) == 2 and all(Path(f).name.startswith("map_") for f in calls[0][1])
     assert "Gamma 0DTE (left), Vanna All (right)" in calls[0][0]
     assert all(not f for _, f in calls[1:]) and "lines & levels" in calls[1][0]
 
 
-def test_send_without_webhook_posts_nothing(tmp_path, monkeypatch):
-    calls = []
-    monkeypatch.setattr(md, "post", lambda *a, **k: calls.append(a) or True)
-    assert md.send("2026-12-16", _shots(), tmp_path, url="") == (False, False)
-    assert not calls
-
-
-def test_post_builds_discord_multipart(tmp_path, monkeypatch):
-    httpx = pytest.importorskip("httpx")
-    fp = tmp_path / "map_1600.png"
-    fp.write_bytes(b"\x89PNG fake")
-    seen = {}
-
-    class R:
-        status_code = 204
-        text = ""
-
-    def fake_post(url, **kw):
-        seen.update(kw, url=url)
-        return R()
-    monkeypatch.setattr(httpx, "post", fake_post)
-    assert md.post("https://example.invalid/hook", "hello", [str(fp)])
-    pj = json.loads(seen["data"]["payload_json"])
-    assert pj["content"] == "hello" and pj["attachments"] == [{"id": 0, "filename": "map_1600.png"}]
-    assert seen["files"][0][0] == "files[0]"
+def test_post_goes_through_the_one_list(monkeypatch):
+    """2026-12-20: map_discord only names the post; trading_intel/posts decides where it goes."""
+    seen = []
+    monkeypatch.setattr("trading_intel.posts.deliver.send", lambda *a: seen.append(a) or True)
+    assert md.post("map_levels", "hello") and seen == [("map_levels", "hello", ())]
+    monkeypatch.setattr("trading_intel.posts.deliver.send", lambda *a: 1 / 0)
+    assert md.post("map_levels", "hello") is False
 
 
 def test_replay_wires_the_discord_step():

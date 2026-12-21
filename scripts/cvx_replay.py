@@ -13,7 +13,7 @@ scorecard is the page's own maths, not a re-implementation:
     reports/replay/history.csv, and a Telegram push
   * Discord (2026-12-17): map-only Gamma 0DTE | Vanna All pictures (OI + vol, no AM level lines) at the first
     minute with data and at 16:00, then a text post with the lines & levels - scripts/cvxmap/map_discord.py,
-    channel DISCORD_VEX_WEBHOOK_URL ("map"). --no-discord skips it.
+    channel = post_routes. --no-discord skips it.
 
 NAS Convex files only (ToS is not on the NAS):
   scripts/cvxmap/data/raw_YYYYMMDD.ndjson.gz  0DTE OI (first idx pull >= 09:31) + SPX bid/ask per minute
@@ -1672,9 +1672,8 @@ def send_discord(day_iso, dc, ddir):
     sys.path.insert(0, str(CVX))
     import map_discord
     if not shots:
-        url = map_discord.webhook()
-        if url and late:
-            map_discord.post(url, "**SPX MAP · %s** — %s" % (day_iso, late))
+        if late:
+            map_discord.post("map_pictures", "**SPX MAP · %s** — %s" % (day_iso, late))
         return
     map_discord.send(day_iso, shots, ddir, late_note=late)
 

@@ -36,6 +36,26 @@ from trading_intel.greeks import wall_def
 from trading_intel.timeutils import eastern_now, live_expiry_floor
 
 
+def stored_level(session: Session, sym: str) -> tuple[float | None, str, dict[str, Any] | None]:
+    """(all-expiry flip, where it came from, flips per book). SPX / SPY / QQQ: greeks/session_levels (sd_levels).
+    Other names: the nightly greeks_snapshots flip (greeks/flip_point, the same house engine)."""
+    from trading_intel.greeks import session_levels as sl
+
+    if sym in sl.SYMBOLS:
+        got = sl.read(session, sym)
+        if got.get("found"):
+            return (got["books"].get("all") or {}).get("flip"), f"house flip, every expiry, {got['source']}", got
+        return None, f"house flip not available: {got.get('reason')}", None
+    row = session.execute(
+        select(GreeksSnapshot.gex_flip, GreeksSnapshot.ts)
+        .where(GreeksSnapshot.symbol == sym, GreeksSnapshot.source == "convex", GreeksSnapshot.gex_flip.isnot(None))
+        .order_by(GreeksSnapshot.ts.desc()).limit(1)
+    ).first()
+    if row is None:
+        return None, "no stored flip for this name", None
+    return round(float(row[0]), 2), f"stored flip, greeks_snapshots {_iso_ts(row[1])}", None
+
+
 # ---------------------------------------------------------------------------
 # Panel 1+2+3: DEX/GEX by strike (combined — the page splits the view)
 # ---------------------------------------------------------------------------
@@ -56,7 +76,7 @@ def get_exposure_by_strike(
     - gross_gex: call gxoi + put gxoi (size of gamma at the strike, no sign)
     - call_gex / put_gex: gxoi split by side (both positive, vendor gamma x OI)
 
-    The call_wall / put_wall / gex_flip are derived from the same data.
+    The walls are derived from the same data; gex_flip is read from the stored house flip (``stored_level``).
     Units: vendor-scaled (Convex gxoi/dxoi). Descriptor only (rule 4).
     """
     sym = symbol.upper()
@@ -170,22 +190,9 @@ def get_exposure_by_strike(
     # (Was: max call_gex / put_gex strike, which gave call wall = put wall = 7000 below spot.)
     walls = wall_def.walls_from_rows(wall_raw, spot=spot)
 
-    # GEX flip: zero-crossing of CUMULATIVE net_gex (low strike -> high), the crossing
-    # nearest spot. (2026-11-10: before the net fix every per-strike value was positive,
-    # so this never crossed and gex_flip was always null.)
-    gex_flip = None
-    cum = 0.0
-    prev_k, prev_c = None, None
-    best = None
-    for k, v in sorted_strikes:
-        cum += v["net_gex"]
-        if prev_c is not None and prev_c < 0 <= cum:
-            x = prev_k + (k - prev_k) * (-prev_c) / (cum - prev_c)
-            if best is None or abs(x - spot) < abs(best - spot):
-                best = x
-        prev_k, prev_c = k, cum
-    if best is not None:
-        gex_flip = round(best, 1)
+    # Gamma flip: READ, never summed here (2026-12-20). It used to be a running total of net_gex by strike, which has
+    # no crossing when the whole book nets one way (SPY 12/18 came back blank) and is not the price where gamma is zero.
+    gex_flip, flip_source, flips = stored_level(session, sym)
 
     return {
         "symbol": sym,
@@ -198,6 +205,8 @@ def get_exposure_by_strike(
         "magnet": walls.get("magnet"),
         "matched_oi_removed": walls["matched_oi_removed"],
         "gex_flip": gex_flip,
+        "gex_flip_source": flip_source,
+        "flips": flips,
         "strikes": series,
         "count": len(series),
         "units": "vendor-scaled dxoi/gxoi; net_gex = call - put (naive)",

@@ -279,6 +279,10 @@ def run(
     if symbols is None:
         full_rows = _spx_full(session, source, ts, bound)
         bound.info("oi_chain_eod.full_done", rows=full_rows)
+        if full_rows:
+            from trading_intel.greeks import session_levels
+
+            session_levels.write(session)   # 2026-12-20: the NEXT session's flips per book -> sd_levels; never raises
     if full_only:
         return
     symbols = symbols or effective_symbols(session, settings)

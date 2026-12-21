@@ -244,7 +244,29 @@ def get_cockpit_live(settings: Settings, symbol: str = "SPX") -> dict[str, Any]:
     live, err = fetch_json(settings, "live.json")
     if live is None:
         return {"symbol": symbol.upper(), "found": False, "reason": f"cockpit not reachable ({err})"}
-    return summarize_live(live, symbol, now=eastern_now())
+    return _with_house_levels(settings, summarize_live(live, symbol, now=eastern_now()))
+
+
+def _with_house_levels(settings: Settings, out: dict[str, Any]) -> dict[str, Any]:
+    """2026-12-20: the flip shown is the stored house flip (greeks/session_levels.read: the live minute in a session,
+    the next session's rows after it) instead of this tool's own sum - at 16:59 on 12/18 that sum read 7,349.6 on
+    options that had already expired. No database -> the tool's own number, labelled."""
+    if not out.get("found"):
+        return out
+    from trading_intel.greeks import session_levels as sl
+    from trading_intel.memory.db import make_session_factory
+
+    g = out["gamma"]
+    g["flip_source"] = "this tool's own sum over the 0DTE strikes (database not read)"
+    try:
+        with make_session_factory(settings)() as s:
+            house = sl.read(s, out["symbol"])
+    except Exception:  # noqa: BLE001 - the live read must work without the database
+        return out
+    if house.get("found") and "0dte" in house["books"]:
+        g["flip"], g["flip_source"] = house["books"]["0dte"]["flip"], f"house 0DTE flip, {house['source']}"
+        out["house_flips"] = house
+    return out
 
 
 def get_cockpit_surface(settings: Settings, symbol: str = "SPX") -> dict[str, Any]:

@@ -28,6 +28,9 @@ book30 IV = the vendor's IV per leg (no mids -> forward = S e^rT, labelled by de
 
 2026-12-20 (Mithil 01:09 "add this as a new fuel tab on both cockpits"): each pass also calls fuel_live.step ->
 data/fuel.json + data/fuel.html (cockpit Fuel tab + Read tab strip; a point every 5 minutes; display only, on test).
+2026-12-20 (Mithil 06:34 "snapshot of this view every 30 min ... posted on discord"): each pass also calls
+exposure_snap.maybe_start -> at 10:00, 10:30 ... 15:30 one background run posts the annotated Exposure (Vanna, Net,
+0DTE, SPX / SPY / QQQ) + vol read to Discord (post ``exposure_snap`` in post_routes). No new container, no DSM task.
 
 2026-12-20 (Mithil 05:12 "yes to all ... as long as u follow rules of how we collect and store and pull data"):
 - the All book also gets the vanna-regime numbers (trading_intel/greeks/vanna_regime.py: near / total vanna, charm,
@@ -379,6 +382,8 @@ def main(argv=None) -> int:
     track = DayTrack()
     import fuel_live  # noqa: E402  (same folder; 2026-12-20 Fuel tab)
     fuel_st = fuel_live.State()
+    import exposure_snap  # noqa: E402  (same folder; 2026-12-20 Exposure snapshot to Discord every 30 min)
+    snap_st: dict = {}
     curve, curve_day = D.LAST_RESORT, None
     while True:
         t0 = time.time()
@@ -429,6 +434,12 @@ def main(argv=None) -> int:
                 fuel_live.step(now, res, fuel_st, legs_from_book30)
             except Exception as exc:
                 print("sd_live.fuel_failed", str(exc)[:200], flush=True)
+            try:   # 10:00, 10:30 ... 15:30: start one background snapshot (headless page + Discord post)
+                started = exposure_snap.maybe_start(now, snap_st)
+                if started:
+                    print("sd_live.expsnap_started", started, flush=True)
+            except Exception as exc:
+                print("sd_live.expsnap_failed", str(exc)[:200], flush=True)
             print("sd_live.pass", now.strftime("%H:%M"), "%.1fs" % (time.time() - t0), flush=True)
         except Exception as exc:
             print("sd_live.failed", str(exc)[:200], flush=True)

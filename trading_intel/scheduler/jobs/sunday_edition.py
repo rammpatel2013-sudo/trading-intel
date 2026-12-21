@@ -199,6 +199,12 @@ def main() -> None:
     settings = get_settings()
     with make_session_factory(settings)() as session:
         run(session, settings=settings)
+    from trading_intel.scheduler.jobs.fear_cards import hook
+
+    hook()  # 2026-12-20: the 11 weekly fear cards -> Discord (its failure never fails the edition)
+    from trading_intel.scheduler.jobs.week_calls import hook as week_calls
+
+    week_calls()  # 2026-12-20: lock + score the weekly / monthly SPX calls -> Discord (same promise)
 
 
 if __name__ == "__main__":

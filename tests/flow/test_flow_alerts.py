@@ -193,7 +193,7 @@ def runner(engine, tmp_path, monkeypatch):
     monkeypatch.setattr(mod, "DIR", tmp_path / "unusual")
     monkeypatch.setattr(mod, "STATE", tmp_path / "unusual" / "flow_posts.json")
     sent: list[str] = []
-    monkeypatch.setattr(mod, "_post", lambda t, dry: sent.append(t) or True)
+    monkeypatch.setattr(mod, "_post", lambda t, dry, post="": sent.append(t) or True)
     monkeypatch.setattr(mod, "_now", lambda: datetime(2026, 12, 21, 10, 3))
     mod._MEM.clear()
     return mod, sessionmaker(engine), sent

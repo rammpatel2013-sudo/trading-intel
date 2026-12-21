@@ -35,6 +35,11 @@ the test cockpit (:8898) behind an Old/New toggle first.
   Each crossing carries distance (points, EMs), slope, gross, edge flag (strikes do not reach 1.5 EM beyond it).
   "Gamma flip" is only the gamma crossing; vanna / charm crossings are zero crossings.
   End-of-day reader (2026-12-16): `trading_intel/greeks/house_levels.py::house_levels_at_close` reads the stored house flip (sd_levels, book all, last cash-session minute) for Safety, the market read and the one-page read - never recomputes it.
+  Next-session flips (2026-12-20): `trading_intel/greeks/session_levels.py` is the ONE calculation on a stored chain and
+  the ONE reader (`read`). Books `0dte_n / week_n / month_n / all_n` in `sd_levels`, written after the nightly
+  every-expiry pull and again at 08:35 (SPX, SPY, QQQ); open interest only; `all` = every listed expiry. MCP:
+  `get_house_levels`. Always name the book with a flip. The 0DTE card, two-books card, `get_exposure_by_strike`,
+  `get_close_odds`, `get_cockpit_live` and `get_gamma_by_tenor` read it; none sums its own flip to show.
 - **D7 walls** — owner `trading_intel/greeks/wall_def.py` (`walls_from_rows`; `defs.walls` is its array form; `oi_chain_daily` holds the SQL twin, kept equal by `tests/test_wall_def.py`): official = raw OI + today's volume; the matched
   same-strike call/put OI version is shown beside it (a sensitivity view, not proof of boxes). Call wall at or
   above spot, put wall at or below, each side ranked on its own, ties to the nearer strike.

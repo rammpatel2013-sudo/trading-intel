@@ -10,7 +10,7 @@ import pandas as pd
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from trading_intel.clients.telegram import MUTED_JOBS
+from trading_intel.posts.registry import BY_NAME
 from trading_intel.market import tenor_read
 from trading_intel.memory.models import GreeksSnapshot, OiChainEod
 from trading_intel.scheduler.jobs._script_report import load_script
@@ -54,7 +54,7 @@ def _session() -> Session:
 
 
 def test_job_not_muted():
-    assert "tenor_gamma_report" not in MUTED_JOBS
+    assert BY_NAME["tenor_gamma_report"].first_on
 
 
 def test_build_render_and_caption(monkeypatch, tmp_path):

@@ -357,8 +357,16 @@ def get_close_odds(
         atm = float(np.interp(spot, ks, vs))
         straddle = float(2 * bs_call_price(spot, np.array([spot]), np.array([atm]), np.array([t]))[0])
     flip = None
+    flip_def = ("price where dealer gamma from every expiry in this book (naive sign: dealers long calls, short puts) "
+                "adds to zero, re-priced on a +/-3% grid")
     if edges is None:
-        if centre == "forward":
+        from trading_intel.greeks import session_levels as sl
+
+        house = sl.read(session, sym, as_of=as_of) if sym in sl.SYMBOLS else {}
+        flip = ((house.get("books") or {}).get("all") or {}).get("flip")      # 2026-12-20: read, not re-summed
+        if flip is not None:
+            flip_def = f"{sl.RULE}; every expiry; {house['source']}"
+        elif centre == "forward":
             full = cb.build_smiles(cb.book_rows(session, sym, ts, max_days=60), bdt)
             grid = np.linspace(spot * 0.97, spot * 1.03, 121)
             flip = _flip_near(grid, cb.gamma_curve(full, grid), spot)
@@ -397,9 +405,7 @@ def get_close_odds(
             "spot_matches_book": bool(centre == "forward" or (bs and bs["matches_book"])),
             "t_hours": round(t * 8760.0, 2), "atm_iv": round(atm, 4), "smoothing_pts": round(bw, 1),
             "straddle": round(straddle, 2), "gamma_flip": round(flip, 1) if flip else None,
-            "gamma_flip_def": ("price where dealer gamma from every expiry in this book (naive "
-                               "sign: dealers long calls, short puts) adds to zero, re-priced on a "
-                               "+/-3% grid"),
+            "gamma_flip_def": flip_def,
             "buckets": [{"range": lab, "odds_pct": round(100 * x, 1)} for lab, x in zip(labels, p, strict=True)],
             "median": round(stats["median"], 1), "p10": round(stats["p10"], 1),
             "p90": round(stats["p90"], 1),

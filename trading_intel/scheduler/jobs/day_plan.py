@@ -35,7 +35,6 @@ SYMS = ("SPX", "SPY", "QQQ")
 STEP = {"SPX": 5.0, "SPY": 1.0, "QQQ": 1.0}
 BOOKS = ("convex_am", "cvx_full")
 LIVE_FROM = time(9, 35)
-DISCORD_CHANNEL = "DISCORD_VEX_WEBHOOK_URL"   # the "map" channel: levels, like the roll-off card
 
 
 # ---------------------------------------------------------------- loaders
@@ -261,13 +260,12 @@ def attach(session: Any, card: dict, live: bool) -> dict[str, Any]:  # noqa: ANN
 
 
 def post_discord(plan: dict, doc: dict | None, prev: dict | None, png: str | None = None) -> bool:
-    """Draw the plan card and post it to the Discord map channel (2026-12-20, Mithil: "build and posted into
+    """Draw the plan card and post it (post ``day_plan_card``) (2026-12-20, Mithil: "build and posted into
     discord"). Never raises, never logs the URL (rule 2). With ``png`` the card is also written there."""
     import tempfile
     from pathlib import Path
 
-    from trading_intel.clients.discord import post_files, webhook
-    from trading_intel.config import get_settings
+    from trading_intel.posts.deliver import send
     from trading_intel.report_pages import day_plan_card as card
     from trading_intel.synthesis import day_plan as dp
 
@@ -275,8 +273,7 @@ def post_discord(plan: dict, doc: dict | None, prev: dict | None, png: str | Non
     out = Path(png) if png else Path(tempfile.mkdtemp()) / f"spx_plan_{(plan.get('when') or 'now').replace(':', '')}.png"
     try:
         card.render(plan, doc, out, changed)
-        return post_files(webhook(get_settings(), DISCORD_CHANNEL), card.discord_text(plan, changed), [out],
-                          username="trading-intel plan")
+        return send("day_plan_card", card.discord_text(plan, changed), [out])
     except Exception as exc:
         log.warning("day_plan.discord_failed", error=type(exc).__name__)
         return False
@@ -302,7 +299,7 @@ def update(session: Any, at: datetime, send: bool = True, keep: bool = True, dis
         from trading_intel.clients.telegram import TelegramClient
         from trading_intel.config import get_settings
 
-        print("telegram=", TelegramClient(get_settings()).send_message(msg))
+        print("telegram=", TelegramClient(get_settings(), "day_plan").send_message(msg))
     if discord:
         print("discord=", post_discord(plan, doc, prev, png))
     elif png:
@@ -335,6 +332,10 @@ def main(argv: list[str] | None = None) -> int:
     with make_session_factory(get_settings())() as s:
         print(update(s, at, send=a.update and not a.show, keep=a.update,
                      discord=a.update and not a.show and not a.no_discord, png=a.png))
+        if a.update and not (a.show or a.no_discord or a.day) and at.time() < LIVE_FROM:
+            from trading_intel.scheduler.jobs import vol_rolloff   # 2026-12-20: the morning run only
+
+            print("vol_rolloff=", vol_rolloff.post(s, at.date()))
     return 0
 
 

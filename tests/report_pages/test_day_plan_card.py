@@ -39,17 +39,16 @@ def test_discord_text_short():
 def test_post_discord_never_raises(monkeypatch, tmp_path):
     sent = {}
 
-    def fake_post(url, text, files, username=None):
-        sent.update(url=url, text=text, files=files, username=username)
+    def fake_send(post, text, files):
+        sent.update(post=post, text=text, files=files)
         return True
 
-    monkeypatch.setattr("trading_intel.clients.discord.post_files", fake_post)
-    monkeypatch.setattr("trading_intel.clients.discord.webhook", lambda s, k: "https://example.invalid/hook")
+    monkeypatch.setattr("trading_intel.posts.deliver.send", fake_send)
     assert job.post_discord(PLAN, DOC, None, png=str(tmp_path / "x.png")) is True
-    assert sent["username"] == "trading-intel plan" and sent["files"]
+    assert sent["post"] == "day_plan_card" and sent["files"]
 
     def boom(*a, **k):
         raise RuntimeError("down")
 
-    monkeypatch.setattr("trading_intel.clients.discord.post_files", boom)
+    monkeypatch.setattr("trading_intel.posts.deliver.send", boom)
     assert job.post_discord(PLAN, DOC, None) is False

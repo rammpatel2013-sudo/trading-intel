@@ -73,6 +73,13 @@ class Settings(BaseSettings):
     DISCORD_SIGNALS_WEBHOOK_URL: SecretStr = SecretStr("")
     DISCORD_INTERNALS_WEBHOOK_URL: SecretStr = SecretStr("")
     DISCORD_TRENDS_WEBHOOK_URL: SecretStr = SecretStr("")
+    # 2026-12-20 stock-card bot (scripts/discord_bot.py): ticker typed in Discord -> Stock page
+    # pictures. Token: Developer Portal -> Bot -> Reset Token (Message Content Intent on).
+    # Channel: plain capital tickers answered only there ($NOW anywhere).
+    # User ids: comma list allowed; empty = anyone there.
+    DISCORD_BOT_TOKEN: SecretStr = SecretStr("")
+    DISCORD_BOT_CHANNEL: str = "stocks"
+    DISCORD_BOT_USER_IDS: str = ""
     FLOW_ALERT_THRESHOLD: int = 10
 
     # ── Telegram delivery (bot push) + Gmail letters lane ──────────────

@@ -18,6 +18,7 @@ import numpy as np
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from trading_intel.greeks import session_levels as sl
 from trading_intel.market import clean_book as cb
 from trading_intel.market.book_spot import book_spot
 from trading_intel.market.expiry_floor import am_dead_through
@@ -200,6 +201,24 @@ def _since_close(session: Session, sym: str, prev_day: date, now30: float | None
             "source": "previous day 17:05 snapshot (vendor IV) vs our 08:35 IV"}
 
 
+def _house_switches(session: Session, sym: str, ts: datetime, bdt: datetime, spot: float,
+                    live_rows: list[dict[str, Any]] | None) -> dict[str, Any] | None:
+    """{"0dte": .., "all": .., "book": the priced every-expiry book} from the ONE flip calculation, or None. A live
+    chain (09:45) covers the near expiries; the later ones come from the stored chain."""
+    try:
+        ref = sl.chain_at(session, sym, ts, bdt if live_rows is None else cb.book_time("am", ts.date()))
+        rows, serves = sl.chain_rows(session, ref), ref.session
+        if live_rows is not None:
+            last = max(r["expiry"] for r in live_rows)
+            rows, serves = [*live_rows, *(r for r in rows if r["expiry"] > last)], bdt.date()
+        books: dict[str, Any] = {}
+        got = sl.price_books(rows, spot, bdt, serves, sl.step_for(sym, spot), sl.curve_on(session, ts.date()), books)
+        return {**got, "book": books["all"]} if "all" in got else None
+    except Exception:  # noqa: BLE001 - the card keeps its own numbers rather than fail
+        session.rollback()
+        return None
+
+
 def build_odte_card(session: Session, symbol: str = "SPX", as_of: date | None = None, *,
                     live_rows: list[dict[str, Any]] | None = None,
                     live_dt: datetime | None = None) -> dict[str, Any]:
@@ -259,6 +278,17 @@ def build_odte_card(session: Session, symbol: str = "SPX", as_of: date | None = 
         after_open = ev._flip_near(grid, cb.gamma_curve(keep, grid), fwd)
     gam = {k: round(float(np.interp(fwd * m, grid, board_c)), 3)
            for k, m in (("at_centre", 1.0), ("down_1pct", 0.99), ("up_1pct", 1.01))}
+    # 2026-12-20 (Mithil: "when u look for flip there should be one source of trust"): the switches are the house flips
+    # (greeks/session_levels = what sd_levels stores). The sums above stay as the fallback; their board stops at 60
+    # days (rows are read to 60), which moved the 12/18 board switch ~40 pts (7,274 against ~7,316 with every expiry).
+    switch_src = f"gamma from our IVs and the book's open interest, centred on the forward ({DEALER_SIGN})"
+    house = _house_switches(session, sym, ts, bdt, fwd if live_rows is not None else prior, live_rows)
+    if house is not None and house["all"].get("gamma_flip") is not None:
+        board, after_open = house["all"]["gamma_flip"], None
+        switch = (house.get("0dte") or {}).get("gamma_flip") or switch
+        gam = {k: round(float(sl.D.gex_at(house["book"], fwd * m)[0]), 3)
+               for k, m in (("at_centre", 1.0), ("down_1pct", 0.99), ("up_1pct", 1.01))}
+        switch_src = f"house flips (greeks/session_levels): this expiry only / every expiry, open interest ({DEALER_SIGN})"
 
     band = max(3.0 * strd, 0.02 * fwd)      # the 80% range plus the next big level beyond it
     hi_day = date.fromordinal(floor.toordinal() + OI_DAYS)
@@ -322,7 +352,7 @@ def build_odte_card(session: Session, symbol: str = "SPX", as_of: date | None = 
             "prior_close": f"greeks_snapshots, last SPX spot before the book ({bs['spot_ts']})",
             "straddle": f"real mid prices, call + put at {strd_k:,.0f} ({fr.expiry})" if strd_k else "model",
             "odds_ranges": f"our IVs from {stamp} mid prices, front expiry {fr.expiry}, smoothed smile",
-            "switches": f"gamma from our IVs and the book's open interest, centred on the forward ({DEALER_SIGN})",
+            "switches": switch_src,
             "levels": f"open interest in {stamp} (posted overnight = positions at the prior close), expiries "
                       f"{floor} to {hi_day}, within {band:,.0f} pts",
             "overnight": "this morning's book vs the previous morning's (same 08:35 time), our own IVs",

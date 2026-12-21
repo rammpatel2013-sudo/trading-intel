@@ -31,6 +31,7 @@ log = structlog.get_logger(__name__)
 
 _BASE = "https://cdn-api.cboe.com/api/global/delayed_quotes/quotes/{sym}.json"
 _HISTORY_CSV = "https://cdn-api.cboe.com/api/global/us_indices/daily_prices/{name}_History.csv"
+_VX_SETTLE_CSV = "https://www.cboe.com/us/futures/market_statistics/settlement/csv?dt={day}"
 
 VVIX_SYM = "_VVIX"
 TERM_SYMS = {"VIX9D": "_VIX9D", "VIX": "_VIX", "VIX3M": "_VIX3M", "VIX6M": "_VIX6M"}
@@ -163,6 +164,26 @@ class CboeClient:
             if d < as_of:
                 break
         return None
+
+    def vx_settlements(self, day: date) -> list[tuple[date, float]]:
+        """Monthly VIX futures settlements for one session: ``[(expiry, price), ...]`` ascending.
+
+        Added 2026-12-20 (fear cards). Cboe's public settlement CSV (``Product,Symbol,Expiration Date,Price``);
+        monthlies are ``VX/F7`` style, weeklies (``VX51/Z6``) are left out. ``[]`` on any failure.
+        """
+        txt = self._get_text(_VX_SETTLE_CSV.format(day=day.isoformat()))
+        out: list[tuple[date, float]] = []
+        for line in (txt or "").splitlines()[1:]:
+            parts = [p.strip() for p in line.split(",")]
+            if len(parts) < 4 or parts[0] != "VX" or not parts[1].startswith("VX/"):
+                continue
+            try:
+                e, px = date.fromisoformat(parts[2]), float(parts[3])
+            except ValueError:
+                continue
+            if px > 0:
+                out.append((e, px))
+        return sorted(out)
 
     def skew_index(self) -> float | None:
         """Cboe SKEW Index (30d, model-free third moment of SPX) close.

@@ -54,6 +54,9 @@ def load_inputs(session: Any, as_of: date | None = None) -> dict[str, Any]:  # n
     card = build_odte_card(session, "SPX", as_of=as_of)
     day = date.fromisoformat(card["book_day"]) if card.get("found") else as_of
     tenor = td.compute_day(session, "SPX", day)
+    # 2026-12-20: ONE all-expiry switch (the card's = the house flip); the ladder's own crossing is not a second reader
+    if card.get("board_switch") and ((tenor.get("gamma") or {}).get("total") or {}):
+        tenor["gamma"]["total"]["zero_cross"] = card["board_switch"]
     hedge = ev.get_hedge_response(session, "SPX", as_of=day)
     return {"card": card, "tenor": tenor, "hedge": hedge}
 

@@ -87,6 +87,7 @@ FLIP_COPIES = {
     "trading_intel/synthesis/zero_dte.py:_flip",
 }
 SIDE_DOORS = {  # data_watch only WRITES its own page file; listed so the scan stays simple
+    "trading_intel/posts/routes.py",       # 2026-12-20: saved copy of the post list (where posts go) - no market number
     "trading_intel/equity/stage_breadth.py",
     "trading_intel/market/confluence_build.py",
     "trading_intel/mcp/tenor_tools.py",

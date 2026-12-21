@@ -3,14 +3,17 @@
 
 Mithil 12/19 ("roll off visual is imp. Vanna and gamma both. Discord alert only"), after the Alphatica
 "SPY Quarterly OPEX Gamma Decay" chart: what is left of the dealer book after each expiry, for gamma AND vanna,
-SPX + SPY + QQQ, from the newest close book. Discord gets ONE card + ~6 lines (Mithil 12/19: "simple visual easy
+SPX + SPY + QQQ, from the newest close book. Discord gets TWO cards + ~7 lines (Mithil 12/19: "simple visual easy
 to understand n read ... not more than 20-30 sec"): where SPX sits vs the gamma zero line for the next session, what
 past days that started there did (walk-forward test, ZONES), where the line moves through the roll-off, and the
-SqueezeMetrics trend-day check. The roll-off bars + zero-line path cards per symbol stay on disk (reports/rolloff).
+SqueezeMetrics trend-day check; card 2 (12/20 "i want 0DTE, min by min") = today's session every minute from
+sd_levels: price, the cockpit's 0DTE gamma zero line, the biggest-gamma strike, calm / push at price. The roll-off
+bars + zero-line path cards per symbol stay on disk (reports/rolloff).
 Maths: ``trading_intel.greeks.rolloff_path`` (spot and IV held, clock
 moved to each expiry, naive dealer book - read timing and shape, not size).
 
-Reads only existing tables (oi_chain_eod via ``tenor_data.load_book``, greeks_snapshots spot). No table, no new
+Reads only existing tables (oi_chain_eod via ``tenor_data.load_book``, greeks_snapshots spot, sd_levels,
+squeezemetrics_daily). No table, no new
 DSM task: chained on "TI desk brief" 19:00 (after squeezemetrics 18:xx).
 
 Run (NAS):  bash /var/services/homes/drmithil/trading-intel/scripts/nas/run_script.sh rolloff_card
@@ -24,6 +27,7 @@ import argparse
 import json
 import sys
 from datetime import date, datetime, timedelta
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -81,6 +85,50 @@ def load_squeeze(session: Any) -> dict[str, Any] | None:
     return {"date": row.date.isoformat(), "gex": float(row.gex)}
 
 
+MIN_COLS = ("ts", "spot", "line", "edge", "pin", "gex", "em")
+
+
+def load_minutes(session: Any, sym: str, day: date) -> list[dict[str, Any]]:
+    """The cockpit's 0DTE book every minute of ``day`` (sd_levels, written by sd_live.py: house zero line,
+    edge flag, biggest-gamma strike, gamma at price), 09:30-16:00."""
+    from sqlalchemy import select
+
+    from trading_intel.memory.models import SdLevel
+
+    lo, hi = (
+        datetime.combine(day, datetime.min.time()).replace(hour=9, minute=30),
+        datetime.combine(day, datetime.min.time()).replace(hour=16),
+    )
+    rows = session.execute(
+        select(
+            SdLevel.ts,
+            SdLevel.spot,
+            SdLevel.gamma_flip,
+            SdLevel.flip_edge,
+            SdLevel.max_gamma,
+            SdLevel.gex_at_spot_bn,
+            SdLevel.em,
+        )
+        .where(SdLevel.symbol == sym, SdLevel.book == "0dte", SdLevel.ts >= lo, SdLevel.ts <= hi)
+        .order_by(SdLevel.ts)
+    ).all()
+    return [dict(zip(MIN_COLS, r, strict=True)) for r in rows if r[1] is not None]
+
+
+def minutes_from_fixture(raw: dict[str, Any], sym: str, day: str) -> list[dict[str, Any]]:
+    """Saved sd_levels rows [ts, spot, line, edge, pin, gex, em, ...] -> the same dicts, 09:30-16:00."""
+    out = []
+    for r in (raw.get("minutes") or {}).get(sym, []):
+        ts = datetime.fromisoformat(r[0])
+        if (
+            ts.date().isoformat() == day
+            and "09:30" <= ts.strftime("%H:%M") <= "16:00"
+            and r[1] is not None
+        ):
+            out.append(dict(zip(MIN_COLS, [ts, *r[1:7]], strict=True)))
+    return out
+
+
 def books_from_fixture(path: Path, symbols: tuple[str, ...]) -> dict[str, Any]:
     """Saved books {SYM: {"ts", "spot", "rows": [[strike, cp, iv, oi, expiry, source], ...]}} with the
     same filters ``tenor_data.load_book`` applies."""
@@ -109,6 +157,10 @@ def books_from_fixture(path: Path, symbols: tuple[str, ...]) -> dict[str, Any]:
             ),
         }
     return out
+
+
+def _day(ts: Any) -> date:
+    return ts.date() if isinstance(ts, datetime) else ts
 
 
 def build(books: dict[str, Any]) -> dict[str, Any]:
@@ -247,7 +299,57 @@ def line_path(p: dict[str, Any]) -> list[tuple[str, float]]:
     return out
 
 
-def story(paths: dict[str, Any], sq: dict[str, Any] | None = None) -> str:
+def minute_summary(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Today's 0DTE minutes in numbers: share of minutes calm at price, times price crossed the line,
+    where the line opened / closed, the closing biggest-gamma strike (pin)."""
+    if not rows:
+        return None
+    calm = sum(1 for r in rows if (r["gex"] or 0) > 0)
+    lined = [r for r in rows if r["line"] is not None]
+    crosses = 0
+    for a, b in pairwise(lined):
+        if (a["spot"] - a["line"]) * (b["spot"] - b["line"]) < 0:
+            crosses += 1
+    pins = [r["pin"] for r in rows if r["pin"] is not None]
+    return {
+        "n": len(rows),
+        "calm_pct": round(100 * calm / len(rows)),
+        "crosses": crosses,
+        "line_open": lined[0]["line"] if lined else None,
+        "line_close": lined[-1]["line"] if lined else None,
+        "pin_close": pins[-1] if pins else None,
+        "spot_open": rows[0]["spot"],
+        "spot_close": rows[-1]["spot"],
+        "day": rows[0]["ts"].date().isoformat(),
+    }
+
+
+def minutes_headline(m: dict[str, Any]) -> str:
+    pct = m["calm_pct"]
+    if pct >= 85:
+        side = f"Calm day: price ABOVE the 0DTE line {pct}% of minutes"
+    elif pct <= 15:
+        side = f"Push day: price UNDER the 0DTE line {100 - pct}% of minutes"
+    else:
+        side = f"Mixed: calm {pct}% of minutes"
+    return side + (f", crossed {m['crosses']}x" if m["crosses"] else "")
+
+
+def minutes_line(m: dict[str, Any] | None, sym: str) -> str:
+    if not m:
+        return ""
+    sp = m["spot_close"]
+    parts = [f"{_d(m['day'])} 0DTE min by min ({sym}): {minutes_headline(m).split(': ', 1)[-1]}"]
+    if m["line_open"] is not None:
+        parts.append(f"line {_p(m['line_open'], sp)} -> {_p(m['line_close'], sp)}")
+    if m["pin_close"] is not None:
+        parts.append(f"pin {_p(m['pin_close'], sp)} at the close")
+    return " · ".join(parts) + "."
+
+
+def story(
+    paths: dict[str, Any], sq: dict[str, Any] | None = None, minutes: dict[str, Any] | None = None
+) -> str:
     """Short Discord text, readable in ~20 s (Mithil 12/19: 'simple visual easy to understand n read')."""
     if not paths:
         return ""
@@ -273,6 +375,9 @@ def story(paths: dict[str, Any], sq: dict[str, Any] | None = None) -> str:
         lines.append(
             "Line moves " + way + ": " + " · ".join(f"{d} {_p(v, spot)}" for d, v in path) + "."
         )
+    ml = minutes_line(minutes, sym)
+    if ml:
+        lines.append(ml)
     lines.append(squeeze_line(sq, p["book_day"], sym))
     others = []
     for o, q in paths.items():
@@ -528,6 +633,99 @@ def render_levels(sym: str, p: dict[str, Any], path: Path) -> Path:
     return path
 
 
+def render_minutes(sym: str, rows: list[dict[str, Any]], path: Path) -> Path:
+    """Card 2 (Mithil 12/20 "i want 0DTE, min by min"): today's session, every minute - price, the 0DTE
+    gamma zero line, the biggest-gamma strike (pin), and whether dealers were calming or pushing at price."""
+    from PIL import Image, ImageDraw
+
+    m = minute_summary(rows) or {}
+    h2 = 1200
+    im = Image.new("RGB", (W, h2), BG)
+    dr = ImageDraw.Draw(im)
+    d = date.fromisoformat(m["day"])
+    sp = m["spot_close"]
+    dr.text((44, 34), f"{sym}  ·  0DTE gamma line, minute by minute", font=_font(40), fill=TEXT)
+    dr.text(
+        (44, 94),
+        f"{d.strftime('%a')} {d.month}/{d.day} · cockpit 0DTE book (open interest + today's trades)",
+        font=_font(25, bold=False),
+        fill=SUB,
+    )
+    x0, y0, x1, y1 = 30, 146, W - 30, h2 - 200
+    dr.rounded_rectangle((x0, y0, x1, y1), radius=22, fill=PANEL)
+    dr.text((x0 + 28, y0 + 16), minutes_headline(m), font=_font(30), fill=GOLD)
+    vals = [r["spot"] for r in rows] + [r["line"] for r in rows if r["line"] is not None]
+    vals += [r["pin"] for r in rows if r["pin"] is not None]
+    rng = max(vals) - min(vals) or 1.0
+    lo, hi = min(vals) - 0.06 * rng, max(vals) + 0.06 * rng
+    left, right, top, bot = x0 + 120, x1 - 24, y0 + 74, y1 - 70
+
+    def x(ts: datetime) -> float:
+        mins = (ts.hour * 60 + ts.minute) - 570
+        return left + (right - left) * min(max(mins, 0), 390) / 390
+
+    def y(v: float) -> float:
+        return top + (bot - top) * (hi - v) / (hi - lo)
+
+    calm, push = (24, 58, 44), (66, 30, 36)
+    for a, b in zip(rows, [*rows[1:], None], strict=True):
+        xa = x(a["ts"])
+        xb = x(b["ts"]) if b else xa + (right - left) / 390
+        dr.rectangle((xa, top, max(xb, xa + 1), bot), fill=calm if (a["gex"] or 0) > 0 else push)
+    fy = _font(22, bold=False)
+    for k in range(5):
+        v = lo + (hi - lo) * k / 4
+        dr.line((left, y(v), right, y(v)), fill=GRID, width=1)
+        dr.text((x0 + 12, y(v) - 12), _p(v, sp), font=fy, fill=SUB)
+    for hh in (10, 11, 12, 13, 14, 15, 16):
+        xx = x(datetime.combine(d, datetime.min.time()).replace(hour=hh))
+        dr.line((xx, top, xx, bot), fill=GRID, width=1)
+        _center(
+            dr,
+            xx,
+            bot + 14,
+            f"{hh if hh <= 12 else hh - 12}{'am' if hh < 12 else 'pm'}",
+            _font(22),
+            SUB,
+        )
+    pin = [(x(r["ts"]), y(r["pin"])) for r in rows if r["pin"] is not None]
+    for i in range(0, len(pin) - 1, 2):
+        dr.line((pin[i], pin[i + 1]), fill=POS, width=3)
+    seg: list[
+        tuple[float, float]
+    ] = []  # 5-minute rolling median so the line reads, gaps where none
+    for i, r in enumerate([*rows, {"line": None, "ts": rows[-1]["ts"]}]):
+        if r["line"] is None:
+            if len(seg) > 1:
+                dr.line(seg, fill=GOLD, width=5)
+            seg = []
+            continue
+        win = [q["line"] for q in rows[max(0, i - 2) : i + 3] if q["line"] is not None]
+        seg.append((x(r["ts"]), y(sorted(win)[len(win) // 2])))
+    dr.line([(x(r["ts"]), y(r["spot"])) for r in rows], fill=TEXT, width=4)
+    if m.get("line_close") is not None:
+        dr.text(
+            (right - 170, y(m["line_close"]) + 8),
+            f"line {_p(m['line_close'], sp)}",
+            font=_font(24),
+            fill=GOLD,
+        )
+    dr.text((right - 170, y(sp) - 34), f"price {_p(sp, sp)}", font=_font(24), fill=TEXT)
+    fl = _font(25)
+    dr.text((44, h2 - 180), "white = price   gold = 0DTE gamma zero line", font=fl, fill=TEXT)
+    dr.text(
+        (44, h2 - 144),
+        "green dashes = biggest-gamma strike (where price tends to pin)",
+        font=fl,
+        fill=POS,
+    )
+    dr.text((44, h2 - 108), "green background = dealers calm moves at price", font=fl, fill=POS)
+    dr.text((44, h2 - 72), "red background = dealers push moves at price", font=fl, fill=NEG)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    im.save(path)
+    return path
+
+
 def render_watch(sym: str, p: dict[str, Any], path: Path, sq: dict[str, Any] | None = None) -> Path:
     """THE Discord card: next session in one look - where price sits vs the gamma line, what past days did."""
     from PIL import Image, ImageDraw
@@ -634,30 +832,6 @@ def render_watch(sym: str, p: dict[str, Any], path: Path, sq: dict[str, Any] | N
     return path
 
 
-# ---------------------------------------------------------------- send
-def post_discord(url: str, content: str, files: list[Path]) -> bool:
-    """One webhook message with PNG attachments. True on 2xx; never raises, never logs the URL."""
-    import httpx
-
-    if not url:
-        return False
-    payload = {
-        "username": "trading-intel roll-off",
-        "content": content[:2000],
-        "attachments": [{"id": i, "filename": f.name} for i, f in enumerate(files)],
-    }
-    mp = [(f"files[{i}]", (f.name, f.read_bytes(), "image/png")) for i, f in enumerate(files)]
-    try:
-        r = httpx.post(url, data={"payload_json": json.dumps(payload)}, files=mp, timeout=60)
-        if r.status_code >= 300:
-            print("discord post failed:", r.status_code)
-            return False
-        return True
-    except Exception as exc:
-        print("discord post failed:", type(exc).__name__)
-        return False
-
-
 def run(args: argparse.Namespace) -> dict[str, Any]:
     symbols = tuple(s.strip().upper() for s in args.symbols.split(",") if s.strip())
     settings = None
@@ -671,20 +845,33 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         with make_session_factory(settings)() as s:
             books = load_books(s, symbols, date.fromisoformat(args.as_of) if args.as_of else None)
             sq = load_squeeze(s)
+            main_sym = "SPX" if "SPX" in books else next(iter(books), "SPX")
+            mins = (
+                load_minutes(s, main_sym, _day(books[main_sym]["ts"])) if main_sym in books else []
+            )
     if args.fixture:
-        sq = json.loads(Path(args.fixture).read_text(encoding="utf-8")).get("squeeze")
+        raw = json.loads(Path(args.fixture).read_text(encoding="utf-8"))
+        sq = raw.get("squeeze")
+        main_sym = "SPX" if "SPX" in books else next(iter(books), "SPX")
+        mins = (
+            minutes_from_fixture(raw, main_sym, _day(books[main_sym]["ts"]).isoformat())
+            if main_sym in books
+            else []
+        )
     paths = build(books)
-    text = story(paths, sq)
+    msum = minute_summary(mins)
+    text = story(paths, sq, msum)
     print(text or "no books - nothing to post")
     if not paths:
         return {"found": False}
     out = Path(args.out) if args.out else OUT_DIR
     tag = next(iter(paths.values()))["book_day"].replace("-", "")
-    main_sym = "SPX" if "SPX" in paths else next(iter(paths))
     pngs = [
         render_watch(main_sym, paths[main_sym], out / f"rolloff_{tag}_{main_sym}_watch.png", sq)
     ]
-    detail = []  # kept on disk (reports/rolloff), not posted: Discord gets one card to read in ~20 s
+    if len(mins) >= 30:  # 12/20: today's 0DTE line minute by minute
+        pngs.append(render_minutes(main_sym, mins, out / f"rolloff_{tag}_{main_sym}_0dte_min.png"))
+    detail = []  # kept on disk (reports/rolloff), not posted: Discord gets the two cards only
     for sym, p in paths.items():
         detail.append(render_card(sym, p, out / f"rolloff_{tag}_{sym}.png"))
         detail.append(render_levels(sym, p, out / f"rolloff_{tag}_{sym}_levels.png"))
@@ -692,9 +879,9 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     print("pngs:", [str(p) for p in pngs])
     sent = False
     if not args.no_push and settings is not None:
-        from trading_intel.clients.discord import webhook
+        from trading_intel.posts.deliver import send
 
-        sent = post_discord(webhook(settings, "DISCORD_VEX_WEBHOOK_URL"), text, pngs)
+        sent = send("rolloff_card", text, pngs, settings=settings)
         print("discord_sent=", sent)
     return {
         "found": True,

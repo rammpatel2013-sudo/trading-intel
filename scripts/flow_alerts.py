@@ -2,7 +2,7 @@
 """flow_alerts.py - 2026-12-20, Claude for Mithil. Option-flow alerts (Judah Rhodie style): sort -> alert -> confirm
 -> compile. Logic: trading_intel/flow/flow_alerts.py (rule fa1; test claude/flow-alert-sort-test-20261219.md).
 
-Three posts to Discord #optionflow (DISCORD_FLOW_WEBHOOK_URL - [stated] 12/17 + 12/19 webhook check):
+Three posts to Discord #optionflow (three posts in post_routes: flow_alerts_live / _open / _build):
   LIVE      every minute 09:32-16:05: one line per new single-leg sure-side big print contract (~45 a day in the
             9/22-12/11 test), at most 6 lines a minute, ~2 minutes after the print (its other legs must be in).
             Rolls, spreads and spread legs are never posted - they are shown grey on the Unusual tab.
@@ -51,7 +51,6 @@ FRESH_MIN = 15                           # never post a line older than this (re
 EVENING_AT = time(16, 6)
 MORNING_GIVE_UP = time(10, 30)           # no OCC OI by then: post what is in (?) rather than nothing
 OD_PER_PASS = 20                         # live open-interest look-ups per minute (start-of-day OI for the line)
-WEBHOOK = "DISCORD_FLOW_WEBHOOK_URL"
 _MEM: dict = {}                          # {"day": date, "wm": datetime, "prints": {id: print}}
 
 
@@ -91,18 +90,13 @@ def _od() -> object | None:
         return None
 
 
-def _post(text: str, dry: bool) -> bool:
+def _post(text: str, dry: bool, post: str = "flow_alerts_live") -> bool:
     if dry:
         print(text, flush=True)
         return True
-    from trading_intel.clients.discord import post_text, webhook
-    from trading_intel.config import get_settings
+    from trading_intel.posts.deliver import send
 
-    url = webhook(get_settings(), WEBHOOK)
-    if not url:
-        print(f"flow_alerts: {WEBHOOK} not set - not posted", flush=True)
-        return False
-    return post_text(url, text, username="Option flow")
+    return send(post, text)
 
 
 # ---------------------------------------------------------------- page files
@@ -234,7 +228,7 @@ def morning(sf: Callable, today: date, now: datetime, dry: bool = False, client:
     write_day(sf, d)
     ok = True
     if shown:
-        ok = _post(F.morning_text(d, shown), dry)
+        ok = _post(F.morning_text(d, shown), dry, "flow_alerts_open")
     if ok:
         _mark("morning", today)
         _mark("morning_for", d)
@@ -266,7 +260,7 @@ def evening(sf: Callable, day: date, dry: bool = False, client: object | None = 
     sc10 = F.score(hist, px, 10)
     write_json(DIR / "flow_score.json", {"asof": day.isoformat(), "rule": F.RULE, "h5": sc, "h10": sc10})
     obj = write_day(sf, day, bl)
-    ok = _post(F.building_text(day, bl, sc), dry) if post else True
+    ok = _post(F.building_text(day, bl, sc), dry, "flow_alerts_build") if post else True
     if ok and post:
         _mark("evening", day)
     print(f"flow_alerts.evening {day}: rows={obj['n']} alerts={obj['alerts']} builds="

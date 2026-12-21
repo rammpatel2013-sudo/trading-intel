@@ -39,14 +39,17 @@ def test_spy_turns_short_after_christmas_eve(tmp_path):
 def test_story_and_one_card(tmp_path):
     r = _run(tmp_path)
     t = r["text"]
-    assert len(t.splitlines()) <= 7 and len(t) < 700  # readable in ~20 s
+    assert len(t.splitlines()) <= 8 and len(t) < 800  # readable in ~20 s
     assert t.startswith("**Mon 12/21 · SPY: No clear edge**")
     assert "above the gamma line" in t and "Watch: a 15-min close through" in t
     assert "no trend warning" in t
     from PIL import Image
 
-    assert len(r["pngs"]) == 1 and r["pngs"][0].name.endswith("_SPY_watch.png")
+    assert len(r["pngs"]) == 2 and r["pngs"][0].name.endswith("_SPY_watch.png")
     assert Image.open(r["pngs"][0]).size == (1080, 1080)
+    assert r["pngs"][1].name.endswith("_SPY_0dte_min.png")
+    assert Image.open(r["pngs"][1]).size == (1080, 1200)
+    assert "Fri 12/18 0DTE min by min (SPY)" in t
     assert len(r["detail"]) == 2 and all(
         p.exists() for p in r["detail"]
     )  # kept on disk, not posted
@@ -56,21 +59,6 @@ def test_story_and_one_card(tmp_path):
 def test_missing_symbol_posts_nothing(tmp_path):
     r = _run(tmp_path, symbols="NDX")
     assert r == {"found": False}
-
-
-def test_post_discord_never_raises(tmp_path, monkeypatch):
-    m = _mod()
-    f = tmp_path / "a.png"
-    f.write_bytes(b"\x89PNG")
-    assert m.post_discord("", "x", [f]) is False
-
-    import httpx
-
-    def boom(*a, **k):
-        raise httpx.ConnectError("down")
-
-    monkeypatch.setattr(httpx, "post", boom)
-    assert m.post_discord("https://example.invalid/hook", "x", [f]) is False
 
 
 def test_lines_cover_each_case():
@@ -108,3 +96,29 @@ def test_zone_buckets_by_normal_moves():
     assert m.zone(st, 7320.0) == "above"
     assert m.zone({**st, "zero_line": None}, 7305.0) == "none"
     assert m.ZONES["near"]["head"] == "Quieter day more likely" and m.ZONES["far"]["trend"] == 20
+
+
+def test_minute_summary_counts_calm_and_crosses():
+    from datetime import datetime
+
+    m = _mod()
+    rows = []
+    for i, (spot, line, gex) in enumerate(
+        [(100, 99, 1), (100, 101, -1), (102, 101, 1), (102, None, 1)]
+    ):
+        rows.append(
+            {
+                "ts": datetime(2026, 12, 18, 10, i),
+                "spot": spot,
+                "line": line,
+                "edge": False,
+                "pin": 100.0,
+                "gex": gex,
+                "em": 1.0,
+            }
+        )
+    s = m.minute_summary(rows)
+    assert s["calm_pct"] == 75 and s["crosses"] == 2
+    assert s["line_open"] == 99 and s["line_close"] == 101 and s["pin_close"] == 100.0
+    assert m.minutes_headline(s) == "Mixed: calm 75% of minutes, crossed 2x"
+    assert m.minute_summary([]) is None

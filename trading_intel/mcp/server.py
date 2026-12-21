@@ -933,6 +933,10 @@ def build_server(
     one_read_tools.register(mcp, settings, session_factory)
     from trading_intel.mcp import unusual_tools  # unusual contracts, MOD-like flow (2026-12-05, 0099)
     unusual_tools.register(mcp, settings, session_factory)
+    from trading_intel.mcp import posts_tools  # what we send, where, and the switch (2026-12-20, 0117)
+    posts_tools.register(mcp, settings, session_factory)
+    from trading_intel.mcp import week_calls_tools  # weekly / monthly SPX calls: read + record a judgment view (2026-12-20)
+    week_calls_tools.register(mcp, settings, session_factory)
 
     return mcp
 

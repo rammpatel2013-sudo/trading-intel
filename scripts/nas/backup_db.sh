@@ -74,7 +74,7 @@ tg() {
         'import sys
 from trading_intel.config import get_settings
 from trading_intel.clients.telegram import TelegramClient
-TelegramClient(get_settings()).send_message(sys.argv[1])' "$1" >/dev/null 2>&1 || true
+TelegramClient(get_settings(), "backup_db").send_message(sys.argv[1])' "$1" >/dev/null 2>&1 || true
 }
 
 # Copy a folder into the backup without ever deleting there (rsync; cp -a fallback if rsync is missing).
@@ -230,6 +230,8 @@ main() {
         rc=1
         tg "trading-intel BACKUP FAILED $(et '+%m/%d %H:%M'): ${FAILS[*]:-}. Log: ~/ti_backup_db.log"
     fi
+    # 2026-12-20: copy the Task Scheduler list into dsm_tasks (what runs when; the scheduler stays the truth)
+    [ -n "${TI_BACKUP_NO_DSM:-}" ] || bash "$(dirname "$0")/dsm_sync.sh" >/dev/null 2>&1 || log "dsm_sync failed - see ~/ti_dsm_tasks.log"
     echo "=== $(et '+%Y-%m-%d %H:%M:%S') backup_db EXIT $rc ==="
     return "$rc"
 }

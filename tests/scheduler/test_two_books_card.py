@@ -60,7 +60,7 @@ def test_send_album_one_photo_falls_back(tmp_path, monkeypatch):
     monkeypatch.setattr(tgm, "is_muted", lambda job=None: False)
     tg = tgm.TelegramClient(type("S", (), {"TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_CHAT_ID": "1"})())
     sent = []
-    monkeypatch.setattr(tg, "send_photo", lambda p, caption="": sent.append(p) or True)
+    monkeypatch.setattr(tg, "raw_photo", lambda p, caption="": sent.append(p) or True)
     png = tmp_path / "a.png"
     png.write_bytes(b"x")
     assert tg.send_album([png], caption="c") and sent == [png]

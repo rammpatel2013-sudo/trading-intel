@@ -327,6 +327,10 @@ def main(argv: list[str] | None = None) -> int:
         TelegramClient(s).send_message("\n".join(msg))
     print(json.dumps({"session": res["session"], "stale": res["stale"],
                       "failed_jobs": [j["job"] for j in res["failed_jobs"]]}))
+    if not a.day:   # 2026-12-20: weekly fear cards - Cboe's VIX / DSPX files are complete only after ~21:20 ET
+        from trading_intel.scheduler.jobs.fear_cards import hook
+
+        hook()
     return 0 if res["ok"] else 1
 
 

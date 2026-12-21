@@ -56,7 +56,7 @@ def register(mcp: "FastMCP", settings: "Settings") -> None:
         """
         from trading_intel.clients.telegram import TelegramClient
 
-        tg = TelegramClient(settings)
+        tg = TelegramClient(settings, "claude_note")
         if not tg.enabled:
             return {
                 "ok": False,

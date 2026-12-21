@@ -117,7 +117,7 @@ def compute_day(
     day: date | None = None,
     *,
     span: float = 0.12,
-    step: float = 25.0,
+    step: float | None = None,
 ) -> dict[str, Any]:
     """Gamma + vega by tenor for the newest book on/before ``day`` (None = latest)."""
     sym = symbol.upper()
@@ -200,7 +200,7 @@ def backfill(
     symbol: str = "SPX",
     root: Path | None = None,
     *,
-    step: float = 25.0,
+    step: float | None = None,
     write: bool = True,
 ) -> list[dict[str, Any]]:
     """Rebuild the history for every book day still in ``oi_chain_eod`` (write=False: no file)."""

@@ -12,7 +12,7 @@ Each evening (chained in front of the one_read 19:05 run, so the story read carr
   3. features + steps over the window (no stored state: the window is replayed every night).
   4. one signals row BOTTOM_WATCH per session (re-runs update it) -> the story read and the morning page read it.
   5. Only when tonight has an event (watch / wait / buy / cut / done / expire): two cards (reports/bottom_watch/)
-     + a 3-line message to Discord "signal" (DISCORD_SIGNALS_WEBHOOK_URL), once per session (payload "posted").
+     + a 3-line message to the channel of post ``bottom_watch`` (post_routes), once per session (payload "posted").
 No new table, no new DSM task. Before 16:00 ET it does nothing (the 08:15 one_read run shares the task).
 
     python -m trading_intel.scheduler.jobs.bottom_watch [--date 2026-12-18] [--no-discord] [--force] [--repost]
@@ -217,16 +217,13 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         print(f"bottom_watch {p['day']}: state={p['state']} event={p['event']} | {p['headline']} {p['status']}")
         want = (p["event"] and (not posted or args.repost)) or args.post_status
         if want and not args.no_discord:
-            from trading_intel.clients.discord import post_files, webhook
+            from trading_intel.posts.deliver import send
             from trading_intel.report_pages.bottom_watch_card import write_cards
 
             _, pngs = write_cards(p, OUT)
-            url = webhook(settings, "DISCORD_SIGNALS_WEBHOOK_URL")
-            if not url:
-                print("bottom_watch: DISCORD_SIGNALS_WEBHOOK_URL not set - not posted")
-            elif post_files(url, bw.discord_text(p), pngs, username="SPX bottom watch"):
+            if send("bottom_watch", bw.discord_text(p), pngs, settings=settings):
                 bw.mark_posted(s, row)
-                print(f"bottom_watch: posted to Discord signal ({len(pngs)} cards)")
+                print(f"bottom_watch: sent ({len(pngs)} cards)")
         from trading_intel.scheduler import track
 
         track.report(rows_attempted=1, rows_written=1)

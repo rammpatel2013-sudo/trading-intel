@@ -176,6 +176,9 @@ def run(
         from trading_intel.scheduler.jobs import vanna_regime_am
 
         vanna_regime_am.run(session, day=ts.date())
+        from trading_intel.greeks import session_levels
+
+        session_levels.write(session)   # 2026-12-20: today's flips per book (SPX / SPY / QQQ) -> sd_levels; never raises
     lost = [s_ for s_ in failed if s_.upper() in index_roots]
     if lost:
         raise TradingIntelError(f"index_walls_am: no morning book for {', '.join(lost)} after a retry")
