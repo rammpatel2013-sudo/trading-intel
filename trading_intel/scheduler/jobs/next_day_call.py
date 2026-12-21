@@ -45,14 +45,14 @@ def history(session: Any, sym: str, upto: date, skew: dict | None = None) -> lis
     bars = {d: (h, lo, c) for d, h, lo, c in session.execute(
         select(B.date, B.high, B.low, B.close).where(B.symbol == sym, B.date >= since, B.date <= upto)).all()
         if c is not None}
-    from trading_intel.timeutils import is_trading_session
+    from trading_intel.timeutils import is_trading_session, session_close
 
     for k in range(12):  # equity_bars can lag a few sessions for index rows: fill them from the 15-minute cash bars
         d = upto - timedelta(days=k)
         if d in bars or not is_trading_session(d):
             continue
         t = cash_bars(session, sym, d)
-        if len(t) >= 20:
+        if len(t) >= (10 if session_close(d) < time(16) else 20):  # 2026-12-20: half days have 14 bars
             bars[d] = (max(b["high"] for b in t), min(b["low"] for b in t), t[-1]["close"])
     vix = {r.date: r for r in session.execute(select(V).where(V.date >= since, V.date <= upto)).scalars()}
     gex = dict(session.execute(select(SQ.date, SQ.gex).where(SQ.date >= since, SQ.date <= upto)).all())
