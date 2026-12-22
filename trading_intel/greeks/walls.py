@@ -55,7 +55,7 @@ def compute_walls(chain: pd.DataFrame, *, spot: float | None = None, dte_max: in
                      (r.get("volume") or 0.0) if has_oi else 0.0, r.get("gamma"))
         for r in df.to_dict("records")
     ]
-    # 2026-12-12: official = raw OI + today's volume; matched-OI view beside it (needs OI + expiry to apply)
+    # 2026-12-12: official = raw OI (12/21: no volume); matched-OI view beside it (needs OI + expiry to apply)
     res = wall_def.walls_from_rows(raw, spot=spot, drop_matched=(drop_matched if has_oi else False))
     return {
         "call_wall": res["call_wall"], "put_wall": res["put_wall"],

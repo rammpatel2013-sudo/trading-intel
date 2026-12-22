@@ -111,6 +111,7 @@ def day_scores(rows, px):
                 plain[s] += 1
     out["plain"] = plain
     out["b30"] = any(r.get("b30_file") for r in rows)   # 2026-12-17: replay had the archived book30 (BX books scored)
+    out["ab"] = any(r.get("ab_file") for r in rows)      # 2026-12-21: replay had the every-expiry OI book
     xs = [px[m] for m in px if S.OPEN <= m <= close_min]
     out["big_day"] = bool(xs) and (max(xs) - min(xs)) / stx.median(xs) >= 0.015
     return out
@@ -214,13 +215,15 @@ def build(data=DATA, repo=REPO):
     cand["test_all"] = t_all
     # 2026-12-17 (Mithil "same definition across board"): the BX books (OI + today's volume, own clocks) vs the current
     # standard (std, morning OI week book). Only sessions whose replay had the archived book30 (else BX = std).
-    bxd = [d for d in days if d.get("b30")]
-    for key, cfg, nm in (("books_all", "bx|S", "Books: All (OI + today's volume)"), ("books_p1", "bxp1|S", "Books: 0+1"),
-                         ("books_week", "bxwk|S", "Books: Week (to Friday)"), ("books_0dte", "bx0|S", "Books: 0DTE")):
+    # 2026-12-21 (Mithil 18:39): the 0+1 book is gone; 0DTE and Week are scored on both buttons, All on OI only
+    for key, cfg, nm in (("books_0dte", "bx0|S", "Books: 0DTE, OI + vol"), ("books_0dte_oi", "bx0o|S", "Books: 0DTE, OI"),
+                         ("books_week", "bxwk|S", "Books: Week, OI + vol"), ("books_week_oi", "bxwko|S", "Books: Week, OI"),
+                         ("books_all", "bxall|S", "Books: All expiries, OI only")):
+        bxd = [d for d in days if d.get("b30") and cfg in d["cfg"] and (key != "books_all" or d.get("ab"))]
         sc = []
         for k, lab in (("close14", "close from 14:00 (pts)"), ("close15", "close from 15:00 (pts)"), ("pin15", "pin at 15:00 (pts)")):
             sc.append((lab, _med([d["cfg"].get("std|S", {}).get(k) for d in bxd]), _med([d["cfg"].get(cfg, {}).get(k) for d in bxd]), "pts", None))
-        def _r(c, grp, dd=bxd):
+        def _r(c, grp, dd=tuple(bxd)):
             return _held_pct({"held": sum(d["cfg"].get(c, {}).get("react", {}).get(grp, {}).get("held", 0) for d in dd),
                               "broke": sum(d["cfg"].get(c, {}).get("react", {}).get(grp, {}).get("broke", 0) for d in dd)})
         for grp, lab in (("g", "reaction (gamma levels) held %"), ("v", "reaction (vanna zero) held %")):
@@ -286,7 +289,7 @@ def html(B):
          ".st{font-weight:800;font-size:20px}.s{display:flex;justify-content:space-between;border-top:1px solid #1f2833;padding:5px 0;font-size:16px}",
          ".m{color:#9aa6b6;font-size:15px}</style></head><body>",
          f"<h1>Test goal board</h1><div class='m'>{B['generated']} · rules {B['rules']} · {len(B['sessions'])} sessions scored · production = Smile ON (off|S)</div>"]
-    for key in ("new_defs", "smile_path", "real_charm", "zero_line", "test_all", "books_all", "books_p1", "books_week", "books_0dte", "short_strikes"):
+    for key in ("new_defs", "smile_path", "real_charm", "zero_line", "test_all", "books_0dte", "books_0dte_oi", "books_week", "books_week_oi", "books_all", "short_strikes"):
         c = B["candidates"].get(key)
         if not c:
             continue

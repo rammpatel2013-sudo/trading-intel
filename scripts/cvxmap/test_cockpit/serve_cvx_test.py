@@ -25,7 +25,7 @@ OUT = os.path.join(DATA, "test")
 PAGE = os.path.join(HERE, "cvx_cockpit_test.html")
 LOCK = os.path.join(HERE, "LOCK.json")
 REPO = os.path.dirname(os.path.dirname(CVX))
-ARCHIVE = ("ti.json", "smilebeta.json", "ledger.json")
+ARCHIVE = ("ti.json", "smilebeta.json", "ledger.json", "all_book.json")   # 2026-12-21: all_book = every expiry on OI
 MAXPOST = 256 * 1024
 try:
     from zoneinfo import ZoneInfo

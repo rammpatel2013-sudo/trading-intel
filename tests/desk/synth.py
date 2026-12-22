@@ -129,18 +129,22 @@ class FakeCV:
 
     today = END
 
-    def gex_by_underlying(self, start: date, end: date) -> pd.DataFrame:
-        return pd.DataFrame(
-            [
-                {
-                    "symbol": s,
-                    "spot": closes(s)[len(HIST) - 1],
-                    "st_gex": v[7],
-                    "total_gex": v[7] * 2,
-                }
-                for s, v in SPEC.items()
-            ]
-        )
+
+def add_closing_chain(session, day: date, hour: int = 16) -> None:
+    """The chain bank's pull of ``day``: one near and one far call per name, so st_gex = v[7], total = 2 x v[7]."""
+    from datetime import datetime
+
+    from trading_intel.memory.models import GreeksChain, GreeksSnapshot
+
+    ts = datetime(day.year, day.month, day.day, hour, 5)
+    for i, (s, v) in enumerate(SPEC.items()):
+        sp = closes(s)[len(HIST) - 1]
+        g = (v[7] or 0) / sp**2
+        session.add(GreeksSnapshot(symbol=s, ts=ts, spot=sp, gex_total=2 * g, source="cvforge_bank"))
+        for j, far in enumerate((7, 60)):
+            session.add(GreeksChain(id=hour * 1000 + 10 * i + j, symbol=s, ts=ts, expiry=day + timedelta(days=far), strike=sp,
+                                    cp="C" if g >= 0 else "P", gxoi=abs(g), iv=0.3, source="cvforge_bank", root=s))
+    session.commit()
 
 
 class FakeApp:

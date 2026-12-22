@@ -158,11 +158,10 @@ def build_wall_conviction(session: Session, symbol: str, *, today: date | None =
     today = today or eastern_today()
     fixes: dict[datetime, Any] = {}
     stamps, walls = _walls(session, sym, fixes)
-    spot_row = session.execute(
-        select(GreeksSnapshot.spot).where(GreeksSnapshot.symbol == sym, GreeksSnapshot.source == "convex",
-                                         GreeksSnapshot.spot.isnot(None))
-        .order_by(GreeksSnapshot.ts.desc()).limit(1)
-    ).scalar_one_or_none()
+    from trading_intel.market.book_spot import latest_price
+
+    got = latest_price(session, sym)
+    spot_row = got[0] if got else None
     ev = session.execute(
         select(EarningsEvent.date).where(EarningsEvent.symbol == sym, EarningsEvent.date >= today)
     ).scalars().all()

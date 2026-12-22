@@ -2042,6 +2042,11 @@ def main():
             flip_compare.main(["--date", day.strftime("%Y%m%d")])
         except Exception:
             log("flip_compare failed:\n%s" % traceback.format_exc())
+        try:   # 2026-12-21: charm test, five frozen versions, 20 sessions (test channel; an old day is scored, never posted)
+            import charm_score
+            charm_score.main(["--date", day.strftime("%Y%m%d")] + ([] if day_iso == et_now().date().isoformat() and not args.no_discord else ["--no-post"]))
+        except Exception:
+            log("charm_score failed:\n%s" % traceback.format_exc())
         log("done in %.0f s" % (time.time() - t_all))
         return 0
     except Exception as exc:

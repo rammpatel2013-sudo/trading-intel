@@ -490,7 +490,8 @@ def rows_side_by_side(p: Mapping, d: Mapping | None) -> list[tuple[str, str, str
     out.append(("a", _ours_role(p, "a"), doc("a")))
     out.append(("b", _ours_role(p, "b"), "–"))
     out.append(("up", _ours_role(p, "up"), "–"))
-    out.append(("rails", pair(p.get("rails")) + f" (±{p.get('straddle')})", pair(d.get("rails"))
+    ra = p.get("rails")                       # the morning rails: their own half width, not the straddle left now
+    out.append(("rails", pair(ra) + (f" (±{(ra[1] - ra[0]) / 2:.0f})" if ra else ""), pair(d.get("rails"))
                 + (f" (~{d['straddle']:.0f})" if d.get("straddle") else "")))
     out.append(("rails15", pair(p.get("rails15")), pair(d.get("rails15"))))
     out.append(("half", pair(p.get("half")), pair(d.get("half"))))

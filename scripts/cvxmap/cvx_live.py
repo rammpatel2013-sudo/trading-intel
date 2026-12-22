@@ -183,6 +183,97 @@ def implied(px, F, K, T, kind):
 
 
 # ---------- raw record -> {strike: (call, put)} ----------
+VOL_FIX_MIN_OK = 10      # good contracts a group needs before one of its empty ones is filled
+VOL_FIX_TOL = 0.05       # day_volume may differ this much (median) from volm on those good contracts
+
+
+def fill_volume(book):
+    """2026-12-21: Convex sends `volm` = 0 ALL DAY for some contracts that trade (SPX 7,345P, 7,310P, 7,365C ...: 16-18%
+    of the 0DTE volume, 30%+ on later expiries) while `day_volume` carries the real count. Fill volm from day_volume,
+    but only when the two fields agree on the contracts that have both - before the open SPY / QQQ day_volume is still
+    YESTERDAY's, so there nothing is filled. The side of a filled contract is unknown: volm_buy / volm_sell stay as sent
+    (0), so it counts as volume and never as bought or sold. Returns the filled [(strike, "C" / "P"), ...]."""
+    ratio, empty = [], []
+    for k, legs in book.items():
+        for cp, d in zip("CP", legs):
+            v, dv = _n(d.get("volm")), _n(d.get("day_volume"))
+            if v > 0:
+                ratio.append(dv / v)
+            elif dv > 0:
+                empty.append((k, cp, d, dv))
+    if not empty or len(ratio) < VOL_FIX_MIN_OK:
+        return []
+    ratio.sort()
+    if abs(ratio[len(ratio) // 2] - 1.0) > VOL_FIX_TOL:
+        return []
+    for _k, _cp, d, dv in empty:
+        d["volm"] = dv
+        d["_vfix"] = 1
+    return sorted((k, cp) for k, cp, _d, _dv in empty)
+
+
+OD_VOL_MAX_AGE_MIN = 4
+
+
+def od_fill(dec, now=None, data_dir=None):
+    """2026-12-21 (Mithil): last backup for live volume. What is still 0 after fill_volume (today + next expiry) is taken
+    from the optionsdata minute pull (od_near.py -> od_vol.json) when that file is fresh and agrees with Convex on the
+    contracts both have (it is up to a minute apart: 10%). Returns the number of contracts filled; never raises."""
+    n = 0
+    try:
+        with open(os.path.join(data_dir or DATA, "od_vol.json"), encoding="utf-8") as fh:
+            od = json.load(fh)
+        made = datetime.datetime.fromisoformat(str(od.get("generated"))[:19])
+        if abs(((now or now_et()) - made).total_seconds()) > OD_VOL_MAX_AGE_MIN * 60:
+            return 0
+        for sym, d in dec.items():
+            by = {}
+            for r in (od.get(sym) or {}).get("rows") or []:
+                if r.get("fam") != "AM":
+                    by[(r["e"], float(r["k"]))] = r
+            if not by:
+                continue
+            for head, book in pm_groups(d):
+                ed, ratio, empty = exp_date(head), [], []
+                for k, legs in book.items():
+                    o = by.get((ed, float(k)))
+                    if not o:
+                        continue
+                    for key, leg in zip(("cV", "pV"), legs):
+                        v, ov = _n(leg.get("volm")), _n(o.get(key))
+                        if v > 0 and ov > 0:
+                            ratio.append(ov / v)
+                        elif ov > 0 and v <= 0:
+                            empty.append((leg, ov))
+                if not empty:
+                    continue
+                ratio.sort()
+                dead = not any(_n(x.get("volm")) for legs in book.values() for x in legs)
+                same = len(ratio) >= VOL_FIX_MIN_OK and abs(ratio[len(ratio) // 2] - 1.0) <= 0.10
+                in_session = "09:35" <= (now or now_et()).strftime("%H:%M")
+                if not (same or (dead and in_session)):       # every Convex volume 0 mid-session: nothing to compare
+                    continue
+                for leg, ov in empty:
+                    leg["volm"], leg["_vfix"] = ov, 2
+                    n += 1
+    except FileNotFoundError:
+        return 0
+    except Exception as exc:
+        log("od_fill: %s" % str(exc)[:80])
+    return n
+
+
+def vol_sources(rows, book):
+    """Share of the window's 0DTE volume by where it came from (percent)."""
+    tot = {"convex": 0.0, "convex day_volume": 0.0, "optionsdata": 0.0}
+    names = ("convex", "convex day_volume", "optionsdata")
+    for r in rows:
+        for x in book[r["k"]]:
+            tot[names[int(x.get("_vfix") or 0)]] += _n(x.get("volm"))
+    s = sum(tot.values())
+    return {k: round(100.0 * v / s, 1) for k, v in tot.items()} if s else None
+
+
 def decode(rec):
     """Return {symbol: {"spot":float, "exps":[(exp_head, {k:(c,p)}), ...]}}."""
     eff = [p for p in rec["params"] if p not in DROPPED]
@@ -198,6 +289,8 @@ def decode(rec):
                 p = dict(zip(eff, row[2][1:]))
                 c["_sym"], p["_sym"] = row[1][0], row[2][0]
                 book[k] = (c, p)
+            if "day_volume" in eff:
+                fill_volume(book)
             exps.append((head, book))
         kinds = [_group_kind(sym, b) for _h, b in exps]
         out[sym] = {"spot": _n(entry.get("spot")), "exps": exps, "kind": kinds, "pm_idx": _pm_index(exps, kinds)}
@@ -326,8 +419,22 @@ def window_strikes(spot, step):
     return [centre + step * i for i in range(-HALF_WIN, HALF_WIN + 1)]
 
 
-def tos_rows(sym, spot, book, T, sigma, iv_map):
-    """rows[] exactly as ChainRows() builds it, over the +-20-step window."""
+def own_delta(F, k, T, civ, piv, sigma):
+    """(call delta, put delta) from our own IV at the strike: the out-of-the-money side's (its price is all time value),
+    else the other side's, else ATM. 2026-12-21: the vendor delta freezes for hours on single contracts (SPX 7,345P read
+    -0.729 from 09:10 to 15:46), which made net delta jump and the skew read wrong."""
+    a, b = (civ, piv) if k >= F else (piv, civ)
+    iv = a or b or sigma
+    if not iv or T <= 0 or F <= 0 or k <= 0:
+        return None
+    sd = iv * math.sqrt(T)
+    c = ncdf(math.log(F / k) / sd + 0.5 * sd)
+    return c, c - 1.0
+
+
+def tos_rows(sym, spot, book, T, sigma, iv_map, F=None, Tiv=None):
+    """rows[] exactly as ChainRows() builds it, over the +-20-step window.
+    With F and Tiv the deltas (cD, pD, dex, cDEX, pDEX) are our own (own_delta); without them the vendor's."""
     step = STEP.get(sym, 1.0)
     sq = sigma * math.sqrt(T) if (sigma > 0 and T > 0) else 0.0
     eqT = math.exp(-Q_YIELD * T)
@@ -357,8 +464,12 @@ def tos_rows(sym, spot, book, T, sigma, iv_map):
         else:
             d1 = d2 = npd1 = gamma_u = vanna_u = charm_c = charm_p = 0.0
 
+        civ, piv = iv_map.get((k, "C")), iv_map.get((k, "P"))
+        od = own_delta(F, k, Tiv, civ, piv, sigma) if F and Tiv else None
+        cD, pD = od if od else (_n(c.get("delta")), _n(p.get("delta")))
+
         gex = gamma_u * (cOI - pOI) * 100.0 * spot * spot * 0.01 / B          # V = T+U
-        dex = (_n(c.get("delta")) * cOI + _n(p.get("delta")) * pOI) * 100.0 * spot / B
+        dex = (cD * cOI + pD * pOI) * 100.0 * spot / B
         charm = (charm_c * cOI - charm_p * pOI) * 100.0 * spot / 365.0 / B
         vanna = vanna_u * (cOI - pOI) * 100.0 * spot * 0.01 / B
         # Color = d(gamma)/d(time) — how gamma decays from clock alone (#87)
@@ -369,12 +480,11 @@ def tos_rows(sym, spot, book, T, sigma, iv_map):
         # Per-side exposures for butterfly Exposure tab (additive — no existing field changed)
         cGEX = gamma_u * cOI * 100.0 * spot * spot * 0.01 / B
         pGEX = gamma_u * pOI * 100.0 * spot * spot * 0.01 / B
-        cDEX = _n(c.get("delta")) * cOI * 100.0 * spot / B
-        pDEX = _n(p.get("delta")) * pOI * 100.0 * spot / B
+        cDEX = cD * cOI * 100.0 * spot / B
+        pDEX = pD * pOI * 100.0 * spot / B
         cVanna = vanna_u * cOI * 100.0 * spot * 0.01 / B
         pVanna = vanna_u * pOI * 100.0 * spot * 0.01 / B
 
-        civ, piv = iv_map.get((k, "C")), iv_map.get((k, "P"))
         rows.append({
             "k": k,
             "gex": gex, "dex": dex, "charm": charm, "vanna": vanna, "color": color,
@@ -389,7 +499,7 @@ def tos_rows(sym, spot, book, T, sigma, iv_map):
             "cOI": cOI, "pOI": pOI,
             "cGEX": cGEX, "pGEX": pGEX, "cDEX": cDEX, "pDEX": pDEX,
             "cVanna": cVanna, "pVanna": pVanna,
-            "cD": _n(c.get("delta")), "pD": _n(p.get("delta")),
+            "cD": cD, "pD": pD,
             "cM": cm, "pM": pm,
             "cL": _n(c.get("price")), "pL": _n(p.get("price")),
             "cB": _n(c.get("bid_price")), "cA": _n(c.get("ask_price")), "cZ": _n(c.get("size")),
@@ -482,7 +592,7 @@ def build_symbol(sym, dec, today, state, pull_ts=None):
         iv_map[(k, "C")] = implied(mid(cp[0]), F, k, Tiv, "C")
         iv_map[(k, "P")] = implied(mid(cp[1]), F, k, Tiv, "P")
 
-    rows, xrows = tos_rows(sym, spot, book0, T, sigma, iv_map)
+    rows, xrows = tos_rows(sym, spot, book0, T, sigma, iv_map, F=F, Tiv=Tiv)
     if not rows:
         return None, None
 
@@ -552,6 +662,10 @@ def build_symbol(sym, dec, today, state, pull_ts=None):
         "focus_k": focus["k"], "dte": dte,
         "T_greeks": T, "T_iv": Tiv, "mins_to_close": minutes_to_close(), "iv_end": expiry_min(),
         "n_strikes_available": len(book0),
+        # 2026-12-21: contracts whose volume came from day_volume (fill_volume); their buy / sell side is unknown
+        "vol_fix": ["%g%s" % (r["k"], cp) for r in rows for cp, x in zip("CP", book0[r["k"]]) if x.get("_vfix")],
+        "vol_src": vol_sources(rows, book0),
+        "delta_src": "own IV",
     }
 
     flow = {"t": hhmm, "d": today.isoformat(), "s": sym, "x": spot,
@@ -877,6 +991,8 @@ def process(rebuild=False):
             log("decode failed on line %d" % i)
             state["lines_done"] = i + 1
             continue
+        if not rebuild and abs((now_et() - _rec_now(rec)).total_seconds()) < 180:
+            od_fill(dec)                       # last backup for volume; only on a live record, never on old lines
         if not rebuild:
             if chain_bank_min is not None:
                 try:

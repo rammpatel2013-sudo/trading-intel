@@ -1,7 +1,7 @@
 """wall_levels - call / put walls per name x DTE window, from THE one definition (2026-12-11 wall audit).
 
 For each liquid name in the newest ``oi_chain_daily`` day, reads the name's newest ``convex%`` book through
-``get_walls`` (greeks/wall_def.py: raw OI + today's volume since 12/12, matched-OI view beside it, call wall at or above spot, put wall at or below it, own-IV fix on
+``get_walls`` (greeks/wall_def.py: raw OI since 12/21, matched-OI view beside it, call wall at or above spot, put wall at or below it, own-IV fix on
 the 08:35 book) for each window in ``WINDOWS`` and upserts one row per window into ``wall_levels``.
 
 Run after ``oi_chain_daily`` (append to the same evening DSM step; no new task):

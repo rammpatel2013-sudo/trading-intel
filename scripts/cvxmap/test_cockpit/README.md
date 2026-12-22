@@ -7,7 +7,19 @@ A copy of the production Convex cockpit where every change in the MAP master tra
 - **Test page:** http://192.168.1.211:8898/cvx_cockpit_test.html
 - **Production page (unchanged):** http://192.168.1.211:8899/cvx_cockpit.html
 
-## 2026-12-17 (night): one definition for every Map book (tg_books.js, TG flag bx, in the standard)
+## 2026-12-21: three Map books, one rule per button (tg_books.js, all_book.py, map_compare.py)
+Mithil 18:16-18:40: "week: same as 0DTE but include all expiry till Friday so on Friday 0DTE and week is same" / "Weekly
+should have weekly volume" / "All : only OI based. As flip matters most for this" / "send snapshot to discord from main and test".
+- **0DTE** today; on OI + vol a second choice: 0DTE vol or 0+1 vol (next expiry's volume too). The 0+1 book button is gone.
+- **Week** today through the week's last session; OI + vol = the volume of every one of those expiries; last day = 0DTE.
+- **All** every listed expiry, open interest only whatever the button says. The far expiries come from data/all_book.json
+  (all_book.py, called by sd_live: newest stored chain + last night's every-expiry chain, no vendor call). The 0DTE and
+  Week flip lines can be drawn on it; they follow the OI / OI + vol button.
+- Scoring: read-outs bx0, bx0o, bxwk, bxwko, bxall (o = OI button; bx and bxp1 dropped); goal board books_0dte,
+  books_0dte_oi, books_week, books_week_oi, books_all vs the standard. all_book.json is archived with ti.json.
+- map_compare.py posts main vs test to Discord at 10:05, 12:05, 14:05, 15:45 (post `map_compare`).
+
+## 2026-12-17 (night, replaced 12/21 above): one definition for every Map book (tg_books.js, TG flag bx, in the standard)
 Mithil 23:19-23:40: "0 DTE: OI for today and today volume with their own clock · 0+1DTE: both days OI, volume for today n
 tomorrow ... · week: OI upto Friday and volume upto Friday ..." / "Build this way on test. Same definition across board".
 - Every book = **open interest + today's volume** for the expiries in its window, each contract on its own clock (AM

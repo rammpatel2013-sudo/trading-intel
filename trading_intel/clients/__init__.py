@@ -78,8 +78,9 @@ class OptionsDataSource(Protocol):
         """Per-trade time & sales (single sweeps / blocks).
 
         Market-wide by default (``symbol=None`` -> every name's prints; the
-        ``symbol`` column identifies each contract). Pass a ``symbol`` to filter
-        to one root. ``day`` selects the session: 0 = today, 1 = prior session,
+        ``symbol`` column identifies each contract). A ``symbol`` only keeps that
+        name's rows out of the market-wide answer (often none): for one name read
+        ``flow.symbol_tape``. ``day`` selects the session: 0 = today, 1 = prior session,
         etc. (after the 4pm close today's tape returns zeroed trade fields, and
         prior sessions are not served - the feed is live-only during RTH).
         ``orderby="value"`` surfaces the biggest-premium prints; ``orderby="time"``

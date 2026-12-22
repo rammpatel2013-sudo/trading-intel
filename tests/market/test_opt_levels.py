@@ -116,6 +116,7 @@ def test_spx_week_from_the_minute_chain_bank() -> None:
                    row(minute, today, 5010, "C", 100, 20000)])                    # today's expiry: newest minute wins
         s.commit()
         w = ol.spx_week_from_db(s, 5000.0, now)
-    assert w["call_wall"] == 5010 and w["put_wall"] == 4990 and w["magnet"] == 5010
+    # 2026-12-21: open interest only - 20,000 traded at 5,010 today must not move the Week wall
+    assert w["call_wall"] == 5030 and w["put_wall"] == 4990 and w["magnet"] == 5025
     assert w["asof"] == "2026-12-17T14:41" and w["asof_whole"] == "2026-12-17T14:30"
     assert 5050 not in dict((k, g) for k, g in w["ladder"])

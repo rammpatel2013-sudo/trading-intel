@@ -45,7 +45,7 @@ def test_post_discord_never_raises(monkeypatch, tmp_path):
 
     monkeypatch.setattr("trading_intel.posts.deliver.send", fake_send)
     assert job.post_discord(PLAN, DOC, None, png=str(tmp_path / "x.png")) is True
-    assert sent["post"] == "day_plan_card" and sent["files"]
+    assert sent["post"] == "day_plan_card" and sent["files"] and sent["text"] == ""      # pictures only (12/21)
 
     def boom(*a, **k):
         raise RuntimeError("down")

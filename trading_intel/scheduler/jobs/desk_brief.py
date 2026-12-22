@@ -2,7 +2,7 @@
 
 Runs after finra_dix (18:30, now keeps every symbol's FINRA row) and equity_daily (18:45, S&P 1500
 bars). Steps: names (FMP company screener, weekly) -> universe (optionable + $5 + $10M a day) ->
-bars for names outside the S&P 1500 -> short-dated gamma (one CVForge SQL) -> build -> top-pick
+bars for names outside the S&P 1500 -> gamma from our closing chain (desk/gamma.py) -> build -> top-pick
 card -> our picks -> scorecard (ours + TailThatWagsDog's) -> desk_brief_daily row + the page
 http://192.168.1.211:8899/desk_brief.html. No Telegram. Then the AI setup scan (jobs/ai_setups.py, 2026-12-03),
 which does send a Telegram card. Descriptor only (rule 4); no AI (rule 7).
@@ -20,7 +20,7 @@ import structlog
 from sqlalchemy.orm import Session
 
 from trading_intel.config import Settings, get_settings
-from trading_intel.desk import build, report, score, store
+from trading_intel.desk import build, gamma, report, score, store
 from trading_intel.desk import fundamentals as fund
 from trading_intel.equity.parse import bar_rows
 from trading_intel.timeutils import eastern_now, is_trading_session
@@ -99,9 +99,24 @@ def refresh_bars(session: Session, src: Any, syms: list[str], day: date) -> int:
     return store.save_bars(session, rows)
 
 
-def refresh_gamma(session: Session, cv: Any, day: date) -> int:  # noqa: ANN401
-    df = cv.gex_by_underlying(day, day + timedelta(days=ST_DAYS))
-    return store.save_gamma(session, day, df.to_dict("records") if len(df) else [], ST_DAYS)
+def refresh_gamma(session: Session, day: date) -> int:
+    """Gamma from the stored closing chain - the same numbers as greeks_snapshots / compass_daily (2026-12-21)."""
+    rows = gamma.closing_rows(session, day, ST_DAYS)
+    if not rows:
+        log.warning("desk_brief.no_closing_chain", day=str(day), hint="chain bank 16:05 pull missing")
+        return 0
+    return store.save_gamma(session, day, rows, ST_DAYS)
+
+
+def rebuild_gamma(session: Session, since: date, until: date) -> dict[str, int]:
+    """Re-make desk_gamma_daily from the stored closing chains. A day without one keeps its old rows (0 here)."""
+    out, d = {}, since
+    while d <= until:
+        if is_trading_session(d):
+            out[d.isoformat()] = refresh_gamma(session, d)
+            print(d, out[d.isoformat()], flush=True)
+        d += timedelta(days=1)
+    return out
 
 
 def scorecard(session: Session, day: date) -> dict:
@@ -165,7 +180,7 @@ def run(
         recent = {p.symbol for p in store.load_picks(session) if p.date >= day - timedelta(days=40)}
         n_bars = refresh_bars(session, src, sorted(set(syms) | recent | {"SPY"}), day)
         try:
-            n_gam = refresh_gamma(session, cv, day)
+            n_gam = refresh_gamma(session, day)
         except Exception as exc:  # brief still builds; gamma column shows "-"
             bound.warning("desk_brief.gamma_failed", error=str(exc)[:160])
             n_gam = 0
@@ -215,9 +230,13 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--day", help="YYYY-MM-DD (default today ET)")
     ap.add_argument("--force", action="store_true", help="run even on a non-session day")
+    ap.add_argument("--rebuild-gamma", metavar="YYYY-MM-DD", help="only re-make gamma from this day to today")
     a = ap.parse_args()
     s = get_settings()
     with make_session_factory(s)() as session:
+        if a.rebuild_gamma:
+            rebuild_gamma(session, date.fromisoformat(a.rebuild_gamma), eastern_now().date())
+            return
         print(run(session, s, day=date.fromisoformat(a.day) if a.day else None, force=a.force))
 
 

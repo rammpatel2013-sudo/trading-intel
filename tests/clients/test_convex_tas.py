@@ -118,3 +118,12 @@ def test_time_and_sales_empty_returns_empty_frame(monkeypatch):
     df = client.time_and_sales("SPX")
     assert df.empty
     assert {"root", "expiration", "strike", "opt_kind"}.issubset(df.columns)
+
+
+def test_time_and_sales_drops_other_names(monkeypatch):
+    """The vendor ignores the symbol and answers with the whole market (12/21: QNT gave SPX rows)."""
+    client, _ = _client_with_tas(monkeypatch, _tas_payload())
+    df = client.time_and_sales("QNT")
+    assert df.empty
+    assert {"root", "premium", "opt_kind"}.issubset(df.columns)
+    assert len(client.time_and_sales(None)) == 2

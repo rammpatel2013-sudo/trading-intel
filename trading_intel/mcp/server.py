@@ -185,12 +185,16 @@ def build_server(
     def get_time_and_sales(
         symbol: str | None = None, limit: int = 50, day: int = 0
     ) -> dict[str, Any]:
-        """Biggest option prints from the MARKET-WIDE tape (or one root if symbol given).
+        """Biggest option prints, sorted by premium: the whole market, or one name if ``symbol`` is given.
 
-        Sorted by premium; each row's ticker/strike/expiry is decoded from the
-        contract symbol. Live only during market hours.
+        With a symbol: our own tape (tas_prints), any hour. ``day=0`` = the name's newest session with prints
+        (``trade_date`` says which), 1 = the one before it. Keeps prints from about $25k (SPX / SPY / QQQ from $1k).
+        No symbol: the vendor's live market-wide tape, live only during market hours.
         """
-        return t.get_time_and_sales(get_source(), symbol, limit=limit, day=day)
+        if symbol and symbol.strip():
+            with session_factory() as session:
+                return t.get_symbol_time_and_sales(session, symbol, limit=limit, day=day)
+        return t.get_time_and_sales(get_source(), limit=limit, day=day)
 
     # ── Per-strike positioning ─────────────────────────────────────────
 
@@ -279,6 +283,15 @@ def build_server(
         live 0DTE skew (25-delta risk reversal, put wing), term structure, VIX. SPX, SPY or QQQ.
         (get_live_gex / get_intraday_flow read DB tables that are no longer fed.)"""
         return ckl.get_cockpit_live(settings, symbol)
+
+    @mcp.tool()
+    def get_data_sources(concept: str = "live_volume") -> dict[str, Any]:
+        """Every place live volume can be pulled from, in the order we try them, with the share of SPX 0DTE volume each
+        one supplied last and when it was last healthy. Use when volume looks wrong or a feed is down."""
+        from trading_intel.market.data_sources import get_data_sources as _read
+
+        with session_factory() as session:
+            return _read(session, concept)
 
     @mcp.tool()
     def get_cockpit_surface(symbol: str = "SPX") -> dict[str, Any]:

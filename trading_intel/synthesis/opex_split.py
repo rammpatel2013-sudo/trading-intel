@@ -24,7 +24,8 @@ from sqlalchemy.orm import Session
 
 from trading_intel.expiry_clock import monthly_opex
 from trading_intel.greeks.exposure_profile import greek_profiles
-from trading_intel.memory.models import GreeksSnapshot, OiChainEod
+from trading_intel.market.book_spot import latest_price
+from trading_intel.memory.models import OiChainEod
 from trading_intel.timeutils import eastern_today, same_day_years
 
 log = structlog.get_logger(__name__)
@@ -119,10 +120,8 @@ def build_opex_split(session: Session, symbol: str = "SPX", *, today: date | Non
     if not am or not pm:
         log.info("opex_split.no_split", am=len(am), pm=len(pm))
         return None
-    spot = session.execute(
-        select(GreeksSnapshot.spot).where(GreeksSnapshot.symbol == sym, GreeksSnapshot.source == "convex", GreeksSnapshot.spot.isnot(None))
-        .order_by(GreeksSnapshot.ts.desc()).limit(1)
-    ).scalar_one_or_none()
+    got = latest_price(session, sym)
+    spot = got[0] if got else None
     try:
         from trading_intel.synthesis.zero_dte import chain_spot
         cs = chain_spot(session, sym, ts=ts)

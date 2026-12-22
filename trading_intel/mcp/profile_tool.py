@@ -26,7 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from trading_intel.greeks.exposure_profile import greek_profiles
-from trading_intel.memory.models import GreeksSnapshot, OiChainEod
+from trading_intel.memory.models import OiChainEod
 from trading_intel.market.clean_iv import book_fix
 from trading_intel.market.expiry_floor import is_dead_am
 from trading_intel.timeutils import eastern_now, live_expiry_floor, same_day_years
@@ -48,11 +48,10 @@ def _latest_oi_ts(session: Session, sym: str, as_of: date | None = None):
 
 
 def _latest_spot(session: Session, sym: str, as_of: date | None = None) -> float | None:
-    q = select(GreeksSnapshot.spot).where(GreeksSnapshot.symbol == sym, GreeksSnapshot.source == "convex")
-    if as_of is not None:
-        q = q.where(GreeksSnapshot.ts < datetime.combine(as_of + timedelta(days=1), time.min))
-    row = session.execute(q.order_by(GreeksSnapshot.ts.desc())).first()
-    return float(row[0]) if row and row[0] is not None else None
+    from trading_intel.market.book_spot import latest_price
+
+    got = latest_price(session, sym, as_of)
+    return got[0] if got else None
 
 
 def _book_chain(

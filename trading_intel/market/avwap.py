@@ -105,12 +105,13 @@ def turn(h4: Sequence[Bar], first: int) -> tuple[int, int] | None:
     return None
 
 
-def read(daily: Sequence[Bar], h4: Sequence[Bar] = ()) -> Read:
-    """Everything the picture and the nightly columns need for one stock (bars oldest first, prices split-adjusted)."""
+def read(daily: Sequence[Bar], h4: Sequence[Bar] = (), price: float | None = None) -> Read:
+    """Everything the picture and the nightly columns need for one stock (bars oldest first, prices split-adjusted).
+    ``price`` = the current price when it is newer than the last bar (before the open, after the close)."""
     r = Read()
     if len(daily) < 30:
         return r
-    n, r.atr, r.close = len(daily), atr(daily), float(daily[-1][4])
+    n, r.atr, r.close = len(daily), atr(daily), float(price or daily[-1][4])
     for k, a in anchors(daily).items():
         s = line(daily, a)
         v = s[-1]
@@ -133,7 +134,7 @@ def read(daily: Sequence[Bar], h4: Sequence[Bar] = ()) -> Read:
             low, px = bars4[k][3], bars4[j][4]
             hit = [q for q, x in up.items() if x["prev"] and low <= x["prev"] + TOUCH * r.atr
                    and low >= x["prev"] - UNDER * r.atr and px > x["prev"]]
-            if hit and r.close > low:
+            if hit and r.close > low - 0.1 * r.atr:
                 r.touched, r.dip, r.dip_i, r.turn_i, r.stop = hit, low, k, j, low - 0.1 * r.atr
                 r.state = "TURN"
                 return r
@@ -151,6 +152,30 @@ def columns(r: Read) -> dict[str, object]:
     return {**{f"av_{k}": (round(r.lines[k]["v"], 4) if k in r.lines else None) for k in KEYS},
             "av_state": r.state if r.lines else None, "av_n": len(r.touched) if r.lines else None,
             "av_stop": round(r.stop, 4) if r.stop else None, "av_5up": r.five_up}
+
+
+LINE_UP = 0.01        # an option level and a VWAP / volume line within 1% of each other "line up"
+PRICE_NAMES = {"ytd": "Jan 1 line", "high": "52-week-high line", "low": "6-month-low line", "vol": "biggest-volume-day line",
+               "poc": "3-month most-traded price", "val": "3-month busy-zone low", "vah": "3-month busy-zone high"}
+
+
+def lines_up(options: dict[str, float | None], prices: dict[str, float | None], tol: float = LINE_UP) -> list[dict]:
+    """Option levels (call wall, put wall, flips) that sit within ``tol`` of a VWAP line or a volume-profile level.
+    One match per option level (the closest), nearest pairs first. Mithil 12/21 20:11. Untested as a signal."""
+    out = []
+    for oname, ov in options.items():
+        if not ov:
+            continue
+        near = [(abs(pv / ov - 1), pname, pv) for pname, pv in prices.items() if pv and abs(pv / ov - 1) <= tol]
+        if near:
+            gap, pname, pv = min(near)
+            out.append({"option": oname, "at": ov, "line": PRICE_NAMES.get(pname, pname), "line_at": pv, "gap": gap})
+    return sorted(out, key=lambda x: x["gap"])
+
+
+def lines_up_text(m: list[dict], px=lambda v: f"{v:,.2f}", n: int = 2) -> str:  # noqa: ANN001
+    """'Put wall 75.00 sits on the 3-month busy-zone low 74.70.' for the closest ``n`` pairs; '' when none."""
+    return " ".join(f"{x['option']} {px(x['at'])} sits on the {x['line']} {px(x['line_at'])}." for x in m[:n])
 
 
 def pick(rows: Iterable[dict], cap: int = LIST_MAX) -> list[dict]:

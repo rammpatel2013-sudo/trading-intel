@@ -478,6 +478,14 @@ def read_chunk(s, syms: list[str], day: date) -> dict:  # noqa: ANN001
     G = {k: dict(tuple(df.groupby("symbol"))) if len(df) else {}
          for k, df in (("comp", comp), ("ch", ch), ("fl", fl), ("uc", uc), ("ee", ee), ("bars", bars),
                        ("wk", wk), ("mo", mo), ("st", st), ("fw", fw))}
+    try:        # 2026-12-21: GEX + dark pool chart
+        from trading_intel.market import gex_dark
+
+        G["gd"] = gex_dark.load(s, syms, day)
+    except Exception as exc:  # noqa: BLE001 - the page builds without that chart
+        s.rollback()
+        G["gd"] = {}
+        print("stock_feed.gex_dark_failed", str(exc)[:200], flush=True)
     G["last"] = {r.symbol: r for _, r in last.drop_duplicates("symbol", keep="last").iterrows()}
     return G
 
@@ -622,7 +630,7 @@ def one_symbol(sym: str, liq: bool, G: dict, H4: dict, day: date):  # noqa: ANN2
            "bars": _bars_json(b) if b is not None else [],
            "wk": _bars_json(G["wk"][sym]) if sym in G["wk"] else [],
            "mo": _bars_json(G["mo"][sym]) if sym in G["mo"] else [], "h4": H4.get(sym) or [], "ai": ai,
-           "vn": vn_series(cs)}
+           "vn": vn_series(cs), "gd": G.get("gd", {}).get(sym)}
 
     def pct(v):  # noqa: ANN001, ANN202
         return fnum(v * 100, 1) if v is not None and not pd.isna(v) else None

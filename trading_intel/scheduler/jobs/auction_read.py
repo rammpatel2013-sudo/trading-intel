@@ -79,7 +79,7 @@ def _vol_avg(rows: list[dict], start: date, end: date) -> dict:
 def market(session: Any, sym: str, now: datetime, gaps: list[str]) -> dict:  # noqa: ANN401
     """Everything for one market except the scenarios (they need the other market's pivot and line)."""
     spec = pf.SPECS[sym]
-    bars = [b for b in cx.load_bars(session, sym, now - timedelta(days=DAYS_BACK)) if b["ts"] <= now]
+    bars, rolls = cx.load_futures(session, sym, now - timedelta(days=DAYS_BACK), now)   # 12/21: one contract scale
     cash_bars = cx.load_bars(session, spec.cash, now - timedelta(days=DAYS_BACK))
     if not bars:
         gaps.append(f"{sym} bars")
@@ -115,14 +115,14 @@ def market(session: Any, sym: str, now: datetime, gaps: list[str]) -> dict:  # n
     ws = pf.week_start(today)
     m = {"spec": spec, "found": True, "rows": rows, "comps": comps, "on": on, "last": last, "basis": basis or 0.0,
          "gaps": pf.unfilled_gaps(rows, bars), "unfinished": pf.unfinished(rows[-10:], bars), "naked": pf.naked_pocs(rows[-10:], bars), "otf": pf.otf(rows),
-         "levels": levels, "term": term, "rr": rr, "bars": bars,
+         "levels": levels, "term": term, "rr": rr, "bars": bars, "rolls": rolls,
          "vol_week": _vol_avg(rows, ws, today + timedelta(days=1)),
          "vol_last_week": _vol_avg(rows, ws - timedelta(days=7), ws),
          "share_above": pf.share_above(comps["this_week"], last) if comps.get("this_week") and last else None,
          "since": _day_label(rows[max(0, len(rows) - 10)]["day"]) if rows else ""}
     m["ladder"] = rd.ladder(m)
     m["scenarios"] = rd.scenarios(m, m["ladder"])
-    sb = [b for b in cx.load_bars(session, sym, now - timedelta(days=STRUCT_DAYS)) if b["ts"] <= now]
+    sb, _ = cx.load_futures(session, sym, now - timedelta(days=STRUCT_DAYS), now)
     m["struct_bars"] = sb
     m["struct_rows"] = [r for r in pf.daily_rows(sb, spec) if date.fromisoformat(r["day"]) < today or now.time() >= time(16)]
     return m

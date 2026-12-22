@@ -8,6 +8,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import date
 
+import numpy as np
+
 from trading_intel.market import avwap as A
 from trading_intel.report_pages import fear_kit as k
 
@@ -27,15 +29,16 @@ def px(v: float) -> str:
 
 
 def chart(bars: Sequence, lines: dict[str, list], h: int, label: str, marks: Sequence[tuple[int, float, str, str]] = (),
-          stop: float | None = None) -> str:
+          stop: float | None = None, now: float | None = None, prof: dict | None = None) -> str:
     """Candles + lines. Labels on the right, spread so none overlap. marks = (bar, price, text, colour)."""
     w, right, top, bot = k.W, 244, 14, 38
     n = len(bars)
     vals = [b[3] for b in bars] + [b[2] for b in bars]
     lo, hi = min(vals), max(vals)
     room = (hi - lo) * 0.35                                   # a line far off the screen must not squash the candles
+    now = now or bars[-1][4]
     ends = {q: s[-1] for q, s in lines.items() if s and s[-1] is not None}
-    for v in [*ends.values(), *([stop] if stop else [])]:
+    for v in [*ends.values(), *([stop] if stop else []), now]:
         if lo - room <= v <= hi + room:
             lo, hi = min(lo, v), max(hi, v)
     pad = (hi - lo) * 0.05 or 1
@@ -43,6 +46,7 @@ def chart(bars: Sequence, lines: dict[str, list], h: int, label: str, marks: Seq
     x = lambda i: 6 + (w - right - 12) * (i + 0.5) / n        # noqa: E731
     y = lambda v: top + (h - top - bot) * (hi - v) / (hi - lo)  # noqa: E731
     b = [k.rect(0, top, w - right, h - top - bot, "#15202A")]
+    tags: list[tuple[float, str, str]] = []
     seen = ""
     for i, q in enumerate(bars):
         m = str(q[0])[:7]
@@ -51,12 +55,22 @@ def chart(bars: Sequence, lines: dict[str, list], h: int, label: str, marks: Seq
             if x(i) < w - right - 60:
                 b.append(k.txt(x(i) + 2, h - 8, f"{date.fromisoformat(m + '-01'):%b}", 24, k.MUT))
         seen = m
+    if prof and prof.get("bars"):                     # 3-month volume at price, from the left edge (equity/volume_levels)
+        nb, pw = len(prof["bars"]), (w - right) * 0.22
+        bw, top_share = (prof["hi"] - prof["lo"]) / nb, max(prof["bars"]) or 1
+        for i, sh in enumerate(prof["bars"]):
+            a, c = prof["lo"] + i * bw, prof["lo"] + (i + 1) * bw
+            if c < lo or a > hi:
+                continue
+            inside = prof["val"] <= (a + c) / 2 <= prof["vah"]
+            b.append(k.rect(0, y(min(c, hi)), pw * sh / top_share, max(1.0, y(max(a, lo)) - y(min(c, hi)) - 1), "#3A5568" if inside else "#26333F"))
+        if lo <= prof["poc"] <= hi:
+            tags.append((y(prof["poc"]), f"vol POC {px(prof['poc'])}", k.MUT))
     cw = max(2.0, (w - right) / n * 0.62)
     for i, (_, o, hh, ll, c, _v) in enumerate(bars):
         f = "#DCE6EE" if c >= o else "#6E8294"
         b.append(k.seg(x(i), y(hh), x(i), y(ll), f, 1.6))
         b.append(k.rect(x(i) - cw / 2, y(max(o, c)), cw, max(1.6, abs(y(o) - y(c))), f))
-    tags: list[tuple[float, str, str]] = []
     for q, s in lines.items():
         pts = [(x(i), y(v)) for i, v in enumerate(s) if v is not None and lo <= v <= hi]
         if len(pts) > 1:
@@ -66,7 +80,9 @@ def chart(bars: Sequence, lines: dict[str, list], h: int, label: str, marks: Seq
     if stop and lo <= stop <= hi:
         b.append(k.seg(x(max(0, n - n // 4)), y(stop), w - right, y(stop), k.HOT, 3, True))
         tags.append((y(stop), f"stop {px(stop)}", k.HOT))
-    tags.append((y(bars[-1][4]), f"now {px(bars[-1][4])}", k.INK))
+    if lo <= now <= hi:
+        b.append(k.seg(x(n - 1), y(now), w - right, y(now), k.INK, 2, True))
+    tags.append((y(min(max(now, lo), hi)), f"now {px(now)}", k.INK))
     tags.sort()
     ys = [t[0] for t in tags]
     for _ in range(80):
@@ -86,14 +102,15 @@ def chart(bars: Sequence, lines: dict[str, list], h: int, label: str, marks: Seq
     return k.svg(w, h, "".join(b), label)
 
 
-def words(sym: str, r: A.Read) -> tuple[str, str]:
+def words(sym: str, r: A.Read, open_bar: bool = False) -> tuple[str, str]:
     """(headline, takeaway) in plain words."""
     head = f"{sym} {WORD[r.state]}"
     names = " and ".join(A.NAMES[q] for q in r.touched)
     if r.state == "TURN":
         risk = 100 * (1 - r.stop / r.close)
         return head, (f"It dipped to the {names} line at {px(r.dip)}, then made a higher high on the 4-hour chart. "
-                      f"Wrong under {px(r.stop)} ({risk:.1f}% below).")
+                      f"Wrong under {px(r.stop)} ({risk:.1f}% below)."
+                      + (" This 4-hour bar is still open: wait for it to close." if open_bar else ""))
     if r.state == "AT LINE":
         return head, (f"Price is at the {names} line. Don't buy the touch: wait for a 4-hour close above the last two days' high.")
     if r.state == "ABOVE":
@@ -107,7 +124,18 @@ def words(sym: str, r: A.Read) -> tuple[str, str]:
     return head, "Needs at least 30 daily bars."
 
 
-def page(sym: str, daily: Sequence, h4: Sequence, r: A.Read) -> str:
+def prof3m(daily: Sequence) -> dict | None:
+    """The 3-month volume profile of the daily bars (equity/volume_levels, the compass definition)."""
+    from trading_intel.equity.volume_levels import profile
+
+    b3 = daily[-63:]
+    return profile(*(np.array([q[i] for q in b3], float) for i in (2, 3, 4, 5)))
+
+
+def page(sym: str, daily: Sequence, h4: Sequence, r: A.Read, when: str = "", open_bar: bool = False, note: str = "") -> str:
+    """``note`` = the lines-up sentence, added to the takeaway."""
+
+    """``when`` labels the price ("Live 10:42 AM"); empty = the last daily close."""
     dn, hn = 130, 70
     d = daily[-dn:]
     dl = {q: r.lines[q]["series"][-dn:] for q in A.KEYS if q in r.lines}
@@ -116,9 +144,10 @@ def page(sym: str, daily: Sequence, h4: Sequence, r: A.Read) -> str:
         i = r.lines[q]["i"] - (len(daily) - len(d))
         if i >= 0 and q in ("high", "low"):
             dm.append((i, d[i][2] if q == "high" else d[i][3], _md(d[i][0]), k.HOT if q == "high" else k.CALM))
+    prof = prof3m(daily)
     title = f"{sym} · average price paid"
-    head, take = words(sym, r)
-    body = [k.h1(head), k.h2("Daily", f"{_md(d[0][0])} to {_md(d[-1][0])}"), chart(d, dl, 356, f"{sym} daily with anchored VWAP lines", dm)]
+    head, take = words(sym, r, open_bar)
+    body = [k.h1(head), k.h2("Daily", f"{_md(d[0][0])} to {_md(d[-1][0])}"), chart(d, dl, 356, f"{sym} daily with anchored VWAP lines", dm, now=r.close, prof=prof)]
     if r.has_h4 and len(h4) > 20:
         day_v = {str(b[0])[:10]: i for i, b in enumerate(daily)}
         last_day = str(daily[-1][0])[:10]
@@ -129,11 +158,14 @@ def page(sym: str, daily: Sequence, h4: Sequence, r: A.Read) -> str:
         hm = []
         if r.state == "TURN":
             hm = [(r.dip_i - cut, r.dip, "dip", k.CALM), (r.turn_i - cut, bars4[r.turn_i][2], "turn", k.INK)]
-        body += [k.h2("4-hour", "same lines, closer look"), chart(hb, hl, 306, f"{sym} 4-hour with the same lines", hm, r.stop)]
+        body += [k.h2("4-hour", "same lines, closer look"), chart(hb, hl, 306, f"{sym} 4-hour with the same lines", hm, r.stop, r.close)]
     else:
         body.append(k.para("No 4-hour bars for the last session, so no entry timing."))
     lines = " · ".join(f'<b style="color: {COL[q]}">{SHORT[q]}</b> {"+" if r.lines[q]["gap"] >= 0 else "−"}{abs(100 * r.lines[q]["gap"]):.1f}%' for q in dl)
+    if prof:
+        where = "above" if r.close > prof["vah"] else "below" if r.close < prof["val"] else "inside"
+        lines += f". 3-month volume: most traded at {px(prof['poc'])}, price is {where} the busy zone {px(prof['val'])}–{px(prof['vah'])}"
     five = "5-day average is rising" if r.five_up else "5-day average is falling: stay careful"
-    body += [k.para(f"The average buyer since: {lines}. {five}.", 27), k.take("Read:", take)]
-    return k.card(title, f"{_md(daily[-1][0])} close · {px(r.close)}", "".join(body),
+    body += [k.para(f"The average buyer since: {lines}. {five}.", 27), k.take("Read:", take + (f" <b>Lines up:</b> {note}" if note else ""))]
+    return k.card(title, f"{when or _md(daily[-1][0]) + ' close'} · {px(r.close)}", "".join(body),
                   "Lines show where to look and where you're wrong. No edge in our test.", 1, 1, gap=14)

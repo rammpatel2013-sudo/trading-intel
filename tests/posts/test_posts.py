@@ -112,7 +112,7 @@ def test_bad_switches_are_refused(db):
 
 def test_move_a_channel_and_add_one(db):
     moved = store.move(db, "map", "signal")
-    assert set(moved) == {"map_pictures", "map_levels", "rolloff_card", "day_plan_card", "vol_rolloff"}
+    assert set(moved) == {"map_pictures", "map_levels", "map_compare", "rolloff_card", "day_plan_card", "vol_rolloff"}
     store.add_channel(db, "#Plan", "DISCORD_PLAN_WEBHOOK_URL")
     assert store.switch(db, "day_plan_card", "plan")["after"]["to"] == "plan"
 

@@ -19,8 +19,10 @@ CHANNELS: tuple[tuple[str, str, str, str], ...] = (
     ("internal", "discord", "DISCORD_INTERNALS_WEBHOOK_URL", "Daily story read"),
     ("optionflow", "discord", "DISCORD_FLOW_WEBHOOK_URL", "Single-stock option flow"),
     ("volatility", "discord", "DISCORD_IV_WEBHOOK_URL", "Vol and fear cards"),
+    ("risk", "discord", "DISCORD_RISK_WEBHOOK_URL", "Risk and breadth alerts, only when one fires"),
     ("schwab", "discord", "DISCORD_WEBHOOK_URL", "Exposure snapshots every 30 minutes"),
     ("image-reads", "discord", "DISCORD_IMAGES_WEBHOOK_URL", "Reads of pictures Mithil shares"),
+    ("test", "discord", "DISCORD_TEST_WEBHOOK_URL", "Everything still being tested"),
     ("stocks", "bot", "DISCORD_BOT_TOKEN", "The stock-card bot answers here"),
 )
 
@@ -48,11 +50,14 @@ POSTS: tuple[Post, ...] = (
     # ------------------------------------------------------------ started on Discord
     P("map_pictures", "SPX map pictures", "Gamma and vanna map at the open and at 16:00", S + "cvxmap/map_discord.py", "map", runs_in="cvx_replay", sender="trading-intel MAP"),
     P("map_levels", "SPX map levels", "The lines and levels behind the map pictures", S + "cvxmap/map_discord.py", "map", runs_in="cvx_replay", sender="trading-intel MAP levels"),
+    P("map_compare", "Map: main vs test", "The main map next to the test map at the same minute, 10:05, 12:05, 14:05 and 15:45", S + "cvxmap/map_compare.py", "map", runs_in="run_cvxmap.sh start", sender="trading-intel MAP test"),
     P("rolloff_card", "Gamma roll-off card", "What gamma is left after each expiry, plus today's 0DTE line by minute", S + "rolloff_card.py", "map", sender="trading-intel roll-off"),
     P("day_plan_card", "SPX day plan card", "Our plan for the day as a picture, with what changed", J + "day_plan.py", "map", runs_in="day_plan, odte_card_report, letters_digest", sender="trading-intel plan"),
     P("vol_rolloff", "Vol-control roll-off", "Which day big old moves drop out, rough fund buying or selling, what turns it", J + "vol_rolloff.py", "map", runs_in="day_plan, vol_rolloff", sender="Vol-control roll-off"),
     P("bottom_watch", "SPX bottom watch", "Watch / wait / buy / cut, only on nights with an event", J + "bottom_watch.py", "signal", sender="SPX bottom watch"),
     P("lowry", "NYSE panic or turn day", "Only on a 90% down day, or when the Lowry turn signal completes", J + "exchange_breadth.py", "signal", runs_in="exchange_breadth", sender="NYSE volume"),
+    P("breadth_thrust", "Breadth signal, 700 of 1,000", "Only the day the 5-day average of rising stocks first tops 700", J + "exchange_breadth.py", "risk", runs_in="exchange_breadth", sender="Breadth signal"),
+    P("breadth_washout", "Breadth washout, 300 of 1,000", "Only when the 5-day average hits 300 or less in a correction", J + "exchange_breadth.py", "risk", runs_in="exchange_breadth", sender="Breadth washout"),
     P("story", "Daily story read", "What happened, what is behind it, what to watch", J + "one_read.py", "internal", runs_in="one_read", sender="trading-intel story"),
     P("regime_strip", "Market regime score", "Credit / gamma / breadth / vol score, only when it changes", S + "safety_page.py", "internal", runs_in="safety_page", sender="Market regime"),
     P("day_loop", "SPX daily loop", "Tomorrow's plan, today's grade, what we learned", J + "day_loop.py", "internal", sender="SPX daily loop"),
@@ -109,6 +114,7 @@ POSTS: tuple[Post, ...] = (
     P("dealer_positioning_report", "Dealer positioning", "SPX and SPY greeks by price", S + "dealer_positioning_report.py"),
     P("index_bigtrades_report", "Index big trades", "SPX / SPY / QQQ trades grouped into structures", S + "index_bigtrades_report.py"),
     P("trade_grader", "Trade grader", "Grades one option trade on request", S + "trade_grader.py"),
+    P("charm_score", "Charm test", "Nightly: did 0DTE charm call the afternoon? Five versions, 20 days, then a verdict", S + "cvxmap/charm_score.py", "test", runs_in="cvx_replay", sender="trading-intel test"),
     P("goal_board", "Test cockpit goal board", "Nightly score of the test ideas", S + "cvxmap/test_cockpit/goal_board.py"),
     P("health_report", "Test cockpit health", "Weekly health of the test map", S + "cvxmap/test_cockpit/health_report.py"),
     # ------------------------------------------------------------ weekly
@@ -139,7 +145,7 @@ POSTS: tuple[Post, ...] = (
     P("claude_note", "Notes Claude sends", "Sent on request from a chat", "trading_intel/mcp/telegram_tool.py", runs_in="Claude"),
     # ------------------------------------------------------------ listed only
     P("image_reads", "Reads of shared pictures", "Claude posts these by hand from a chat", "none (a chat)", "image-reads", runs_in="Claude", fixed=True),
-    P("discord_bot", "Stock-card bot", "Type a ticker for its pictures (options + VWAP), or swing for the VWAP list. It answers where you ask", S + "discord_bot.py", "stocks", runs_in="run_bot.sh", fixed=True),
+    P("discord_bot", "Stock-card bot", "A ticker = its options pictures. swing NOW = live daily + 4-hour VWAP tile. swing = the VWAP list. It answers where you ask", S + "discord_bot.py", "stocks", runs_in="run_bot.sh", fixed=True),
 )
 BY_NAME = {p.post: p for p in POSTS}
 BY_SENDER = {p.sender: p.post for p in POSTS if p.sender}

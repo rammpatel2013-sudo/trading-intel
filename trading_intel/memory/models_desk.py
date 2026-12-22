@@ -9,7 +9,7 @@ Tables
 finra_short_volume  FINRA Reg SHO daily file, every symbol (short / exempt / total volume)
 desk_und_daily      Convex ``und`` screener at ~17:15 ET: option volume + its buy/sell split
                     (the split resets ~18:00 ET, so this is the only capture of it)
-desk_gamma_daily    short-dated and total dealer gamma per underlying (CVForge snapshot, naive sign)
+desk_gamma_daily    short-dated and total dealer gamma per underlying (our closing chain, calls + puts -)
 desk_bars           daily OHLCV for names outside the S&P 1500 equity tables
 desk_names          name / sector / industry / ETF flag / average volume (FMP company screener)
 desk_picks          picks per brief date: ours and TailThatWagsDog's (paper track), by role

@@ -37,7 +37,6 @@ from trading_intel.market.confluence_layers import (
     VixOption,
 )
 from trading_intel.memory.models import (
-    GreeksSnapshot,
     OiChainEod,
     QuoteDaily,
     TasPrint,
@@ -86,14 +85,11 @@ def _chain(session: Session, ts: datetime) -> list[ChainRow]:
 
 
 def _spot(session: Session, day: date) -> float | None:
-    row = session.execute(
-        select(GreeksSnapshot.spot)
-        .where(GreeksSnapshot.symbol == SYMBOL, GreeksSnapshot.source == "convex",
-               GreeksSnapshot.ts < _end(day), GreeksSnapshot.ts >= datetime.combine(day, time.min))
-        .order_by(GreeksSnapshot.ts.desc()).limit(1)
-    ).first()
-    if row and row[0]:
-        return float(row[0])
+    from trading_intel.market.book_spot import latest_price
+
+    got = latest_price(session, SYMBOL, day)
+    if got and got[1].date() == day:
+        return got[0]
     q = session.execute(
         select(QuoteDaily.close).where(QuoteDaily.symbol == SYMBOL, QuoteDaily.date <= day)
         .order_by(QuoteDaily.date.desc()).limit(1)
@@ -108,9 +104,15 @@ def _bars(session: Session, sym: str, day: date, n: int = 400) -> list[Bar]:
         .where(QuoteDaily.symbol == sym, QuoteDaily.date <= day)
         .order_by(QuoteDaily.date.desc()).limit(n)
     ).all()
-    return [Bar(r.date, float(r.open), float(r.high), float(r.low), float(r.close),
-                float(r.volume) if r.volume else None) for r in reversed(rows)
-            if None not in (r.open, r.high, r.low, r.close)]
+    out = [Bar(r.date, float(r.open), float(r.high), float(r.low), float(r.close),
+               float(r.volume) if r.volume else None) for r in reversed(rows)
+           if None not in (r.open, r.high, r.low, r.close)]
+    if sym == SYMBOL and out:                  # 2026-12-21: a finished session quotes_daily does not hold yet
+        from trading_intel.market.daily_bars import missing_tail
+
+        out += [Bar(x["day"], x["open"], x["high"], x["low"], x["close"], None)
+                for x in missing_tail(session, sym, out[-1].d, day)]
+    return out
 
 
 def _vix(session: Session, day: date) -> tuple[float | None, list[tuple[date, float]]]:

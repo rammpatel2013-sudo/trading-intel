@@ -262,3 +262,35 @@ def test_smoothing_keeps_a_flat_smile_flat():
     ks = np.arange(7300.0, 7800.0, 5.0)
     sk, sv = ev.smooth_smile(ks, np.full_like(ks, 0.16), 7550.0, 20.0)
     assert np.allclose(sv, 0.16) and sk[0] == 7300.0 and sk[-1] >= 7795.0
+
+
+# ---------------------------------------------------------------- 2026-12-21: close odds from the live minute
+def _live_1546() -> dict:
+    import json
+    from pathlib import Path
+    p = Path(__file__).resolve().parents[1] / "fixtures" / "live_close_20261221.json"
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def test_close_odds_use_the_live_minute(session: Session):
+    live, now = _live_1546(), datetime(2026, 12, 21, 15, 47)
+    for sym, width in (("SPX", 8.0), ("SPY", 1.2), ("QQQ", 1.4)):
+        o = ev.get_close_odds(session, sym, live=live, now=now)
+        assert o["found"] and o["book"] == "live minute" and o["book_time"] == "2026-12-21T15:46:05"
+        assert o["quality"] == "smile", o["quality_reasons"]
+        assert abs(sum(b["odds_pct"] for b in o["buckets"]) - 100) < 0.5
+        assert o["p10"] < o["median"] < o["p90"] and o["p90"] - o["p10"] < 3 * width and o["straddle"] < width
+
+
+def test_close_odds_fall_back_when_live_is_old_or_past_day(session: Session, monkeypatch):
+    _seed_book(session)
+    monkeypatch.setattr(ev, "live_expiry_floor", lambda d, now=None: date(2026, 11, 10))
+    monkeypatch.setattr(ev.pt, "live_expiry_floor", lambda d, now=None: date(2026, 11, 10))
+    o = ev.get_close_odds(session, "SPX", live=_live_1546(), now=datetime(2026, 12, 21, 16, 30))
+    assert o["found"] and o["book"] == "stored book" and "minutes old" in o["live_reason"]
+    o = ev.get_close_odds(session, "SPX", as_of=date(2026, 11, 9), live=_live_1546(), now=datetime(2026, 12, 21, 15, 47))
+    assert o["book"] == "stored book" and o["as_of"] == "2026-11-09"
+
+
+def test_bucket_limit_only_opens_up_late_in_the_day():
+    assert ev.max_bucket_limit(40.0) == 0.25 and 0.4 < ev.max_bucket_limit(5.65) < 0.6

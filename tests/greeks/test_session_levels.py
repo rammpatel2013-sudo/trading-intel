@@ -3,7 +3,7 @@ with Black-76, so the right answer can be checked by hand; SQLite, no network.""
 from __future__ import annotations
 
 import math
-from datetime import date, datetime
+from datetime import date, datetime, time
 
 import numpy as np
 import pytest
@@ -216,7 +216,7 @@ def test_session_and_close_chains_are_not_shifted():
     at = datetime(2026, 12, 18, 16)
     rows = _rows(7230.0, at, (MON, date(2027, 1, 15)), "cvx_full")
     sm = cb.build_smiles(rows, at)
-    assert sl._open_shift(sm, 7200.0, at, MON, sl.D.LAST_RESORT) == 1.0
+    assert sl._quote_shift(sm, 7200.0, at, MON, sl.D.LAST_RESORT, "SPY") == 1.0
 
 
 def test_far_expiries_from_the_morning_pull_follow_the_live_price():
@@ -244,3 +244,24 @@ def test_rolloff_path_starts_at_the_stored_house_flip(s):
     want = sl.rows_for(s, "SPX")[-1]["gamma_flip"]
     assert p["steps"][0]["zero_line"] == pytest.approx(want, abs=0.02)
     assert p["steps"][1]["zero_line"] is not None        # the later dates are priced the same way
+
+
+def test_close_chain_is_not_priced_at_the_morning_snapshot(s):
+    """12/21: the 17:02 job took the 09:45 snapshot (7,337.85) for the close; the closing one is stored at 18:10."""
+    day = date(2026, 12, 21)
+    ref = sl.ChainRef("SPX", datetime(2026, 12, 21), sl.FULL, datetime(2026, 12, 21, 16, 0), date(2026, 12, 22))
+    _spot(s, "SPX", datetime.combine(day, time(9, 45)), 7337.85)
+    assert sl.chain_spot(s, ref) == 7337.85                                  # nothing better stored: as before
+    for hm, px in ((time(15, 59), 7350.56), (time(16, 0), 7348.07), (time(16, 1), 7348.56), (time(16, 30), 7300.0)):
+        s.add(SdLevel(ts=datetime.combine(day, hm), symbol="SPX", book="all", spot=px))
+    s.flush()
+    assert sl.chain_spot(s, ref) == 7348.56
+
+
+@pytest.mark.parametrize("quotes_at", [7183.45, 7200.0, 7215.0])
+def test_spx_close_flip_does_not_depend_on_where_the_quotes_stopped(quotes_at):
+    """12/17: SPX options quote to 16:15 (7,183) while the index closed 7,194 at 16:00."""
+    at, exps = datetime(2026, 12, 17, 16), (FRI, MON, date(2027, 1, 15))
+    flat = sl.price_books(_rows(7200.0, at, exps, "cvx_full"), 7200.0, at, FRI, 5.0, symbol="SPX")["all"]["gamma_flip"]
+    got = sl.price_books(_rows(quotes_at, at, exps, "cvx_full"), 7200.0, at, FRI, 5.0, symbol="SPX")["all"]["gamma_flip"]
+    assert abs(got - flat) < 3.0

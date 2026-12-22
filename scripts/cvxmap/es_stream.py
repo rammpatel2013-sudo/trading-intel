@@ -70,7 +70,7 @@ LIVE = os.path.join(DASH, "live.json")                 # the cockpit's minute fi
 PAGE_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "auction_live_page.html")
 PAGE_OUT = os.path.join(DASH, "auction_live.html")      # cockpit Auction tab (2026-12-10)
 NDX_FRONT_S, NDX_WEEK_S, NDX_BANK_S, SPX_S = 60, 300, 300, 20
-SPX_WEEK_S = 60   # 2026-12-17: SPX Week book from the minute chain bank (OI + today's volume)
+SPX_WEEK_S = 60   # 2026-12-17: SPX Week book from the minute chain bank (OI only since 2026-12-21)
 NDX_OPEN, NDX_CLOSE = dtime(9, 25), dtime(16, 16)
 L1_COLS = ("last", "bid", "ask", "bid_size", "ask_size", "total_volume", "vol", "buy_vol", "sell_vol", "n_updates")
 
@@ -131,7 +131,7 @@ class OptionsWorker(threading.Thread):
                     log(f"spx week from bank: {type(exc).__name__}: {str(exc)[:160]}")
                     self.spx_week = None
             if spx.get("found") and self.spx_week:
-                spx["week"] = self.spx_week      # OI + today's volume (D7); else live.json's OI-only week stays
+                spx["week"] = self.spx_week      # OI only since 12/21 (D7), IV of the minute; else live.json's OI-only week stays
             with self.lock:
                 self.out["SPX"] = spx
         if not (NDX_OPEN <= now.time() <= NDX_CLOSE):
@@ -174,8 +174,8 @@ class OptionsWorker(threading.Thread):
         front = min(self.ndx_cache) if self.ndx_cache else None
         zero = ol.book(ol.ndx_cons(self.ndx_cache.get(front, [])), spot)
         zero["book"] = f"nearest expiry {front}, OI + today's volume"
-        week = ol.book(ol.ndx_cons(allc), spot)
-        week["book"] = "expiries to 7 days, OI + today's volume"
+        week = ol.book(ol.ndx_cons(allc), spot, use_vol=False)       # 2026-12-21: OI only (Mithil)
+        week["book"] = "expiries to 7 days, open interest only"
         with self.lock:
             self.out["NDX"] = {"found": True, "asof": now.strftime("%Y-%m-%d %H:%M:%S"), "spot": round(spot, 2),
                                "age_s": ol.newest_quote_age(self.ndx_cache.get(front, []), time.time()),

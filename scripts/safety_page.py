@@ -344,6 +344,31 @@ def gate_html(g: dict | None) -> str:
             '</div></div></div>')
 
 
+def thrust_html(t: dict | None) -> str:
+    """2026-12-21: the top-1,000 breadth line (market/breadth_thrust.py): one row, its line against 700."""
+    if not t:
+        return ""
+    c = {"below": "n", "washout": "r", "low": "r"}.get(t["state"], "g")
+    word = {"trigger": "SIGNAL", "above": "ABOVE 700", "below": "NOT YET", "washout": "WASHOUT", "low": "UNDER 300"}[t["state"]]
+    v, w, h = t["path"], 260, 54
+    lo, hi = min(min(v), 200), max(max(v), 800)
+    y = lambda a: h - 4 - (a - lo) / (hi - lo) * (h - 8)  # noqa: E731
+    pts = " ".join(f"{i * w / max(len(v) - 1, 1):.1f},{y(a):.1f}" for i, a in enumerate(v))
+    ch = (f'<svg viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img" aria-label="5-day average of rising stocks, last {len(v)} sessions, green dashes = 700, red dashes = 300">'
+          f'<line x1="0" x2="{w}" y1="{y(700):.1f}" y2="{y(700):.1f}" stroke="{COL["g"]}" stroke-width="2" stroke-dasharray="6 5"/>'
+          f'<line x1="0" x2="{w}" y1="{y(300):.1f}" y2="{y(300):.1f}" stroke="{COL["r"]}" stroke-width="2" stroke-dasharray="6 5"/>'
+          f'<polyline points="{pts}" fill="none" stroke="currentColor" stroke-width="2.5"/></svg>')
+    last = f' Last signal {e(_md(t["last"].isoformat()))}/{t["last"]:%y}.' if t.get("last") else ""
+    last += f' Last washout {e(_md(t["wash"].isoformat()))}/{t["wash"]:%y}.' if t.get("wash") else ""
+    return (f'<h2 style="margin-top:14px">Are most big stocks rising?</h2><div class="card"><div class="hr"><i style="background:{COL[c]}"></i>'
+            f'<div class="hn">{t["avg"]} of 1,000 (5-day average) · signal 700 · washout 300</div><div class="hw" style="color:{COL[c]}">{word}</div>'
+            f'<div class="hval">{t["adv"]} rose on {e(_md(t["day"].isoformat()))}</div><div class="hpl">{e(t["say"])}{last}</div></div>{ch}'
+            '<div class="note">From the post you shared 12/21/2026 with Signal Sigma charts. Our test, 15 cases since 2007: a year later the S&amp;P was up '
+            '87% of the time (any day 80%); after 4 weeks 60% (any day 65%). <b>Washout</b> (your line): 300 or less with the S&amp;P 5%+ under its '
+            'high, 62 cases: up 68% of the time after 4 weeks (any correction day 63%), but 31% fell another 5% on the way, and since 2017 no better '
+            'than any correction day. A watch, not a buy. Discord gets a card only on those days.</div></div>')
+
+
 def render(p: dict) -> str:
     v = "".join(f'<div class="v v{x["c"]}"><div class="vk">{e(x["k"])}</div><div class="vw">{WORD[x["c"]]}</div>'
                 f'<div class="vh">{e(x["h"])}</div><div class="vs">{e(x["s"])}</div></div>' for x in p["verdicts"])
@@ -364,6 +389,7 @@ def render(p: dict) -> str:
 <h1>How safe to trade?</h1><div class="sub">Close of {e(str(p.get('asof') or '?'))} · SPX {spot or 0:,.0f} · our own data · built {date.today():%m/%d}</div>
 <div class="vg3">{v}</div>
 {regime_html(p.get("regime"))}
+{thrust_html(p.get("thrust"))}
 {gate_html(p.get("swing_gate"))}
 <div class="cols">
 <div><h2>Where SPX sits</h2><div class="card lad">{ladder_svg(p["ladder"], key)}<div class="note">{keyline}</div></div>

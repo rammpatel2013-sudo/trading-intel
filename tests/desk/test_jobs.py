@@ -14,7 +14,9 @@ from trading_intel.memory.models_desk import DESK_TABLES, DeskPick, DeskUndDaily
 from trading_intel.memory.models_equity import EQUITY_TABLES
 from trading_intel.scheduler.jobs import desk_backfill, desk_brief, desk_snapshot, finra_dix
 
-from .synth import DAYS, END, FakeApp, FakeCV, FakeFinra
+from trading_intel.memory.models import GreeksChain, GreeksSnapshot
+
+from .synth import DAYS, END, FakeApp, FakeCV, FakeFinra, add_closing_chain
 
 
 @pytest.fixture()
@@ -22,7 +24,10 @@ def session():
     eng = create_engine("sqlite://")
     for t in (*EQUITY_TABLES, *DESK_TABLES, FinraDixDaily):
         t.__table__.create(eng)
+    for t in (GreeksSnapshot, GreeksChain):
+        t.__table__.create(eng)
     with Session(eng) as s:
+        add_closing_chain(s, END)
         yield s
 
 

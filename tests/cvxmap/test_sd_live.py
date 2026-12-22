@@ -69,7 +69,8 @@ def test_week_equals_0dte_on_its_last_day(tmp_path, monkeypatch):
     (tmp_path / "live.json").write_text(json.dumps(live))
     curve = sd_live.D.RateCurve(((0.25, 0.037),), "test", fri.date(), False)
     out = sd_live.one_pass(fri, {}, curve)
-    assert out["books"]["SPX"]["week"] == {"same_as": "0dte"}
+    assert out["books"]["SPX"]["week"] == out["books"]["SPX"]["0dte"]
+    assert out["books"]["SPX"]["week_oi"] == out["books"]["SPX"]["0dte_oi"]        # 2026-12-21: one pair per basis button
 
 
 def test_plan_points_made_once_at_945(tmp_path, monkeypatch):

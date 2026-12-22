@@ -7,7 +7,10 @@ like stock NOW we did in stock chanel".
   scan()     nightly, called at the end of stock_feed.py (DSM "TI compass late", no new task): every stock with a daily bar
              on the newest session -> compass_daily av_* columns (0118; no new table). Daily bars = equity_bars; 4-hour
              bars = the Stock tab files stock_feed just refreshed (names with options; the rest get the daily lines only)
-  card()     one stock's picture + words, used by the Discord bot (daily + 4-hour chart on one card)
+  card()     type  swing NOW  in #stocks: that stock's daily + 4-hour bars pulled from FMP right then, the current price
+             (Schwab feed, FMP's newest bar as the backup) -> tile 1 VWAP lines + 3-month volume profile; the CVForge
+             option chain pulled right then -> tile 2 call / put wall, gamma / vanna flip over 21 days
+             (greeks/stock_levels.py). Mithil 12/21 06:22 + 19:22. Reads no stored prices
   listing()  tonight's swing list from the stored columns: type  swing  in #stocks
 Maths and the honest test result: trading_intel/market/avwap.py. Nothing here posts by itself.
 
@@ -25,7 +28,7 @@ import sys
 import time
 from collections import Counter
 from collections.abc import Callable, Sequence
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -64,20 +67,62 @@ def h4_file(sym: str) -> list:
     return [b for b in rows if None not in b]
 
 
-def h4_live(settings: Any, sym: str, day: date) -> list:
-    """Fresh 4-hour bars for one stock (one CVForge call); the file's bars when the call fails."""
+def live_bars(settings: Any, sym: str, now: datetime) -> tuple[list, list]:
+    """(daily, 4-hour) bars for one stock straight from FMP, today's unfinished bars included. Daily [] = no such stock."""
     from trading_intel.clients.cvforge import CVForgeClient
     from trading_intel.errors import TradingIntelError
 
+    cv, key, day = CVForgeClient(settings, timeout=20), sym.replace(".", "-"), now.date()
+
+    def pull(endpoint: str, back: int, cut: int) -> list:
+        rows = cv.fmp(endpoint, {"symbol": key, "from": (day - timedelta(days=back)).isoformat(), "to": day.isoformat()})
+        rows = rows.get("historical", []) if isinstance(rows, dict) else rows or []
+        out = {str(x["date"])[:cut]: [str(x["date"])[:cut], *(float(x[q] or x["close"]) for q in ("open", "high", "low", "close")),
+                                      float(x.get("volume") or 0)] for x in rows if x.get("close")}
+        return [out[k] for k in sorted(out)]
+
+    daily = pull("historical-price-eod/full", SPAN, 10)
     try:
-        rows = CVForgeClient(settings, timeout=20).fmp("historical-chart/4hour", {
-            "symbol": sym.replace(".", "-"), "from": (day - timedelta(days=100)).isoformat(), "to": day.isoformat()})
-        got = sorted([str(x["date"])[:16], float(x["open"]), float(x["high"]), float(x["low"]), float(x["close"]), float(x.get("volume") or 0)]
-                     for x in rows or [] if x.get("close"))
-        return got or h4_file(sym)
+        h4 = pull("historical-chart/4hour", 100, 16)
     except (TradingIntelError, KeyError, TypeError, ValueError) as exc:
         print(f"stock_vwap.h4 {sym} {type(exc).__name__}: {str(exc)[:100]}", flush=True)
-        return h4_file(sym)
+        h4 = []
+    new = [b for b in h4 if daily and b[0][:10] == day.isoformat() > daily[-1][0]]
+    if new:                                     # FMP's daily row for today is not there yet: build it from the 4-hour bars
+        daily.append([day.isoformat(), new[0][1], max(b[2] for b in new), min(b[3] for b in new), new[-1][4], sum(b[5] for b in new)])
+    return daily, h4
+
+
+def live_price(sym: str, now: datetime) -> float | None:
+    """The last trade from our Schwab feed, 4 AM to 8 PM on a session day. None = use FMP's newest bar."""
+    from trading_intel.clients.schwab_quotes import get_quotes
+    from trading_intel.timeutils import is_trading_session
+
+    if not is_trading_session(now.date()) or not 4 <= now.hour < 20:
+        return None
+    key = sym.replace(".", "/").replace("-", "/")
+    return (get_quotes([key]).get(key) or {}).get("last")
+
+
+def put_live(daily: list, h4: list, price: float | None, now: datetime) -> str:
+    """Label of the price; during the session the current price also goes into today's two unfinished bars."""
+    from trading_intel.timeutils import session_close_min
+
+    day, clock = now.date().isoformat(), f"{now:%I:%M %p}".lstrip("0")
+    today = daily[-1][0] == day
+    minute, shut = now.hour * 60 + now.minute, session_close_min(now.date())
+    if today and 570 <= minute < shut:
+        slot = f"{day} {'09:30' if minute < 810 else '13:30'}"
+        px = price or daily[-1][4]
+        if h4 and h4[-1][0] < slot:             # FMP has not opened this 4-hour bar yet
+            h4.append([slot, px, px, px, px, 0.0])
+        for b in [daily[-1], *h4[-1:]]:
+            b[2], b[3], b[4] = max(b[2], px), min(b[3], px), px
+        return f"Live {clock}"
+    if price:
+        return f"{'After hours' if minute >= shut else 'Pre-market' if minute < 570 else 'Live'} {clock}"
+    d = date.fromisoformat(daily[-1][0])
+    return f"{d:%b} {d.day} close"
 
 
 def scan(sf: Callable, day: date | None = None, *, limit: int | None = None) -> dict[str, int]:
@@ -140,30 +185,76 @@ def listing(s: Any, day: date | None = None) -> str:
         return head + "None passed the filters (2+ rising lines, above the 200-day, 5-day average up, $20M+ a day, stop within 10%)."
     lines = [f"**{x['symbol']}** {x['close']:,.2f} · {x['av_n']} lines · wrong under {x['av_stop']:,.2f} ({100 * x['risk']:.1f}% below)" for x in best]
     return (head + f"Best {len(best)}: 2+ rising lines, above the 200-day, 5-day average up, $20M+ a day, stop within 10%.\n" + "\n".join(lines)
-            + "\nType a ticker to see its daily and 4-hour picture.\n_A place to look, not a buy signal: in our 2024-26 test these beat the average stock 48% of the time._")
+            + "\nFor the live daily + 4-hour tile type: swing NOW\n_A place to look, not a buy signal: in our 2024-26 test these beat the average stock 48% of the time._")
 
 
-def card(sf: Callable, settings: Any, sym: str, *, live: bool = True) -> dict[str, Any] | None:
-    """{'text', 'pngs'} for one stock, or None when we hold no daily bars for it."""
-    from sqlalchemy import func, select
-
-    from trading_intel.memory.models_equity import EquityBar as B
+def card(settings: Any, sym: str, now: datetime | None = None) -> dict[str, Any]:
+    """{'text', 'pngs'}: the live tile for one stock ("swing NOW"). FMP daily + 4-hour bars, current price. No database."""
     from trading_intel.report_pages import fear_kit, vwap_card
+    from trading_intel.timeutils import eastern_now
 
-    with sf() as s:
-        key = next((q for q in dict.fromkeys((sym, sym.replace(".", "-"))) if s.execute(select(func.max(B.date)).where(B.symbol == q)).scalar()), None)
-        if not key:
-            return None
-        day = s.execute(select(func.max(B.date)).where(B.symbol == key)).scalar()
-        bars = daily_bars(s, [key], day).get(key) or []
-    h4 = h4_live(settings, key, day) if live else h4_file(key)
-    r = A.read(bars, h4)
+    t0, now = time.time(), now or eastern_now()
+    daily, h4 = live_bars(settings, sym, now)
+    if not daily:
+        return {"text": f"{sym}: FMP has no price bars for this ticker.", "pngs": []}
+    price = live_price(sym, now)
+    if price and not 0.6 < price / daily[-1][4] < 1.67:      # a split or a wrong ticker, not a move we can draw
+        print(f"stock_vwap.price_ignored {sym} {price} vs {daily[-1][4]}", flush=True)
+        price = None
+    when = put_live(daily, h4, price, now)
+    r = A.read(daily, h4, price)
     if not r.lines:
         return {"text": f"{sym}: too little price history for the VWAP picture.", "pngs": []}
-    pngs, notes = fear_kit.shoot([(f"{key}_vwap", vwap_card.page(sym, bars, h4, r))], OUT)
-    if notes:
-        print(f"stock_vwap.card {sym} {notes}", flush=True)
-    return {"text": f"VWAP: {vwap_card.words(sym, r)[1]}", "pngs": pngs}
+    open_bar = when.startswith("Live") and r.state == "TURN" and r.turn_i == len(h4) - 1
+    lv = option_levels(settings, sym, r.close, now)
+    note = ""
+    if lv:                          # Mithil 12/21 20:11: say where an option level sits on a VWAP / volume line
+        prof = vwap_card.prof3m(daily) or {}
+        note = A.lines_up_text(A.lines_up(
+            {"Call wall": lv.call_wall, "Put wall": lv.put_wall, "Gamma flip": lv.gamma_flip, "Vanna flip": lv.vanna_flip},
+            {**{q: x["v"] for q, x in r.lines.items()}, **{q: prof.get(q) for q in ("poc", "val", "vah")}}), vwap_card.px)
+    pages = [(f"{sym}_vwap", vwap_card.page(sym, daily, h4, r, when, open_bar, note))]
+    if lv:
+        from trading_intel.report_pages import levels_card
+
+        pages.append((f"{sym}_levels", levels_card.page(sym, lv, when, note)))
+    pngs, notes = fear_kit.shoot(pages, OUT)
+    print(f"stock_vwap.card {sym} {when} price={r.close} state={r.state} h4={r.has_h4} levels={bool(lv)} s={time.time() - t0:.1f} {notes or ''}", flush=True)
+    text = f"**{sym}** {vwap_card.px(r.close)} · {when}\n{vwap_card.words(sym, r, open_bar)[1]}"
+    if lv:
+        f = lambda v: vwap_card.px(v) if v else "none"  # noqa: E731
+        text += (f"\nOptions, next 21 days ({len(lv.expiries)} expir{'y' if len(lv.expiries) == 1 else 'ies'}): call wall {f(lv.call_wall)} · put wall {f(lv.put_wall)}"
+                 f" · gamma flip {f(lv.gamma_flip)} · vanna flip {f(lv.vanna_flip)}")
+        if note:
+            text += f"\nLines up: {note}"
+    else:
+        text += "\nNo listed options for this ticker, so no levels card."
+    return {"text": text, "pngs": pngs}
+
+
+def option_levels(settings: Any, sym: str, price: float, now: datetime) -> Any:
+    """Call / put wall, gamma / vanna flip over the next 21 days from the CVForge chain pulled now; None = no options."""
+    from trading_intel.clients.cvforge import CVForgeClient
+    from trading_intel.errors import TradingIntelError
+    from trading_intel.greeks import defs as D
+    from trading_intel.greeks import stock_levels as SL
+
+    try:
+        df = CVForgeClient(settings, timeout=30).chain(sym)
+    except (TradingIntelError, KeyError, TypeError, ValueError) as exc:
+        print(f"stock_vwap.chain {sym} {type(exc).__name__}: {str(exc)[:100]}", flush=True)
+        return None
+    if df is None or df.empty:
+        return None
+    rate = D.LAST_RESORT
+    try:
+        from trading_intel.memory.db import make_session_factory
+
+        with make_session_factory(settings)() as s:
+            rate = D.load_rate_curve(s, now.date())
+    except Exception as exc:  # noqa: BLE001 - the house constant rate is close enough for levels
+        print(f"stock_vwap.rate {type(exc).__name__}", flush=True)
+    return SL.levels(SL.legs_from_chain(df), price, now.replace(tzinfo=None), rate)
 
 
 def main() -> int:
@@ -185,8 +276,8 @@ def main() -> int:
         with sf() as s:
             print(listing(s, a.date))
     if a.symbol:
-        res = card(sf, st, a.symbol.upper())
-        print(res["text"] if res else f"{a.symbol}: no daily bars", *(res["pngs"] if res else []))
+        res = card(st, a.symbol.upper())
+        print(res["text"], *res["pngs"])
     return 0
 
 

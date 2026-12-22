@@ -125,3 +125,20 @@ def test_page_renders_without_scripts() -> None:
 def test_next_session_skips_weekend_and_holiday() -> None:
     assert job.next_session(date(2026, 12, 18)) == date(2026, 12, 21)
     assert job.next_session(date(2026, 12, 24)) == date(2026, 12, 28)
+
+
+def test_todays_bars_are_stored_before_the_call_is_made(monkeypatch):
+    """2026-12-21: the bars came five minutes after the job, so every evening run failed."""
+    from contextlib import nullcontext
+
+    from trading_intel.memory import db
+    from trading_intel.scheduler.jobs import next_day_call as job
+
+    order = []
+    monkeypatch.setattr(db, "make_session_factory", lambda st: lambda: nullcontext(None))
+    monkeypatch.setattr(job, "bank_bars", lambda s, st: order.append("bars"))
+    monkeypatch.setattr(job, "grade_open", lambda s, day, dry=False: order.append("grade") or [])
+    monkeypatch.setattr(job, "make", lambda s, day, dry=False: order.append("call") or {"calls": {"SPX": {}}, "for_day": "x"})
+    monkeypatch.setattr(job, "save", lambda res: None)
+    assert job.main(["--no-telegram", "--date", "2026-12-21"]) == 0
+    assert order == ["bars", "grade", "call"]

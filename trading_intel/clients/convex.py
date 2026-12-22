@@ -26,6 +26,7 @@ import pandas as pd
 from trading_intel.clients import OptionsDataSource
 from trading_intel.config import Settings
 from trading_intel.errors import DataSourceError
+from trading_intel.flow.roots import root_family
 from trading_intel.greeks.exposures import compute_exposures
 from trading_intel.greeks.flip_point import gex_flip
 from trading_intel.timeutils import eastern_now
@@ -551,8 +552,10 @@ class ConvexClient(OptionsDataSource):
 
         The tas feed is **market-wide**, not per-ticker: ``symbol=None`` (the
         default) pulls every name's prints (the ``symbol`` column says which
-        contract), matching the convexvalue.com/go/tas/ view; pass a ``symbol``
-        only to filter to one root. ``orderby="value"`` surfaces the biggest
+        contract), matching the convexvalue.com/go/tas/ view. The vendor IGNORES
+        a ``symbol`` and still answers with the whole market (12/21), so rows of
+        other names are dropped here: the result is often empty. For one name
+        read ``flow.symbol_tape``. ``orderby="value"`` surfaces the biggest
         premium prints; ``orderby="time"`` is the chronological tape.
 
         Hits ``/api/data/tas`` through convexlib's authenticated session cookie.
@@ -593,6 +596,8 @@ class ConvexClient(OptionsDataSource):
         df["expiration"] = parsed.map(lambda t: t[1])
         df["strike"] = parsed.map(lambda t: t[2])
         df["opt_kind"] = parsed.map(lambda t: t[3])
+        if symbol:  # never hand back another name's prints
+            df = df[df["root"].isin(root_family(symbol))].reset_index(drop=True)
 
         if "time" in df.columns:
             # tas `time` is epoch-ms in UTC. SPX trades on US exchanges, so default

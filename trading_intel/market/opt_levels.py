@@ -6,6 +6,7 @@ Mithil 12/10: "NDX option collect, allow spx equivalent es level mapping on off 
   cockpit: ladder = gex + gexV per strike (OI + today's volume, the book Mithil reads gamma on), walls = biggest call
   gamma at / above spot and biggest put gamma at / below spot (greeks/wall_def rule 3, 2026-12-17), flip = the
   cockpit's own profile (mcp/cockpit_live.summarize_live).
+* 2026-12-21 (Mithil): Week books are open interest only; today's volume moves the nearest-expiry (0DTE) book alone.
 * SPX Week = live.json "week" rows (OI, the morning book's IV, every expiry up to 7 days) through ``book``.
 * NDX (0DTE and Week) = optionsdata.ai contracts through ``book``: the vendor's per-contract gamma / IV, OI + today's
   volume, naive dealer sign (dealers long calls, short puts = the cockpit's basis).
@@ -100,7 +101,7 @@ def book(cons: Iterable[Mapping], spot: float, *, band: float = 0.04, grid_step:
     # ``use_vol``), call wall at / above spot, put wall at / below; the biggest pile either side = magnet (was: biggest
     # pile anywhere, so a "put wall" could sit above price). Strikes inside the ladder band only.
     near_set = set(near)
-    wl = walls_from_rows([r for r in raw if float(r.strike) in near_set], spot=spot)
+    wl = walls_from_rows([r for r in raw if float(r.strike) in near_set], spot=spot, basis="oiv" if use_vol else "oi")
     g_now = min(prof, key=lambda p: abs(p[0] - spot))[1] if prof else None
     return {"spot": round(spot, 2), "ladder": ladder, "call_wall": wl.get("call_wall"), "put_wall": wl.get("put_wall"),
             "magnet": (wl.get("magnet") or {}).get("strike"),
@@ -156,7 +157,7 @@ def _expiry_t(exp: date, root: str, now: datetime) -> float:
 def spx_week_from_db(session: Any, spot: float, now: datetime, *, step: float = 5.0) -> dict | None:
     """2026-12-17 (Mithil: walls = OI + today's volume for the DTE window selected): the Week book (expiries to 7 days)
     from the minute chain bank - every expiry at the newest whole pull (every 30 min), today's expiry at the newest
-    minute (+-20 strikes). OI + today's volume through ``book`` / THE wall definition. None when nothing is banked."""
+    minute (+-20 strikes). Open interest only since 2026-12-21, through ``book`` / THE wall definition. None when nothing is banked."""
     from sqlalchemy import and_, func, select
 
     from trading_intel.memory.models import GreeksChain as G
@@ -180,8 +181,8 @@ def spx_week_from_db(session: Any, spot: float, now: datetime, *, step: float = 
     cons = [c for c in cons if c["t"] > 0]
     if not cons:
         return None
-    w = book(cons, spot, grid_step=step)
-    w["book"] = "expiries to 7 days, OI + today's volume (minute chain bank)"
+    w = book(cons, spot, grid_step=step, use_vol=False)      # 2026-12-21: OI only (Mithil)
+    w["book"] = "expiries to 7 days, open interest only (minute chain bank)"
     w["asof"] = max(t for t in (t_whole, t_min) if t is not None).isoformat()[:16]
     w["asof_whole"] = t_whole.isoformat()[:16] if t_whole else None
     return w

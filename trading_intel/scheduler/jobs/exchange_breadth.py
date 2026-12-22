@@ -249,11 +249,113 @@ def run(session: Session, settings: Settings, *, days: int = 5, backfill: int = 
         except Exception as exc:  # noqa: BLE001 - the alert never fails the breadth run
             session.rollback()
             bound.warning("exchange_breadth.lowry_failed", error=str(exc)[:160])
+    try:                                                           # 2026-12-21: top-1,000 breadth line + its rare alert
+        written["top1000"] = bank_top1000(session, today, sessions=max(span, 8))
+        written["breadth_thrust"] = thrust_alert(session, settings, today)
+    except Exception as exc:  # noqa: BLE001 - never fails the breadth run
+        session.rollback()
+        bound.warning("exchange_breadth.top1000_failed", error=str(exc)[:160])
     last = {g: agg[g][max(agg[g])] for g in agg if agg[g]}
     bound.info("exchange_breadth.done", universe=len(uni), with_bars=got, written=written, pulls=pulls,
                latest={g: {k: last[g].get(k) for k in ("advancers", "decliners", "new_highs", "new_lows")}
                        for g in last})
     return {"universe": len(uni), "with_bars": got, "written": written, "pulls": pulls}
+
+
+def bank_top1000(session: Session, end: date, *, sessions: int = 8, since: date | None = None) -> int:
+    """breadth_snapshots rows, source top1000 (market/breadth_thrust.py), from the bars already stored. No vendor call.
+    ``since`` = one-time back-fill. A day with fewer than 950 priced names is not written."""
+    import pandas as pd
+
+    from trading_intel.market import breadth_thrust as bt
+    from trading_intel.memory.models_equity import EquityBar as E
+
+    q = select(E.date).where(E.symbol == "SPY", E.date <= end).order_by(E.date.desc())
+    days = [d for d in session.execute(q.limit(1200)).scalars() if is_trading_session(d)][::-1]
+    want = [d for d in days if d >= since] if since else days[-sessions:]
+    wrote = 0
+    for i in range(0, len(want), 120):
+        part = want[i:i + 120]
+        k = days.index(part[0])
+        ses = days[max(0, k - 5):k] + part                         # 5 sessions of lead-in for the size rank
+        caps = select(E.symbol).where(E.market_cap.is_not(None), E.date >= ses[0], E.date <= ses[-1]).distinct()
+        bars = pd.DataFrame(session.execute(select(E.symbol, E.date, E.close, E.market_cap).where(
+            E.symbol.in_(caps), E.date.in_(ses))).all(), columns=["symbol", "date", "close", "market_cap"])
+        if bars.empty:
+            continue
+        for r in bt.count_days(bars, ses):
+            if r["ts"] < part[0] or r["n"] < bt.MIN_NAMES:
+                continue
+            v = {"ts": r["ts"], "source": bt.SOURCE, "advancers": r["advancers"], "decliners": r["decliners"],
+                 "net_adv": r["advancers"] - r["decliners"], "n_constituents": r["n"]}
+            st = pg_insert(BreadthSnapshot).values(v)
+            session.execute(st.on_conflict_do_update(constraint="uq_breadth_ts_source",
+                                                     set_={c: st.excluded[c] for c in v if c not in ("ts", "source")}))
+            wrote += 1
+        session.commit()
+    return wrote
+
+
+def off_high(session: Session, end: date, n: int) -> dict[date, float]:
+    """SPY close, % under its highest close of the last 252 sessions, for the last ``n`` sessions."""
+    import pandas as pd
+
+    from trading_intel.memory.models_equity import EquityBar as E
+
+    q = select(E.date, E.close).where(E.symbol == "SPY", E.date <= end).order_by(E.date.desc()).limit(n + 252)
+    r = [(d, c) for d, c in session.execute(q).all() if is_trading_session(d)][::-1]
+    c = pd.Series([float(x[1]) for x in r], index=[x[0] for x in r], dtype=float)
+    return ((c / c.rolling(252, min_periods=60).max() - 1) * 100).dropna().to_dict()
+
+
+def thrust_line(session: Session, end: date, n: int = 200) -> list[dict]:
+    from trading_intel.market import breadth_thrust as bt
+
+    b = BreadthSnapshot
+    q = (select(b.ts, b.advancers, b.n_constituents).where(b.source == bt.SOURCE, b.ts <= end)
+         .order_by(b.ts.desc()).limit(n))
+    rows = [{"ts": r.ts, "advancers": r.advancers, "n": r.n_constituents} for r in session.execute(q)][::-1]
+    return bt.line(rows, off_high(session, end, n))
+
+
+def thrust_alert(session: Session, settings: Settings, today: date) -> str:
+    """Two rare Discord cards, each on its own day only: the 700 signal and the 300 washout. Tried again for 2 sessions
+    when Discord did not take it."""
+    from datetime import datetime, time
+    from pathlib import Path
+    from tempfile import mkdtemp
+
+    from trading_intel.market import breadth_thrust as bt
+    from trading_intel.memory.models import Signal
+    from trading_intel.posts import deliver
+    from trading_intel.report_pages import breadth_thrust_card as bc
+    from trading_intel.report_pages import fear_kit
+
+    ln = thrust_line(session, today)
+    if not ln or ln[-1]["day"] != today:
+        return ""
+    done = []
+    for key, kind, post, card, words in (("trigger", "BREADTH_700", "breadth_thrust", bc.card, bt.text),
+                                         ("washout", "BREADTH_300", "breadth_washout", bc.card_low, bt.text_low)):
+        i = next((j for j in range(len(ln) - 1, max(-1, len(ln) - 4), -1) if ln[j][key]), None)
+        if i is None:
+            continue
+        r = bt.read(ln[:i + 1], 90)
+        ts = datetime.combine(r["day"], time(16, 0))
+        row = session.execute(select(Signal).where(Signal.signal_type == kind, Signal.symbol == "TOP1000",
+                                                   Signal.ts == ts)).scalar_one_or_none()
+        if row is None:
+            row = Signal(ts=ts, symbol="TOP1000", signal_type=kind, confidence=None,
+                         payload={"avg": r["avg"], "adv": r["adv"], "off_high": None if r["off"] is None else round(r["off"], 2)})
+            session.add(row)
+            session.commit()
+        if not (row.payload or {}).get("posted"):
+            pngs, _ = fear_kit.shoot([(post, card(r))], Path(mkdtemp()))
+            if deliver.send(post, words(r), pngs, settings=settings):
+                row.payload = {**(row.payload or {}), "posted": True}
+                session.commit()
+        done.append(kind)
+    return ",".join(done)
 
 
 def lowry_days(session: Session, end: date, n: int = 60) -> list[dict]:
@@ -384,9 +486,19 @@ def main() -> None:
     ap.add_argument("--since", type=date.fromisoformat,
                     help="bars only: back-fill every name's history to this date (e.g. 2023-01-01), no breadth")
     ap.add_argument("--points", type=date.fromisoformat, help="fill empty Lowry points since this date from the stored bars")
+    ap.add_argument("--top1000", type=date.fromisoformat, metavar="SINCE",
+                    help="one-time: top-1,000 breadth rows since this date from the stored bars, no post")
     a = ap.parse_args()
     settings = get_settings()
     with make_session_factory(settings)() as session:
+        if a.top1000:
+            print("top1000 rows:", bank_top1000(session, eastern_today(), since=a.top1000))
+            ln = thrust_line(session, eastern_today(), 1200)
+            print("700 signals:", [str(x["day"]) for x in ln if x["trigger"]])
+            print("300 washouts:", [str(x["day"]) for x in ln if x["washout"]])
+            for x in ln[-4:]:
+                print(x["day"], f"rose {x['adv']:.0f}", f"5-day average {x['avg']:.0f}")
+            return
         if a.points:
             from trading_intel.clients.cvforge import CVForgeClient
             from trading_intel.market import lowry

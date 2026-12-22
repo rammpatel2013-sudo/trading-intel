@@ -109,7 +109,7 @@ def auction_inputs(session: Any, day: date, now: datetime) -> dict[str, Any]:  #
     close (today's basis), all in SPX points."""
     from trading_intel.auction import context as cx
 
-    es = [b for b in cx.load_bars(session, "ES", now - timedelta(days=10)) if b["ts"] + timedelta(minutes=15) <= now]
+    es = [b for b in cx.load_futures(session, "ES", now - timedelta(days=10))[0] if b["ts"] + timedelta(minutes=15) <= now]
     spx = cx.load_bars(session, "SPX", now - timedelta(days=10))
     return auction_from_bars(es, spx, day)
 
@@ -259,21 +259,41 @@ def attach(session: Any, card: dict, live: bool) -> dict[str, Any]:  # noqa: ANN
         return {"ours": {"found": False, "why": str(exc)[:120]}, "doc": {}}
 
 
-def post_discord(plan: dict, doc: dict | None, prev: dict | None, png: str | None = None) -> bool:
-    """Draw the plan card and post it (post ``day_plan_card``) (2026-12-20, Mithil: "build and posted into
-    discord"). Never raises, never logs the URL (rule 2). With ``png`` the card is also written there."""
+def draw(plan: dict, doc: dict | None, prev: dict | None, day: date, png: str | None = None) -> list[Any]:
+    """The plan as the two house cards (2026-12-21); the plain one-picture card when no browser can draw them.
+    ``png`` = a file path: the cards are written next to it as <name>_1.png and <name>_2.png."""
     import tempfile
     from pathlib import Path
 
-    from trading_intel.posts.deliver import send
-    from trading_intel.report_pages import day_plan_card as card
+    from trading_intel.report_pages import day_plan_pages as cards
+    from trading_intel.report_pages.fear_kit import shoot
     from trading_intel.synthesis import day_plan as dp
 
     changed = dp.changes(prev, plan)
-    out = Path(png) if png else Path(tempfile.mkdtemp()) / f"spx_plan_{(plan.get('when') or 'now').replace(':', '')}.png"
+    out = Path(png).parent if png else Path(tempfile.mkdtemp())
     try:
-        card.render(plan, doc, out, changed)
-        return send("day_plan_card", card.discord_text(plan, changed), [out])
+        pages = cards.pages(plan, doc, changed, day)
+        if png:
+            pages = [(f"{Path(png).stem}_{i}", h) for i, (_, h) in enumerate(pages, 1)]
+        pics, notes = shoot(pages, out)
+        if notes:
+            log.info("day_plan.cards", notes="; ".join(notes)[:200])
+        if len(pics) == len(pages):
+            return pics
+    except Exception as exc:
+        log.warning("day_plan.cards_failed", error=str(exc)[:200])
+    from trading_intel.report_pages import day_plan_card as plain
+
+    return [plain.render(plan, doc, Path(png) if png else out / f"spx_plan_{(plan.get('when') or 'now').replace(':', '')}.png", changed)]
+
+
+def post_discord(plan: dict, doc: dict | None, prev: dict | None, png: str | None = None, day: date | None = None) -> bool:
+    """Draw the plan and post the pictures only, no text (post ``day_plan_card``; Mithil 12/21 "only this image
+    card, no text"). Never raises, never logs the URL (rule 2)."""
+    from trading_intel.posts.deliver import send
+
+    try:
+        return send("day_plan_card", "", draw(plan, doc, prev, day or eastern_now().date(), png))
     except Exception as exc:
         log.warning("day_plan.discord_failed", error=type(exc).__name__)
         return False
@@ -282,7 +302,7 @@ def post_discord(plan: dict, doc: dict | None, prev: dict | None, png: str | Non
 def update(session: Any, at: datetime, send: bool = True, keep: bool = True, discord: bool = False,  # noqa: ANN401
            png: str | None = None) -> str:
     """The 12:00 / 14:00 post: rebuild on the minute chain, say what changed since the last build, store, send
-    (Telegram text, and the card to Discord when ``discord``; ``png`` = also write the card there, no post)."""
+    (Telegram text, and the two cards to Discord when ``discord``; ``png`` = also write the card there, no post)."""
     from trading_intel.synthesis import day_plan as dp
 
     day = at.date()
@@ -295,19 +315,25 @@ def update(session: Any, at: datetime, send: bool = True, keep: bool = True, dis
     msg = dp.telegram_text(plan, doc, prev)
     if keep:
         store(session, day, plan, doc)
+    if discord or png:                             # card 1 = the two-bar SPX map (12/21); fails -> the older card 1
+        try:
+            from trading_intel.market import price_map
+
+            plan["map"] = price_map.load(session, day, at, plan)
+            if plan["map"]["gaps"]:
+                log.warning("day_plan.map_gaps", gaps=", ".join(plan["map"]["gaps"]))
+        except Exception as exc:
+            session.rollback()
+            log.warning("day_plan.map_failed", error=str(exc)[:200])
     if send:
         from trading_intel.clients.telegram import TelegramClient
         from trading_intel.config import get_settings
 
         print("telegram=", TelegramClient(get_settings(), "day_plan").send_message(msg))
     if discord:
-        print("discord=", post_discord(plan, doc, prev, png))
+        print("discord=", post_discord(plan, doc, prev, png, day))
     elif png:
-        from pathlib import Path
-
-        from trading_intel.report_pages import day_plan_card as card
-
-        print("png=", card.render(plan, doc, Path(png), dp.changes(prev, plan)))
+        print("png=", *draw(plan, doc, prev, day, png))
     return msg
 
 
@@ -333,7 +359,7 @@ def main(argv: list[str] | None = None) -> int:
         print(update(s, at, send=a.update and not a.show, keep=a.update,
                      discord=a.update and not a.show and not a.no_discord, png=a.png))
         if a.update and not (a.show or a.no_discord or a.day) and at.time() < LIVE_FROM:
-            from trading_intel.scheduler.jobs import vol_rolloff   # 2026-12-20: the morning run only
+            from trading_intel.scheduler.jobs import vol_rolloff  # 2026-12-20: the morning run only
 
             print("vol_rolloff=", vol_rolloff.post(s, at.date()))
     return 0

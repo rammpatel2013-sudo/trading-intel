@@ -3,8 +3,8 @@
  "commit": "824a06c",
  "note": "production MAP files; sha256 after CRLF->LF",
  "files": {
-  "scripts/cvxmap/cvx_cockpit.html": "34e6d9487e481d9743098c71a5a0a186b2b9d65eaef00972e5e82da78fac5c23",
-  "scripts/cvxmap/cvx_live.py": "121c2beb657e17c9a8528cb60d1eec85be9f1ab4f819944f2454e04c6b97ea35",
+  "scripts/cvxmap/cvx_cockpit.html": "7a37729b1bc39828ab507a3bbc36277454b662905dc62e6e789e21e4a9251452",
+  "scripts/cvxmap/cvx_live.py": "e5cbf5dd44cb69c81c5833bd04f3f388b48d848d00293a07a9984a4cbbdb6099",
   "scripts/cvxmap/am_feed.py": "e203ca934ab9eeffd6a174acd024dc6e041ef3665fc5096f264b1f724ac4a76a",
   "scripts/cvxmap/market_cal.py": "9936736054ed3e166c6e7ca99d559014c87548e61f30c77e65b478d804bc182b",
   "scripts/cvxmap/serve_cvx.py": "ea0ed250d45e7dd8b80c8e8bf75ba24c5897149468639ed17e29e58b9acbbbc7",

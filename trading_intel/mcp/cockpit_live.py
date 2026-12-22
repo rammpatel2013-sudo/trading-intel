@@ -21,6 +21,7 @@ from datetime import datetime
 from typing import Any
 
 import httpx
+import numpy as np
 
 from trading_intel.config import Settings
 from trading_intel.greeks.wall_def import Raw, walls_from_rows
@@ -94,12 +95,83 @@ def _flip(profile: list[tuple[float, float]], spot: float) -> float | None:
     return round(best, 1) if best is not None else None
 
 
-def _near_delta(rows: list[dict], key_d: str, key_iv: str, target: float) -> tuple[float | None, float | None]:
-    cand = [(abs((_num(r.get(key_d)) or 9) - target), r) for r in rows if _num(r.get(key_iv))]
-    if not cand:
-        return None, None
-    d, r = min(cand, key=lambda x: x[0])
-    return (_num(r.get("k")), _num(r.get(key_iv))) if d < 0.08 else (None, None)
+def _leg_mid(bid: Any, ask: Any) -> float | None:
+    """Mid of a usable two-sided quote, else None (same width limit as market.clean_book)."""
+    b, a = _num(bid), _num(ask)
+    if b is None or a is None or b <= 0 or a <= b or (a - b) > max(1.0, 0.25 * (a + b)):
+        return None
+    return 0.5 * (a + b)
+
+
+def live_mids(rows: list[dict]) -> dict[tuple[float, str], float]:
+    """{(strike, "C" / "P"): mid} from the live rows' own quotes."""
+    out: dict[tuple[float, str], float] = {}
+    for r in rows:
+        k = _num(r.get("k"))
+        if k is None:
+            continue
+        for cp, bk, ak in (("C", "cB", "cA"), ("P", "pB", "pA")):
+            m = _leg_mid(r.get(bk), r.get(ak))
+            if m is not None:
+                out[(k, cp)] = m
+    return out
+
+
+def live_skew(d: dict) -> dict[str, Any]:
+    """0DTE skew from out-of-the-money quotes only (2026-12-21).
+
+    The old read took the strike whose VENDOR delta was closest to the target, on either side of price. Late in the
+    day the real 25-delta point falls between two listed strikes, so one in-the-money leg with a bad delta won and
+    its IV (65% for SPX, 95% for SPY) was shown as skew. Now: our own delta from each quote's own IV, OTM side only,
+    IV read between the two strikes around the target. No strikes around the target -> None, never a guess."""
+    from trading_intel.market import clean_book as cb
+
+    rows = d.get("rows") or []
+    iv0 = _num(d.get("iv")) or 0.0
+    t = _num(d.get("T_iv"))
+    out: dict[str, Any] = {"atm_iv": round(iv0, 4) or None, "put25_iv": None, "call25_iv": None, "put10_iv": None,
+                           "rr25_pts": None, "put10_over_atm_pts": None,
+                           "rule": "out-of-the-money quotes only, our own delta, IV read between the two strikes around it"}
+    mids = live_mids(rows)
+    f, _ = cb.parity_forward(mids)
+    f = f or _num(d.get("forward")) or _num(d.get("spot"))
+    if not t or not f:
+        out["reason"] = "no time to expiry or forward in the live file"
+        return out
+
+    def side(cp: str) -> list[tuple[float, float]]:
+        ks = sorted(k for (k, c) in mids if c == cp and (k > f if cp == "C" else k < f))
+        if not ks:
+            return []
+        k = np.array(ks)
+        iv = cb.implied_vol(f, k, np.array([mids[(x, cp)] for x in ks]), t, np.full(len(ks), cp == "C"))
+        pts = [(math.log(f / x), v) for x, v in zip(ks, iv, strict=True) if math.isfinite(v)]
+        dl = []
+        for m, v in pts:
+            sd = v * math.sqrt(t)
+            nd1 = 0.5 * (1.0 + math.erf((m / sd + 0.5 * sd) / math.sqrt(2.0)))
+            dl.append((nd1 if cp == "C" else 1.0 - nd1, float(v)))
+        return sorted(dl)
+
+    def at(pts: list[tuple[float, float]], target: float) -> float | None:
+        lo = [p for p in pts if p[0] <= target]
+        hi = [p for p in pts if p[0] > target]
+        if not lo or not hi:
+            return None
+        (d0, v0), (d1, v1) = lo[-1], hi[0]
+        return round(v0 + (v1 - v0) * (target - d0) / (d1 - d0), 4)
+
+    # the at-the-money point (delta ~0.5 at the forward) closes the gap between price and the first OTM strike
+    puts, calls = side("P"), side("C")
+    if iv0:
+        puts, calls = sorted([*puts, (0.5, iv0)]), sorted([*calls, (0.5, iv0)])
+    p25, c25, p10 = at(puts, 0.25), at(calls, 0.25), at(puts, 0.10)
+    out.update({"put25_iv": p25, "call25_iv": c25, "put10_iv": p10,
+                "rr25_pts": round((p25 - c25) * 100, 2) if p25 and c25 else None,
+                "put10_over_atm_pts": round((p10 - iv0) * 100, 2) if p10 and iv0 else None})
+    if None in (p25, c25, p10):
+        out["reason"] = "too few good out-of-the-money quotes around the missing delta"
+    return out
 
 
 def _sum(rows: list[dict], key: str) -> float | None:
@@ -148,7 +220,15 @@ def summarize_live(live: dict, symbol: str = "SPX", now: datetime | None = None)
     # 2026-12-17 (Mithil: "put wall above the price is not possible" + "live volume for 0DTE and live call wall put
     # wall calculation"): walls go through THE definition (greeks/wall_def D7) - weight = gamma x (OI + today's
     # volume), call wall at / above spot, put wall at / below. The biggest pile on either side is the magnet.
-    wl = walls_from_rows(_wall_raw(rows, d.get("exp")), spot=spot)
+    # 2026-12-21: this is the 0DTE book, the one place volume counts; the OI wall (steady all day) and the wall of
+    # today's volume alone are shown beside it.
+    wraw = _wall_raw(rows, d.get("exp"))
+    wl = walls_from_rows(wraw, spot=spot, basis="oiv")
+    side = {}
+    for nm, bs in (("oi_walls", "oi"), ("volume_walls", "vol")):
+        w1 = walls_from_rows(wraw, spot=spot, basis=bs)
+        side[nm] = {"call_wall": w1.get("call_wall"), "put_wall": w1.get("put_wall"),
+                    "magnet": (w1.get("magnet") or {}).get("strike")}
     straddle = _num(d.get("straddle"))
 
     # today's 0DTE flow - measured buy / sell where the vendor sent it
@@ -170,13 +250,7 @@ def summarize_live(live: dict, symbol: str = "SPX", now: datetime | None = None)
     flow["top_strikes"] = [{"k": _num(r.get("k")), "call_prem_musd": round(_num(r.get("cPrem")) or 0, 2),
                             "put_prem_musd": round(_num(r.get("pPrem")) or 0, 2)} for r in top]
 
-    # live 0DTE skew from the chain's own deltas
-    _, p25 = _near_delta(rows, "pD", "pIV", -0.25)
-    _, c25 = _near_delta(rows, "cD", "cIV", 0.25)
-    _, p10 = _near_delta(rows, "pD", "pIV", -0.10)
-    skew = {"atm_iv": round(iv0, 4) or None, "put25_iv": p25, "call25_iv": c25, "put10_iv": p10,
-            "rr25_pts": round((p25 - c25) * 100, 2) if p25 and c25 else None,
-            "put10_over_atm_pts": round((p10 - iv0) * 100, 2) if p10 and iv0 else None}
+    skew = live_skew(d)
 
     ser = d.get("ser") or []
     trend = None
@@ -199,7 +273,9 @@ def summarize_live(live: dict, symbol: str = "SPX", now: datetime | None = None)
                   "regime": None if g_now is None else ("long gamma - moves get damped" if g_now > 0 else "short gamma - moves can run"),
                   "flip": flip, "call_wall": wl.get("call_wall"), "put_wall": wl.get("put_wall"),
                   "magnet": (wl.get("magnet") or {}).get("strike"),
-                  "wall_rule": "OI + today's volume; call wall at / above price, put wall at / below (greeks/wall_def D7); "
+                  **side,
+                  "wall_rule": "call_wall / put_wall = 0DTE OI + today's live volume (moves in the day); oi_walls = open "
+                               "interest only (steady); volume_walls = today's volume only; call wall at / above price, put wall at / below (greeks/wall_def D7); "
                                "magnet = biggest pile",
                   "net_gex_bn": round(sum(_num(r.get("gex")) or 0 for r in rows), 3),
                   "net_dex_bn": round(sum(_num(r.get("dex")) or 0 for r in rows), 3)},
@@ -209,6 +285,7 @@ def summarize_live(live: dict, symbol: str = "SPX", now: datetime | None = None)
         "term": [{"dte": x.get("dte"), "atm_iv": _num(x.get("iv")), "move_pct": round((_num(x.get("move")) or 0) * 100, 2)}
                  for x in (d.get("term") or [])[:6]],
         "vix": _num(vix.get("spot")),
+        "data_fixes": {"volume_filled": d.get("vol_fix"), "volume_source_pct": d.get("vol_src"), "delta": d.get("delta_src") or "vendor"},
         "note": "Live cockpit numbers (same files the cockpit reads). Descriptive, not a signal.",
     }
 

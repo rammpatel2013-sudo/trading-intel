@@ -62,7 +62,8 @@ function tgSdHtml(){
   const d=TG_SD.d, B=d&&d.books&&d.books[st.sym];
   const chips=TG_SD_BOOKS.map(([k,l])=>`<button class="btn" data-sdbk="${k}" aria-pressed="${st.sdBooks.includes(k)}" style="font-size:15px;padding:4px 12px">${l}</button>`).join(" ");
   if(!B) return `<div style="${box}"><b style="font-size:16px">New definitions (TEST)</b> ${chips}<div style="margin-top:6px">waiting for sd_live (every minute, ${esc(st.sym)})</div></div>`;
-  const rows=TG_SD_BOOKS.filter(([k])=>st.sdBooks.includes(k)).map(([k,l])=>tgSdRow(k,l,B[k],B.spot)).join("");
+  const oiB=st.basis==="oi", pick=k=>oiB&&B[k+"_oi"]||B[k], tag=k=>(k==="month"||k==="all"||oiB)?" · OI only":" · OI + vol";   // 2026-12-21: the flip follows the basis button
+  const rows=TG_SD_BOOKS.filter(([k])=>st.sdBooks.includes(k)).map(([k,l])=>tgSdRow(k,l+tag(k),pick(k),B.spot)).join("");
   const rate=d.rate||{};
   return `<div style="${box}">
     <div style="display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center"><b style="font-size:16px">New definitions (TEST)</b>${chips}</div>

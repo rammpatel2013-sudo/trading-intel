@@ -18,7 +18,7 @@ One-time: `desk_backfill` (FINRA ~260 sessions, names, last session's brief).
 - **Dark buy ratio (DBR)** = FINRA short volume ÷ (total − short), summed over 1 / 5 / 10 sessions. Matched all 7 of his two-leg names exactly. **Dark leg passes** = 1W > 1 and 2W > 1 and 1W ≥ 2W (accumulating).
 - **BSR** = (close − low) ÷ (high − close) = where it closed in the day's range. Matched AWK 2.5, YETI 10.1, IONS 60.3.
 - **Options bullish %** (ours) = (calls bought + puts sold) ÷ split volume, all expiries (Convex `und`). His is short-dated from Signal Sigma (paid) — not the same number. **Options leg passes** > 50%.
-- **Short-term gamma** (ours) = naive-sign gamma × OI × 100 × S² × 1%, expiries within 14 days (CVForge snapshot). **Does not match his** (sign disagreed on 3 of his 7 names on 11/13). GEX/Vol = that ÷ the day's $ volume.
+- **Short-term gamma** (ours) = naive-sign gamma × OI × 100 × S² × 1%, expiries within 14 days, from our 16:05 closing chain (2026-12-21; before that a separate 19:00 pull at the after-hours price). **Does not match his** (sign disagreed on 3 of his 7 names on 11/13). GEX/Vol = that ÷ the day's $ volume.
 - **Two-leg** = dark leg AND options leg. Divergence A = dark passes, options ≤ 50%. Divergence B = options > 50%, dark fails.
 - **Top pick** = among two-leg names, short-term gamma > 0 and |GEX/Vol| ≥ 0.0005; most GEX/Vol wins. None → "no top pick today".
 

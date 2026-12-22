@@ -34,7 +34,7 @@ from trading_intel.greeks.tenor_buckets import (
     tenor_vega,
 )
 from trading_intel.market.expiry_floor import first_live_expiry, is_dead_am
-from trading_intel.memory.models import GreeksSnapshot, OiChainEod
+from trading_intel.memory.models import OiChainEod
 
 REPO = Path(__file__).resolve().parents[2]
 HIST_DIR = REPO / "reports" / "tenor"
@@ -78,18 +78,10 @@ def latest_book_ts(session: Session, symbol: str, as_of: date | None = None) -> 
 
 def spot_on(session: Session, symbol: str, day: date) -> float | None:
     """Latest aggregate spot on/before ``day`` (same source as get_profile)."""
-    row = session.execute(
-        select(GreeksSnapshot.spot)
-        .where(
-            GreeksSnapshot.symbol == symbol.upper(),
-            GreeksSnapshot.source == "convex",
-            GreeksSnapshot.ts < datetime.combine(day + timedelta(days=1), time.min),
-            GreeksSnapshot.spot.isnot(None),
-        )
-        .order_by(GreeksSnapshot.ts.desc())
-        .limit(1)
-    ).first()
-    return float(row[0]) if row and row[0] else None
+    from trading_intel.market.book_spot import latest_price
+
+    got = latest_price(session, symbol, day)
+    return got[0] if got else None
 
 
 def load_book(session: Session, symbol: str, ts: datetime) -> pd.DataFrame:

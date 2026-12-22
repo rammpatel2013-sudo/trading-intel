@@ -274,11 +274,14 @@ def _avwap_levels(
     if not sp or not any(x.volume for x in sp):
         gaps.append("anchored VWAP omitted: SPX has no volume and no SPY OHLCV is stored")
         return []
-    last_spy = {x.d: x.close for x in sp}.get(bars[-1].d)
-    if not last_spy:
+    spy_close = {x.d: x.close for x in sp if x.close}
+    both = next((x for x in reversed(bars[-3:]) if x.d in spy_close), None)
+    if both is None:
         gaps.append("anchored VWAP omitted: no SPY bar on the SPX bar's date for the ratio")
         return []
-    ratio = bars[-1].close / last_spy
+    if both.d != bars[-1].d:                   # 2026-12-21: SPX can be a session ahead of SPY's stored volume
+        gaps.append(f"anchored VWAP runs to {both.d:%m/%d}: no SPY volume stored after that")
+    ratio = both.close / spy_close[both.d]
     piv = swing_pivots(bars)
     out = []
     for kind in ("low", "high"):

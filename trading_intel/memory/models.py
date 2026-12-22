@@ -251,7 +251,7 @@ class OiChainDaily(Base):
 
 class WallLevel(Base):
     """THE owner table for call / put walls (2026-12-11 wall audit): one row per name x book day x book kind x
-    DTE window, computed by the one shared definition (``greeks/wall_def.py``: raw OI + today's volume since
+    DTE window, computed by the one shared definition (``greeks/wall_def.py``: raw OI since 12/21; rows from 12/12: raw OI + volume; before
     2026-12-12, the matched call/put OI view in matched_*; call wall
     at or above spot, put wall at or below it, own-IV fix on the 08:35 book). ``dte_max`` is the window the walls
     were picked over (0, 7, 30, 60), so a history can be read for the DTE you choose. The old wall columns on
@@ -272,7 +272,7 @@ class WallLevel(Base):
     magnet_gxoi: Mapped[float | None] = mapped_column(Float)
     spot: Mapped[float | None] = mapped_column(Float)
     matched_oi_removed: Mapped[float | None] = mapped_column(Float)      # contracts, both sides (matched view)
-    # 0107 (2026-12-12): official = raw OI + today's volume; the matched same-strike OI view beside it
+    # 0107 (2026-12-12): official = raw OI (+ volume until 12/21); the matched same-strike OI view beside it
     basis: Mapped[str | None] = mapped_column(String(40))
     matched_call_wall: Mapped[float | None] = mapped_column(Float)
     matched_put_wall: Mapped[float | None] = mapped_column(Float)
@@ -302,6 +302,28 @@ class PullCoverage(Base):
     hi_pct: Mapped[float | None] = mapped_column(Float)
     rows: Mapped[int | None] = mapped_column(Integer)
     ingested_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class DataSource(Base):
+    """Every place a live number can be pulled from, in the order the code tries them (2026-12-21, Mithil: "list what all
+    area where we can pull live volm"). Rows = the registry in trading_intel/market/data_sources.py; ``share_pct`` /
+    ``last_ok`` = what the live feed used last (SPX 0DTE volume). Written ONLY by sd_live.py through that module."""
+
+    __tablename__ = "data_sources"
+
+    concept: Mapped[str] = mapped_column(String(24), primary_key=True)
+    source: Mapped[str] = mapped_column(String(24), primary_key=True)
+    rank: Mapped[int] = mapped_column(Integer, nullable=False)
+    field: Mapped[str] = mapped_column(String(80), nullable=False)
+    covers: Mapped[str] = mapped_column(String(120), nullable=False)
+    refresh: Mapped[str] = mapped_column(String(24), nullable=False)
+    side_known: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    stored_in: Mapped[str] = mapped_column(String(120), nullable=False)
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    note: Mapped[str | None] = mapped_column(String(200))
+    share_pct: Mapped[float | None] = mapped_column(Float)
+    last_ok: Mapped[datetime | None] = mapped_column(DateTime)
+    ingested_at: Mapped[datetime | None] = mapped_column(DateTime)       # eastern_now()
 
 
 class OdChainSnap(Base):

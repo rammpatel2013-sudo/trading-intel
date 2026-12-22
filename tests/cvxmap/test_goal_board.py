@@ -106,15 +106,15 @@ def test_books_candidates_use_only_sessions_with_book30(monkeypatch):
         c = {"react": {"g": {"held": 10, "broke": 10}, "v": {"held": 5, "broke": 5}, "c": {"held": 0, "broke": 0}},
              "close14": std_close, "close15": std_close, "pin15": std_close}
         x = dict(c, close14=bx_close, close15=bx_close, pin15=bx_close)
-        return {"day": f"2026-12-{i + 1:02d}", "weekday": "Mon", "big_day": i == 0, "b30": b30, "close": 7000.0,
+        return {"day": f"2026-12-{i + 1:02d}", "weekday": "Mon", "big_day": i == 0, "b30": b30, "ab": b30, "close": 7000.0,
                 "plain": {"held": 0, "broke": 0},
-                "cfg": {"std|S": c, "bx|S": x, "bxp1|S": x, "bxwk|S": x, "bx0|S": x, "off|S": c, "smp|S": c, "d4|S": c, "test|S": c}}
+                "cfg": {"std|S": c, "bxall|S": x, "bxwk|S": x, "bxwko|S": x, "bx0|S": x, "bx0o|S": x, "off|S": c, "smp|S": c, "d4|S": c, "test|S": c}}
     days = [day(i, True, 20.0, 12.0) for i in range(11)] + [day(20, False, 20.0, 40.0)]   # the no-book30 day must not count
     monkeypatch.setattr(G, "load_replay", lambda data=None: {d["day"]: [d] for d in days})
     monkeypatch.setattr(G.S, "load_prices", lambda data, day: {600: 7000.0})
     monkeypatch.setattr(G, "day_scores", lambda rows, px: dict(rows[0]))
     B = G.build()
-    for key in ("books_all", "books_p1", "books_week", "books_0dte"):
+    for key in ("books_all", "books_week", "books_week_oi", "books_0dte", "books_0dte_oi"):
         c = B["candidates"][key]
         assert c["status"] == "WIN", (key, c)
         assert c["names"] == ("standard", "books")

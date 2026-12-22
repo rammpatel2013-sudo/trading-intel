@@ -223,6 +223,10 @@ class Db:
         return self._rows[(ts, kind)]
 
     def spot(self, at: datetime) -> float | None:
+        r = self.q("select spot from sd_levels where symbol = 'SPX' and book = 'all' and spot is not null "   # 2026-12-21:
+                   "and ts <= :t and ts > :a order by ts desc limit 1", t=at, a=at - timedelta(minutes=10))   # that minute's
+        if r:                                                                                                 # own price first
+            return float(r[0]["spot"])
         r = self.q("select spot from greeks_snapshots where symbol = 'SPX' and source = 'convex' "
                    "and ts <= :t and spot is not null order by ts desc limit 1", t=at)
         return float(r[0]["spot"]) if r else None

@@ -1,5 +1,14 @@
 """od_near.py - created 2026-12-12 (Single Definition Plan stage 5). The near book from optionsdata.ai every minute.
 
+2026-12-21 (Mithil: "volume missing: option data might be right way ... and then back up optionsdata"): this worker had
+never written a pass - it looked for the key in the environment only, and the container has it in .env. Fixed, and cut to
+what is needed: the wide pull below takes ~2 minutes and most of a CPU per pass (30 SPX expiries), and Convex's own 31-day
+book already covers it. It is now the BACKUP for live volume: SPX / SPY / QQQ, today's + the next expiry, +-4%, every
+minute (~10 s) -> data/od_vol.json. Readers: cvx_live.od_fill (volume Convex left at 0) and sd_live.backup_legs (today's
+book when the Convex file stops). ``--wide`` keeps the old 60-day pull for a manual run (od_near.json).
+
+Original note:
+
 Mithil 12/11-12/12: "Why we can not match SPX like 10% for some days for let's say 30 or 60 days and then full chain
 for rest of all"; "I can use option data too for this". The Convex minute pull covers +-4.2% only (QQQ 12/09: the
 605 / 610 puts were never seen) and the All book carried only 5 expiries of 08:35 OI. This worker pulls, for SPX /
@@ -39,6 +48,10 @@ DATA = Path(os.environ.get("DASH_DIR", HERE / "data"))
 SYMS = ("SPX", "SPY", "QQQ")
 MAX_DTE = 60
 BAND = 0.10
+VOL_EXPIRIES = 2         # 2026-12-21 backup pull: today + the next expiry
+VOL_BAND = 0.04
+VOL_FILE = "od_vol.json"
+_LAST_SPOT: dict[str, float] = {}      # last pass's price, so the first pull of a pass is narrow too (half the work)
 COVER_EVERY_MIN = 5
 END = dt.time(16, 20)   # 2026-12-12 (Mithil: markets run more hours): SPY / QQQ options trade 16:00-16:15 ET since 10/19
 
@@ -70,16 +83,21 @@ def book_rows(contracts: dict, exp: dt.date, family_close: dt.time) -> list[dict
         r[p + "IV"] = c.get("iv")
         r[p + "V"] = c.get("volume")
         r[p + "G"] = c.get("gamma")
+        if c.get("fwd"):
+            r["fwd"] = c["fwd"]
         r[p + "M"] = None if c.get("bid") is None or c.get("ask") is None else (c["bid"] + c["ask"]) / 2
     return [by[k] for k in sorted(by, key=lambda x: (x[1], x[0]))]
 
 
-def pull_symbol(client, sym: str, today: dt.date) -> dict:
+def pull_symbol(client, sym: str, today: dt.date, wide: bool = False) -> dict:
     from trading_intel.clients.optionsdata import contracts
     from trading_intel.timeutils import session_close
 
     exps = [e for e in client.expirations(sym) if 0 <= (e - today).days <= MAX_DTE]
-    rows, spot = [], None
+    band = BAND if wide else VOL_BAND
+    if not wide:
+        exps = exps[:VOL_EXPIRIES]
+    rows, spot = [], None if wide else _LAST_SPOT.get(sym)
     for e in exps:
         if spot is None:   # first pass: a wide front-expiry pull just to find spot from the parity pair
             first = contracts(client.chain(sym, e))
@@ -87,24 +105,32 @@ def pull_symbol(client, sym: str, today: dt.date) -> dict:
             spot = fw[len(fw) // 2] if fw else None
             got = first
             if spot:
-                got = {i: c for i, c in first.items() if abs(c["strike"] / spot - 1) <= BAND}
+                got = {i: c for i, c in first.items() if abs(c["strike"] / spot - 1) <= band}
         else:
-            got = contracts(client.chain(sym, e, strike_min=spot * (1 - BAND), strike_max=spot * (1 + BAND)))
+            got = contracts(client.chain(sym, e, strike_min=spot * (1 - band), strike_max=spot * (1 + band)))
         rows += book_rows(got, e, session_close(e))
+    fw = sorted(r["fwd"] for r in rows if r.get("fwd") and exps and r["e"] == exps[0].isoformat())
+    if fw:
+        spot = fw[len(fw) // 2]              # this pass's own price, not the one it started from
+    for r in rows:
+        r.pop("fwd", None)
+    if spot and not wide:
+        _LAST_SPOT[sym] = spot
     return {"spot": spot, "rows": rows, "expiries": len(exps)}
 
 
-def one_pass(client, today: dt.date, stamp: dt.datetime) -> dict:
-    out = {"generated": stamp.isoformat(timespec="seconds"), "band": BAND, "max_dte": MAX_DTE, "src": "optionsdata.ai"}
+def one_pass(client, today: dt.date, stamp: dt.datetime, wide: bool = False) -> dict:
+    out = {"generated": stamp.isoformat(timespec="seconds"), "band": BAND if wide else VOL_BAND, "wide": wide,
+           "max_dte": MAX_DTE, "src": "optionsdata.ai"}
     with ThreadPoolExecutor(max_workers=3) as ex:
-        res = dict(zip(SYMS, ex.map(lambda s: _safe(client, s, today), SYMS)))
+        res = dict(zip(SYMS, ex.map(lambda s: _safe(client, s, today, wide), SYMS)))
     out.update(res)
     return out
 
 
-def _safe(client, sym, today):
+def _safe(client, sym, today, wide=False):
     try:
-        return pull_symbol(client, sym, today)
+        return pull_symbol(client, sym, today, wide)
     except Exception as exc:  # one symbol failing never stops the others
         return {"error": str(exc)[:200], "rows": []}
 
@@ -215,12 +241,14 @@ class _State:
         self.last_snap = None
 
 
-def do_pass(client, st: _State, stamp: dt.datetime) -> None:
+def do_pass(client, st: _State, stamp: dt.datetime, wide: bool = False) -> None:
     t0 = time.time()
-    book = one_pass(client, stamp.date(), stamp)
-    tmp = DATA / "od_near.json.tmp"
+    book = one_pass(client, stamp.date(), stamp, wide)
+    book["generated"] = now_et().replace(tzinfo=None).isoformat(timespec="seconds")      # when the pull ENDED
+    name = "od_near.json" if wide else VOL_FILE
+    tmp = DATA / (name + ".tmp")
     tmp.write_text(json.dumps(book, separators=(",", ":")), encoding="utf-8")
-    os.replace(tmp, DATA / "od_near.json")
+    os.replace(tmp, DATA / name)
     if st.last_cov is None or (stamp - st.last_cov).total_seconds() >= COVER_EVERY_MIN * 60:
         write_coverage(book, stamp)
         st.last_cov = stamp
@@ -242,13 +270,15 @@ def in_pre_window(stamp: dt.datetime, trading: bool) -> bool:
 
 def main(argv=None) -> int:
     from trading_intel.clients.optionsdata import OptionsDataClient
+    from trading_intel.config import get_settings
     from trading_intel.timeutils import is_trading_session
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--once", action="store_true")
     ap.add_argument("--pre-watch", action="store_true", help="pre-market only (07:25-09:09 ET), every trading day")
+    ap.add_argument("--wide", action="store_true", help="the old 60-day +-10%% pull (~2 min a pass) -> od_near.json")
     a = ap.parse_args(argv)
-    client = OptionsDataClient()
+    client = OptionsDataClient(get_settings())           # 2026-12-21: key from .env too (was: environment only)
     st = _State()
     while True:
         t0 = time.time()
@@ -261,7 +291,7 @@ def main(argv=None) -> int:
             print("od_near.done", stamp.isoformat(timespec="minutes"), flush=True)
             return 0
         try:
-            do_pass(client, st, stamp)
+            do_pass(client, st, stamp, a.wide)
         except Exception as exc:
             print("od_near.pass_failed", str(exc)[:200], flush=True)
             if a.once:

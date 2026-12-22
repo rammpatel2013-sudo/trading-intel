@@ -36,6 +36,7 @@ from trading_intel.dashboard.watchlist_metrics import (
     load_watchlist_metrics,
 )
 from trading_intel.errors import ComputationError
+from trading_intel.flow.symbol_tape import load_symbol_tape, session_of
 from trading_intel.greeks.walls import compute_walls
 from trading_intel.mcp.report_html import render_html_report
 from trading_intel.memory.retrieval import retrieve_chunks
@@ -502,26 +503,68 @@ def render_report_html(session: Session, symbol: str, *, days: int = 180) -> dic
     return {"symbol": sym, "path": path, "found": True}
 
 
+def _tape_rows(df: pd.DataFrame) -> list[dict[str, Any]]:
+    """JSON-safe tape rows (same keys for the vendor tape and our own table)."""
+    rows: list[dict[str, Any]] = []
+    for _, r in df.iterrows():
+        rows.append(
+            {
+                "time": _iso_ts(r.get("time")),
+                "ticker": r.get("root"),
+                "kind": r.get("opt_kind"),
+                "strike": _num(r.get("strike")),
+                "expiry": _iso_day(r.get("expiration")),
+                "price": _num(r.get("price")),
+                "size": _num(r.get("size")),
+                "premium": _num(r.get("premium")),
+                "side": r.get("aggressor_side"),
+                "iv": _num(r.get("iv")),
+                "delta": _num(r.get("delta")),
+            }
+        )
+    return rows
+
+
+def get_symbol_time_and_sales(
+    session: Session, symbol: str, *, limit: int = 50, day: int = 0
+) -> dict[str, Any]:
+    """One name's biggest option prints from our own ``tas_prints`` (2026-12-21).
+
+    The vendor's tape ignores a symbol and answers with the whole market, so a
+    named read never goes there. ``day=0`` is the name's newest session with
+    prints on file, ``1`` the one before it; ``trade_date`` says which.
+    """
+    sym = symbol.strip().upper()
+    limit_c = max(1, min(int(limit), 500))
+    floor = "Our tape keeps prints from about $25,000 (SPX / SPY / QQQ from $1,000); smaller ones are not here."
+    base: dict[str, Any] = {"scope": sym, "day": int(day), "source": "tas_prints"}
+    session_day = session_of(session, sym, day)
+    if session_day is None:
+        return {**base, "trade_date": None, "rows": [], "count": 0, "found": False,
+                "note": f"No {sym} prints on file for that session. {floor}"}
+    df = load_symbol_tape(session, sym, session_day, limit=limit_c)
+    rows = _tape_rows(df)
+    for out, (_, r) in zip(rows, df.iterrows(), strict=True):
+        out["spread_leg"] = None if pd.isna(r["spread_leg"]) else bool(r["spread_leg"])
+        out["quote_loc"] = None if pd.isna(r["quote_loc"]) else str(r["quote_loc"])
+    return {**base, "trade_date": session_day.isoformat(), "rows": rows, "count": len(rows),
+            "found": True, "note": floor}
+
+
 def get_time_and_sales(
-    source: OptionsDataSource,
-    symbol: str | None = None,
-    *,
-    limit: int = 50,
-    day: int = 0,
+    source: OptionsDataSource, *, limit: int = 50, day: int = 0
 ) -> dict[str, Any]:
     """Top option prints from the MARKET-WIDE tape, sorted by premium.
 
-    Time & sales is a whole-market feed: ``symbol=None`` returns the biggest
-    prints across every name (each row's ``ticker`` says which), e.g.
-    ``.CVS260702C92`` -> CVS / 2026-07-02 / call / strike 92. Pass a ``symbol``
-    to filter to one root. Live only during market hours; after the close the
-    tape returns zeroed fields and prior sessions aren't served. Descriptive
+    The biggest prints across every name (each row's ``ticker`` says which), e.g.
+    ``.CVS260702C92`` -> CVS / 2026-07-02 / call / strike 92. For one name use
+    ``get_symbol_time_and_sales``. Live only during market hours; after the close
+    the tape returns zeroed fields and prior sessions aren't served. Descriptive
     (the raw tape), never a signal - rule 4.
     """
-    sym = symbol.strip().upper() if symbol else None
     limit_c = max(1, min(int(limit), 500))
-    df = source.time_and_sales(sym, limit=limit_c, day=int(day))
-    scope = sym or "MARKET"
+    df = source.time_and_sales(None, limit=limit_c, day=int(day))
+    scope = "MARKET"
     if df is None or df.empty:
         return {"scope": scope, "day": int(day), "rows": [], "count": 0, "found": False}
 
@@ -543,24 +586,7 @@ def get_time_and_sales(
     if "premium" in sub.columns:
         sub = sub.sort_values("premium", ascending=False, na_position="last")
 
-    rows: list[dict[str, Any]] = []
-    for _, r in sub.head(limit_c).iterrows():
-        rows.append(
-            {
-                "time": _iso_ts(r.get("time")),
-                "ticker": r.get("root"),
-                "kind": r.get("opt_kind"),
-                "strike": _num(r.get("strike")),
-                "expiry": _iso_day(r.get("expiration")),
-                "price": _num(r.get("price")),
-                "size": _num(r.get("size")),
-                "premium": _num(r.get("premium")),
-                "side": r.get("aggressor_side"),
-                "iv": _num(r.get("iv")),
-                "delta": _num(r.get("delta")),
-            }
-        )
-
+    rows = _tape_rows(sub.head(limit_c))
     prem = pd.to_numeric(sub["premium"], errors="coerce") if "premium" in sub.columns else None
     live = bool(prem is not None and float(prem.fillna(0).abs().sum()) > 0)
     note = None

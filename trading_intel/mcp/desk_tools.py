@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from trading_intel.desk import metrics as m
 from trading_intel.desk import store
+from trading_intel.desk.gamma import CLOSING_CHAIN_FROM
 from trading_intel.memory.models_desk import DeskGammaDaily, DeskUndDaily
 from trading_intel.timeutils import eastern_today
 
@@ -124,10 +125,14 @@ def desk_symbol(s: Session, symbol: str, sessions: int = 20) -> dict[str, Any]:
             }
             for u in und
         ],
-        "gamma": [{"date": str(g.date), "st_gex": g.st_gex, "total_gex": g.total_gex} for g in gam],
+        "gamma": [
+            {"date": str(g.date), "st_gex": g.st_gex, "total_gex": g.total_gex}
+            | ({} if g.date >= CLOSING_CHAIN_FROM else {"old_method": True})  # 19:00 after-hours pull
+            for g in gam
+        ],
         "in_latest_brief": {"date": str(brief.date) if brief else None, "roles": roles},
         "note": "dark ratio = FINRA short / (total - short); >1 on 1W and 2W and rising = dark leg passes. "
-        "options bullish = (calls bought + puts sold) / split volume, all expiries. Gamma naive sign.",
+        "options bullish = (calls bought + puts sold) / split volume, all expiries. Gamma = our closing chain, $ per 1% move, calls + puts -.",
     }
 
 

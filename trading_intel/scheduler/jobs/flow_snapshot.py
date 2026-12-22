@@ -1,11 +1,13 @@
 """Scheduled job: snapshot aggregate options flow for the watchlist.
 
 For each watchlist symbol it pulls the per-strike flow chain (premium notional)
-and the per-trade time & sales, then stores one ``flow_snapshots`` row with the
+and the name's own prints from ``tas_prints``, then stores one ``flow_snapshots`` row with the
 call/put notional, put/call tilt, net premium, the largest prints
-(``top_prints``) and notable multi-leg packages (``packages``). Both vendor
-pulls are best-effort — a symbol that errors or is pre-open is skipped, not
-fatal. Idempotent: ``ON CONFLICT (symbol, ts, source) DO NOTHING`` with ``ts``
+(``top_prints``) and notable multi-leg packages (``packages``). The vendor
+pull is best-effort — a symbol that errors or is pre-open is skipped, not
+fatal. (Until 2026-12-21 packages came from the vendor tape, which ignores the
+symbol: other names' trades were stored under every ticker.
+``--clean-packages`` takes those out and keeps a copy.) Idempotent: ``ON CONFLICT (symbol, ts, source) DO NOTHING`` with ``ts``
 floored to the minute (CLAUDE.md rule 5).
 
 Data collection only — emits no signals/alerts (FlashAlpha rule 4). The flow
@@ -13,20 +15,28 @@ math lives in ``strategies/options_flow.py`` (descriptive aggregator).
 
 Manual run (ignores the market-hours guard):
     python -m trading_intel.scheduler.jobs.flow_snapshot
+    python -m trading_intel.scheduler.jobs.flow_snapshot --clean-packages
 """
 from __future__ import annotations
 
+import argparse
+import gzip
+import json
 import uuid
 from datetime import datetime
+from pathlib import Path
 
 import pandas as pd
 import structlog
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from trading_intel.clients import OptionsDataSource
 from trading_intel.config import Settings, get_settings
 from trading_intel.errors import TradingIntelError
+from trading_intel.flow.roots import root_family
+from trading_intel.flow.symbol_tape import load_symbol_tape
 from trading_intel.greeks.intraday_flow import is_market_hours
 from trading_intel.memory.models import FlowSnapshot
 from trading_intel.strategies.options_flow import (
@@ -42,6 +52,7 @@ log = structlog.get_logger(__name__)
 
 _SOURCE = "convex"
 _UQ_COLS = ["symbol", "ts", "source"]
+_TAPE_LIMIT = 2000  # biggest prints of the day read per name when looking for packages
 
 
 def _str_date(value: object) -> str | None:
@@ -115,9 +126,9 @@ def _str_time(value: object) -> str | None:
 
 
 def _build_record(
-    symbol: str, ts: datetime, *, settings: Settings, source: OptionsDataSource
+    session: Session, symbol: str, ts: datetime, *, settings: Settings, source: OptionsDataSource
 ) -> dict | None:
-    """Pull flow + tas for one symbol and build a flow_snapshots row (or None)."""
+    """Pull flow + the day's own prints for one symbol and build a flow_snapshots row (or None)."""
     try:
         summary = aggregate_flow(source.flow_chain(symbol), top_n=settings.FLOW_TOP_N)
     except TradingIntelError:
@@ -126,7 +137,8 @@ def _build_record(
     packages: list[dict] = []
     try:
         structures = detect_structures(
-            source.time_and_sales(symbol), min_premium=settings.FLOW_MIN_PACKAGE_PREMIUM
+            load_symbol_tape(session, symbol, ts.date(), limit=_TAPE_LIMIT),
+            min_premium=settings.FLOW_MIN_PACKAGE_PREMIUM,
         )
         packages = _json_packages(structures, top_n=settings.FLOW_TOP_N)
     except TradingIntelError:
@@ -171,7 +183,7 @@ def run(
     written = 0
     skipped = 0
     for symbol in symbols:
-        record = _build_record(symbol, ts, settings=settings, source=source)
+        record = _build_record(session, symbol, ts, settings=settings, source=source)
         if record is None:
             skipped += 1
             bound.warning("flow_snapshot.empty", symbol=symbol)
@@ -187,8 +199,38 @@ def run(
     bound.info("flow_snapshot.done", written=written, skipped=skipped)
 
 
+def clean_packages(session: Session, undo_dir: Path = Path("reports/archive/flow_packages")) -> int:
+    """Take packages that belong to ANOTHER name out of the stored rows (safe to run again).
+
+    Only entries whose own root is not the row's symbol go; every other column stays. The removed entries are written to
+    a dated file first, and nothing changes if that fails. Returns the number of rows changed.
+    """
+    changed: list[tuple[FlowSnapshot, list[dict]]] = []
+    removed: list[dict] = []
+    for row in session.execute(select(FlowSnapshot).where(FlowSnapshot.source == _SOURCE)).scalars():
+        roots = root_family(row.symbol)
+        good = [p for p in row.packages or [] if str(p.get("root") or "").upper() in roots]
+        if len(good) != len(row.packages or []):
+            removed.append({"id": row.id, "symbol": row.symbol, "ts": row.ts.isoformat(), "packages": row.packages})
+            changed.append((row, good))
+    if changed:
+        undo_dir.mkdir(parents=True, exist_ok=True)
+        path = undo_dir / f"flow_packages_before_{eastern_now():%Y%m%d_%H%M%S}.jsonl.gz"
+        with gzip.open(path, "wt", encoding="utf-8") as fh:
+            fh.writelines(json.dumps(r) + "\n" for r in removed)
+        for row, good in changed:
+            row.packages = good
+        session.commit()
+        log.info("flow_snapshot.clean_packages", rows=len(changed), undo=str(path))
+    return len(changed)
+
+
 def main() -> None:
     """Manual entrypoint: wire Settings -> session -> ConvexClient, run once."""
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--clean-packages", action="store_true", help="only take other names' packages out of stored rows")
+    args = ap.parse_args()
+
     from trading_intel.clients.convex import ConvexClient
     from trading_intel.memory.db import make_session_factory
 
@@ -201,8 +243,12 @@ def main() -> None:
             structlog.processors.JSONRenderer(),
         ]
     )
-    source = ConvexClient(settings)
     session_factory = make_session_factory(settings)
+    if args.clean_packages:
+        with session_factory() as session:
+            print(f"flow_snapshots rows cleaned: {clean_packages(session)}")
+        return
+    source = ConvexClient(settings)
     with session_factory() as session:
         run(session, source, settings=settings, force=True)
 

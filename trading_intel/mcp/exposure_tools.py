@@ -27,6 +27,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from trading_intel.mcp.tools import _iso_day, _iso_ts
+from trading_intel.market.book_spot import latest_price
 from trading_intel.memory.models import (
     GreeksSnapshot,
     OiChainEod,
@@ -89,13 +90,8 @@ def get_exposure_by_strike(
         .limit(1)
     ).scalar_one_or_none()
 
-    spot_row = session.execute(
-        select(GreeksSnapshot.spot)
-        .where(GreeksSnapshot.symbol == sym, GreeksSnapshot.source == "convex")
-        .order_by(GreeksSnapshot.ts.desc())
-        .limit(1)
-    ).first()
-    spot = float(spot_row[0]) if spot_row and spot_row[0] is not None else None
+    got = latest_price(session, sym)
+    spot = got[0] if got else None
 
     if ts is None or spot is None:
         return {"symbol": sym, "found": False, "reason": "no chain or spot"}
@@ -185,7 +181,7 @@ def get_exposure_by_strike(
         for k, v in sorted_strikes
     ]
 
-    # Walls: ONE definition for the whole system (2026-12-11; 12/12 official = raw OI + today's volume, matched-OI
+    # Walls: ONE definition for the whole system (2026-12-11; 12/21 official = raw OI, matched-OI
     # view beside it) - call >= spot, put <= spot.
     # (Was: max call_gex / put_gex strike, which gave call wall = put wall = 7000 below spot.)
     walls = wall_def.walls_from_rows(wall_raw, spot=spot)

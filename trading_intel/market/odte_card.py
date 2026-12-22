@@ -24,7 +24,7 @@ from trading_intel.market.book_spot import book_spot
 from trading_intel.market.expiry_floor import am_dead_through
 from trading_intel.mcp import event_tools as ev
 from trading_intel.mcp import profile_tool as pt
-from trading_intel.memory.models import GreeksSnapshot, IvTenorSnapshot
+from trading_intel.memory.models import IvTenorSnapshot
 from trading_intel.timeutils import live_expiry_floor
 
 OI_DAYS = 7               # levels come from open interest in the next 7 days of expiries
@@ -180,10 +180,9 @@ def vol_change(today: tuple[float | None, float | None], hist: list[tuple[date, 
 
 
 def _latest_spot(session: Session, sym: str) -> tuple[float, datetime] | None:
-    row = session.execute(select(GreeksSnapshot.spot, GreeksSnapshot.ts).where(
-        GreeksSnapshot.symbol == sym, GreeksSnapshot.source == "convex", GreeksSnapshot.spot.isnot(None))
-        .order_by(GreeksSnapshot.ts.desc()).limit(1)).first()
-    return (float(row[0]), row[1].replace(tzinfo=None)) if row else None
+    from trading_intel.market.book_spot import latest_price
+
+    return latest_price(session, sym)
 
 
 def _since_close(session: Session, sym: str, prev_day: date, now30: float | None) -> dict[str, Any] | None:
@@ -215,7 +214,7 @@ def _house_switches(session: Session, sym: str, ts: datetime, bdt: datetime, spo
             rows, serves = [*live_rows, *(r for r in rows if r["expiry"] > last)], bdt.date()
         books: dict[str, Any] = {}
         got = sl.price_books(rows, spot, bdt, serves, sl.step_for(sym, spot), sl.curve_on(session, ts.date()), books,
-                             late)
+                             late, symbol=sym)
         return {**got, "book": books["all"]} if "all" in got else None
     except Exception:  # noqa: BLE001 - the card keeps its own numbers rather than fail
         session.rollback()

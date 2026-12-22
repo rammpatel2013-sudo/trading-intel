@@ -367,6 +367,7 @@ def assemble(inp: dict, today: date | None = None) -> dict:  # noqa: C901, PLR09
         "heal": _heal(inp.get("heal")),
         "swing_gate": gate,
         "regime": _regime(inp.get("regime")),
+        "thrust": inp.get("thrust"),
     }
 
 
@@ -395,6 +396,14 @@ def _heal(h: dict | None) -> dict | None:
     from trading_intel.market import heal_check
 
     return heal_check.build(h)
+
+
+def thrust_read(session: Any, today: date) -> dict | None:  # noqa: ANN401
+    """2026-12-21: the top-1,000 breadth line (breadth_snapshots, source top1000)."""
+    from trading_intel.market import breadth_thrust
+    from trading_intel.scheduler.jobs.exchange_breadth import thrust_line
+
+    return breadth_thrust.read(thrust_line(session, today))
 
 
 # ------------------------------------------------------------------ DB -> inputs (no vendor calls)
@@ -576,6 +585,10 @@ def collect(session: Any, today: date | None = None) -> dict:  # noqa: ANN401, C
         note("repair checklist", bool(inp["heal"].get("idx")))
     except Exception:  # noqa: BLE001
         note("repair checklist", False)
+    try:
+        inp["thrust"] = thrust_read(session, today)
+    except Exception:  # noqa: BLE001 - the page still builds without the breadth line
+        pass
     try:
         from trading_intel.market import regime_strip
 

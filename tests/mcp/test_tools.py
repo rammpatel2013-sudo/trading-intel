@@ -21,10 +21,11 @@ from trading_intel.memory.models import (
     AmSummary,
     GreeksSnapshot,
     QuoteDaily,
+    TasPrint,
     WatchlistEntry,
 )
 
-_TABLES = (AmSummary, WatchlistEntry, GreeksSnapshot, QuoteDaily)
+_TABLES = (AmSummary, WatchlistEntry, GreeksSnapshot, QuoteDaily, TasPrint)
 
 
 class StubLLM:
@@ -257,7 +258,7 @@ def test_get_time_and_sales_summarizes_live_prints() -> None:
             "aggressor_side": ["buy"], "iv": [0.6], "delta": [0.5], "spot": [228.0],
         }
     )
-    out = tools.get_time_and_sales(_StubSource(df), "nvda", limit=10)
+    out = tools.get_time_and_sales(_StubSource(df), limit=10)
     assert out["found"] is True
     assert out["live_prints"] is True
     assert out["rows"][0]["premium"] == 250000.0
@@ -268,9 +269,40 @@ def test_get_time_and_sales_flags_after_hours_zeros() -> None:
     df = pd.DataFrame(
         {"opt_kind": ["call"], "strike": [230.0], "premium": [0.0], "size": [0.0]}
     )
-    out = tools.get_time_and_sales(_StubSource(df), "NVDA")
+    out = tools.get_time_and_sales(_StubSource(df))
     assert out["live_prints"] is False
     assert "after-hours" in out["note"]
+
+
+def _print(root: str, day: int, notional: float, **kw) -> TasPrint:
+    base = dict(captured_at=datetime(2026, 12, day, 15, 42), ts=datetime(2026, 12, day, 15, 41, 3),
+                trade_date=date(2026, 12, day), symbol=f".{root}290119P55", root=root, expiry=date(2029, 1, 19),
+                strike=55.0, cp="P", side="buy", price=23.0, size=int(notional / 2300), notional=notional)
+    return TasPrint(**{**base, **kw})
+
+
+def test_symbol_time_and_sales_reads_only_that_name(session: Session) -> None:
+    """12/21: asking for QNT gave back SPX prints labelled QNT."""
+    session.add_all([
+        _print("QNT", 21, 6_164_000.0), _print("QNT", 21, 50_000.0, side="unknown", price=22.0),
+        _print("QNT", 18, 90_000.0), _print("SPXW", 21, 9_000_000.0), _print("SPXW", 22, 9_500_000.0),
+    ])
+    session.commit()
+    out = tools.get_symbol_time_and_sales(session, " qnt ")
+    assert out["trade_date"] == "2026-12-21"      # SPX already has a 12/22 overnight session, QNT does not
+    assert [r["ticker"] for r in out["rows"]] == ["QNT", "QNT"]
+    assert out["rows"][0]["premium"] == 6_164_000.0
+    assert [r["side"] for r in out["rows"]] == ["buy", "undefined"]
+    assert out["rows"][0]["kind"] == "put" and out["rows"][0]["expiry"] == "2029-01-19"
+    assert tools.get_symbol_time_and_sales(session, "QNT", day=1)["trade_date"] == "2026-12-18"
+    assert tools.get_symbol_time_and_sales(session, "SPX")["rows"][0]["ticker"] == "SPXW"
+
+
+def test_symbol_time_and_sales_none_on_file_is_empty(session: Session) -> None:
+    session.add(_print("SPXW", 21, 9_000_000.0))
+    session.commit()
+    out = tools.get_symbol_time_and_sales(session, "QNT")
+    assert out["found"] is False and out["rows"] == [] and "No QNT prints" in out["note"]
 
 
 def test_get_gamma_history_days_counts_sessions_not_rows(session: Session) -> None:

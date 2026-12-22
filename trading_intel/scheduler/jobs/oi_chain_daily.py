@@ -57,6 +57,15 @@ base AS (
 ),
 spot AS (
     SELECT symbol, date AS d, close FROM quotes_daily WHERE date >= :since_d
+    UNION ALL
+    -- 2026-12-21: the SPX daily quote lands after this job (12/21: no price, so no side rule) -> the minute engine's
+    -- price just after 16:00, only while that day has no daily quote
+    (SELECT DISTINCT ON (l.symbol, l.ts::date) l.symbol, l.ts::date, l.spot
+     FROM sd_levels l
+     WHERE l.symbol IN ('SPX', 'SPY', 'QQQ') AND l.book = 'all' AND l.spot IS NOT NULL AND l.ts >= :since_d
+       AND l.ts::time BETWEEN '16:00' AND '16:05'
+       AND NOT EXISTS (SELECT 1 FROM quotes_daily q WHERE q.symbol = l.symbol AND q.date = l.ts::date)
+     ORDER BY l.symbol, l.ts::date, l.ts DESC)
 ),
 agg AS (
     SELECT symbol, d, max(source) AS source,
@@ -74,8 +83,8 @@ agg AS (
     FROM base GROUP BY symbol, d
 ),
 -- 2026-12-11 ONE wall definition (greeks/wall_def.py), SQL form. 2026-12-12 (Mithil, plan v4 D7): the official
--- wall weighs each contract by raw OI + today's volume (gamma per contract = gxoi / OI, or its own gamma when it
--- has no OI yet); the matched same-strike call/put OI is NOT taken off any more (a box spans two strikes - that
+-- wall weighed each contract by raw OI + today's volume; 2026-12-21 (Mithil: "should not shift based on volume but
+-- OI"): raw OI only. The matched same-strike call/put OI is NOT taken off any more (a box spans two strikes - that
 -- view lives beside it in wall_levels). The call wall must sit at or above spot and the put wall at or below it
 -- (spot = that day's close; no close yet = no side rule). tests/test_wall_def.py keeps this equal to wall_def.
 -- (Own-IV rescale of the 08:35 book is Python-only; the stored 16:00 books are unaffected.)
@@ -86,8 +95,7 @@ leg AS (
 ),
 by_strike AS (
     SELECT l.symbol, l.d, l.cp, l.strike,
-           sum(CASE WHEN coalesce(l.oi, 0) > 0 THEN coalesce(l.g, 0) * (l.oi + coalesce(l.v, 0)) / l.oi
-                    ELSE coalesce(l.g, 0) + coalesce(l.gm, 0) * coalesce(l.v, 0) END) AS g
+           sum(coalesce(l.g, 0)) AS g
     FROM leg l
     LEFT JOIN spot sp ON sp.symbol = l.symbol AND sp.d = l.d
     WHERE sp.close IS NULL

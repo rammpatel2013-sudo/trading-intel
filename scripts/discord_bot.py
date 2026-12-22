@@ -16,9 +16,9 @@ else builds that one stock now (stock_day.build: one DB read + one FMP price cal
 image's own Chromium (http://cvxmap-serve:8899/stock.html#stock-<SYM>, phone width, 2x) and replies with two
 pictures (ticker strip + chart with the levels + premium lines; plan + gamma heatmap) and 2-3 plain lines, saying
 which parts we have no data for.
-2026-12-21 (Mithil "vwap ... on daily and 4 hr to find stock for swing trade ... for all stock, just like stock NOW"): every
-reply also carries the anchored-VWAP picture (daily + 4-hour, scripts/stock_vwap.py). Stocks without options get that
-picture alone. The word  swing  lists tonight's VWAP swing names.
+2026-12-21 (Mithil "vwap ... on daily and 4 hr to find stock for swing trade ... for all stock, just like stock NOW"):   swing NOW  (any
+case, either order) = the live VWAP tile for that stock: daily + 4-hour bars pulled from FMP, current price
+(scripts/stock_vwap.py). The word  swing  alone lists last night's VWAP swing names.
 Never posts anything unless asked. No Convex calls, no DB writes, no new table.
 """
 # ruff: noqa: E501, ANN401
@@ -46,6 +46,8 @@ OUT = REPO / "reports" / "discord_bot"
 PAGE = os.environ.get("STOCK_PAGE_BASE", "http://cvxmap-serve:8899").rstrip("/")
 PLAIN = re.compile(r"^([A-Z]{1,5}(?:\.[A-Z])?)$")
 SWING = re.compile(r"^(?:\$|!s\s+)?swing$", re.I)
+_T = r"\$?([A-Za-z]{1,5}(?:[.\-][A-Za-z])?)"
+SWING_ONE = re.compile(rf"^(\$|!s\s+)?(?:swing\s+{_T}|{_T}\s+swing)$", re.I)
 ASKED = re.compile(r"^(?:\$|!s\s+|stock\s+)([A-Za-z]{1,5}(?:\.[A-Za-z])?)$", re.I)
 
 
@@ -65,6 +67,16 @@ def parse_request(text: str, channel_name: str, home: str = "stocks") -> tuple[s
         if m:
             return m.group(1), False
     return None, False
+
+
+def swing_ticker(text: str, channel_name: str, home: str = "stocks") -> str | None:
+    """"swing NOW" / "now swing" in the home channel, "$swing NOW" anywhere -> NOW."""
+    t = (text or "").strip()
+    m = SWING_ONE.match(t)
+    if not m or not (t[:1] in "$!" or (channel_name or "").lower() == home.lower()):
+        return None
+    sym = (m.group(2) or m.group(3)).upper().replace("-", ".")
+    return None if sym == "SWING" else sym
 
 
 def wants_list(text: str, channel_name: str, home: str = "stocks") -> bool:
@@ -175,45 +187,31 @@ def picture(sym: str) -> list[Path]:
     return out
 
 
-def _vwap() -> tuple[Any, Any, Any]:
-    import stock_vwap
-
-    from trading_intel.config import get_settings
-    from trading_intel.memory.db import make_session_factory
-
-    st = get_settings()
-    return stock_vwap, make_session_factory(st), st
-
-
-def vwap_part(sym: str) -> dict[str, Any] | None:
-    """The VWAP picture + its line; None = we hold no price bars for this word. Never breaks the reply."""
+def swing_card(sym: str) -> dict[str, Any]:
+    """"swing NOW": the live VWAP tile (daily + 4-hour bars from FMP, current price). Blocking - run it in a thread."""
     try:
-        sv, sf, st = _vwap()
-        return sv.card(sf, st, sym)
+        import stock_vwap
+
+        from trading_intel.config import get_settings
+
+        return stock_vwap.card(get_settings(), sym)
     except Exception as exc:
-        print(f"bot.vwap_failed {sym} {type(exc).__name__}: {str(exc)[:160]}", flush=True)
-        return None
+        print(f"bot.swing_card_failed {sym} {type(exc).__name__}: {str(exc)[:160]}", flush=True)
+        return {"text": f"{sym}: FMP did not answer just now. Try again in a minute.", "pngs": []}
 
 
 def swing_text() -> str:
     try:
-        sv, sf, _ = _vwap()
-        with sf() as s:
-            return sv.listing(s)[:1900]
+        import stock_vwap
+
+        from trading_intel.config import get_settings
+        from trading_intel.memory.db import make_session_factory
+
+        with make_session_factory(get_settings())() as s:
+            return stock_vwap.listing(s)[:1900]
     except Exception as exc:
         print(f"bot.swing_failed {type(exc).__name__}: {str(exc)[:160]}", flush=True)
         return "Could not read the swing list right now."
-
-
-def make_reply(sym: str, asked: bool) -> dict[str, Any] | None:
-    """The whole answer: the options pictures (names with options) + the VWAP picture (every stock). None = stay quiet."""
-    opt = make_card(sym) if have(sym) else None
-    vw = vwap_part(sym)
-    if not opt and not vw:
-        return {"text": f"{sym}: no price or options data in our files.", "pngs": []} if asked else None
-    parts = [x for x in (opt, vw) if x]
-    text = "\n".join(x["text"] for x in parts) if opt else f"**{sym}** has no options data. {vw['text']}"
-    return {"text": text[:1900], "pngs": [f for x in parts for f in x["pngs"]]}
 
 
 def make_card(sym: str) -> dict[str, Any]:
@@ -274,17 +272,26 @@ def main() -> int:
             if not users or msg.author.id in users:
                 await msg.reply(await asyncio.to_thread(swing_text), mention_author=False)
             return
+        live = swing_ticker(msg.content, getattr(msg.channel, "name", ""), home)
+        if live:
+            if users and msg.author.id not in users:
+                return
+            print(f"bot.swing {live} by {msg.author} ({msg.author.id})", flush=True)
+            async with busy, msg.channel.typing():
+                res = await asyncio.to_thread(swing_card, live)
+            await msg.reply(res["text"][:1900], files=[discord.File(str(x)) for x in res["pngs"]], mention_author=False)
+            return
         sym, asked = parse_request(msg.content, getattr(msg.channel, "name", ""), home)
         if not sym or (users and msg.author.id not in users):
+            return
+        if not asked and not have(sym):  # a capital word that is not a ticker: stay quiet
             return
         print(
             f"bot.ask {sym} by {msg.author} ({msg.author.id}) in #{getattr(msg.channel, 'name', '?')}",
             flush=True,
         )
         async with busy, msg.channel.typing():
-            res = await asyncio.to_thread(make_reply, sym, asked)
-        if not res:  # a capital word that is not a ticker: stay quiet
-            return
+            res = await asyncio.to_thread(make_card, sym)
         files = [discord.File(str(x)) for x in res["pngs"]]
         await msg.reply(res["text"], files=files, mention_author=False)
 

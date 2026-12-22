@@ -38,7 +38,7 @@ def test_summary_has_price_gamma_flow_and_skew():
     f = out["flow_0dte"]
     assert f["calls_bought"] > f["calls_sold"] and f["puts_sold"] > f["puts_bought"] and f["lean"] == "bullish"
     s = out["skew_0dte"]
-    assert s["rr25_pts"] is not None and s["rr25_pts"] > 0                # puts richer than calls
+    assert s["rr25_pts"] is None and "reason" in s                        # these rows carry no quotes -> no read
     assert out["recent_low"] == 4990.0 and out["vix"] == 19.5 and out["gamma_trend"]["net_gex_now"] == -0.4
 
 
@@ -86,3 +86,35 @@ def test_0dte_walls_count_todays_volume():
     r = rows[[x["k"] for x in rows].index(5020)]
     r["cV"] = 5_000_000                      # tiny OI pile at 5020 (500 calls), huge volume today
     assert ck.summarize_live(live, "SPX")["gamma"]["call_wall"] == 5020
+
+
+# ---------------------------------------------------------------- 2026-12-21: late-day skew
+def _real_1546():
+    import json
+    from pathlib import Path
+    p = Path(__file__).resolve().parents[1] / "fixtures" / "live_close_20261221.json"
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def test_late_day_skew_ignores_bad_vendor_deltas():
+    """Real 15:46 quotes, 14 minutes left. The vendor delta was wrong on single strikes (SPX 7,315 put -0.57, 7,335 call
+    0.27; QQQ 671 put -0.27, five points under price) and the old read took its IV from them (QQQ 25-delta put 60%)."""
+    live = _real_1546()
+    for sym, lo, hi in (("SPX", 0.16, 0.23), ("SPY", 0.20, 0.30), ("QQQ", 0.30, 0.42)):
+        s = ck.live_skew(live[sym])
+        assert None not in (s["put25_iv"], s["call25_iv"], s["put10_iv"]), (sym, s)
+        assert lo < s["put25_iv"] < hi and lo < s["call25_iv"] < hi and abs(s["rr25_pts"]) < 5, (sym, s)
+        assert s["put10_iv"] >= s["put25_iv"] - 0.01, (sym, s)
+
+
+def test_skew_does_not_depend_on_vendor_delta_and_never_guesses():
+    live = _real_1546()["SPX"]
+    want = ck.live_skew(live)
+    for r in live["rows"]:
+        r["cD"], r["pD"] = 0.25, -0.25                      # every vendor delta broken
+    assert ck.live_skew(live) == want
+    for r in live["rows"]:
+        if r["k"] < live["spot"]:
+            r["pB"] = 0.0                                   # no two-sided put quotes below price
+    s = ck.live_skew(live)
+    assert s["put25_iv"] is None and s["put10_iv"] is None and s["rr25_pts"] is None and "reason" in s

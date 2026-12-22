@@ -140,7 +140,7 @@ def walls_at(session: Any, day: date, hhmm: str = "10:00") -> dict:  # noqa: ANN
         return {}
     spot = next((float(r[5]) for r in rows if r[5]), None)
     w = D.walls([float(r[0]) for r in rows], [r[1] for r in rows], [r[2] or 0 for r in rows],
-                [r[3] or 0 for r in rows], [r[4] or 0 for r in rows], spot)
+                [r[3] or 0 for r in rows], [r[4] or 0 for r in rows], spot, basis="oiv")      # 0DTE = live volume counts
     return w.get("official") or {}
 
 

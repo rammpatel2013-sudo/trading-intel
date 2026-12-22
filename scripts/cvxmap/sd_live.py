@@ -32,6 +32,9 @@ data/fuel.json + data/fuel.html (cockpit Fuel tab + Read tab strip; a point ever
 exposure_snap.maybe_start -> at 10:00, 10:30 ... 15:30 one background run posts the annotated Exposure (Vanna, Net,
 0DTE, SPX / SPY / QQQ) + vol read to Discord (post ``exposure_snap`` in post_routes). No new container, no DSM task.
 
+2026-12-21 (Mithil 18:40 "send snapshot to discord from main and test in same time"): each pass also calls
+map_compare.maybe_start (10:05, 12:05, 14:05, 15:45) and all_book.maybe_start (data/all_book.json, every expiry on OI).
+
 2026-12-20 (Mithil 05:12 "yes to all ... as long as u follow rules of how we collect and store and pull data"):
 - the All book also gets the vanna-regime numbers (trading_intel/greeks/vanna_regime.py: near / total vanna, charm,
   call / put gamma, OI, 7- and 30-day ATM IV; OI weight) on its sd_levels row (migration 0116); every 5 minutes the
@@ -62,6 +65,15 @@ OUT = DATA / "test" / "sd_live.json"
 SYMS = ("SPX", "SPY", "QQQ")
 STEP = {"SPX": 5.0, "SPY": 1.0, "QQQ": 1.0}
 BOOKS = ("0dte", "week", "month", "all")
+OI_BOOK, OI_WEEK = "0dte_oi", "week_oi"     # 2026-12-21: the same expiries on open interest only (rows beside 0dte / week)
+ALL_BOOKS = ("0dte", OI_BOOK, "week", OI_WEEK, "month", "all")
+# 2026-12-21 (Mithil: walls and flip "should not shift based on volume but OI. It might change for 0DTE"): today's volume
+# counts in the 0DTE and Week books; Month / All weigh open interest only (before: SPX 0DTE volume pulled all four
+# flips to the same 7,335 on 12/21).
+# 18:30-18:39 ("Weekly should have weekly volume", "All: only OI based"): Week carries the volume of every expiry through
+# the week's last session; both Week and 0DTE are also kept on OI only, so a flip can be read for either button.
+BASIS = {"0dte": "oiv", "0dte_oi": "oi", "week": "oiv", "week_oi": "oi", "month": "oi", "all": "oi"}
+LIVE_STALE_MIN = 4              # live.json older than this in a session -> today's legs from the optionsdata backup
 END = dt.time(16, 20)
 B30_DAYS = 31                   # book30_live.json reach (book30_feed.MAX_DTE); beyond it: last night's full chain
 OD_NEAR_DAYS = 60               # od_near.json reach (fallback source)
@@ -119,8 +131,10 @@ def legs_from_near(b: dict) -> list[dict]:
     return out
 
 
-def build_book(legs: list[dict], S: float, asof: dt.datetime, curve: D.RateCurve, mult: float = 100.0):
-    """Legs (one per root x strike, call + put) -> defs.Book with a parity forward per expiry, + horizon info."""
+def build_book(legs: list[dict], S: float, asof: dt.datetime, curve: D.RateCurve, mult: float = 100.0,
+               basis: str = "oiv"):
+    """Legs (one per root x strike, call + put) -> defs.Book with a parity forward per expiry, + horizon info.
+    ``basis`` "oiv" = OI + today's volume (the live 0DTE book), "oi" = open interest only (every other book)."""
     by_e: dict[tuple, list] = {}
     for g in legs:
         by_e.setdefault((g["e"], g.get("fam", "PM")), []).append(g)
@@ -146,7 +160,7 @@ def build_book(legs: list[dict], S: float, asof: dt.datetime, curve: D.RateCurve
                 if not iv or iv <= 0:
                     continue          # no valid own IV -> no greek (D3)
                 K.append(g["k"]), T.append(t), IV.append(iv), CP.append(side), F.append(fw.F), R.append(r)
-                W.append(float(g.get(p + "OI") or 0) + float(g.get(p + "V") or 0))
+                W.append(float(g.get(p + "OI") or 0) + (float(g.get(p + "V") or 0) if basis == "oiv" else 0.0))
     return D.Book.build(K, T, IV, CP, W, F, R, S, mult), terms
 
 
@@ -213,32 +227,50 @@ def far_legs(day: dt.date, sym: str, cache: dict) -> list[dict]:
     return legs
 
 
+def backup_legs(live: dict, odv: dict, sym: str, asof: dt.datetime) -> tuple[list[dict], float] | None:
+    """Today's legs + spot from the optionsdata backup (od_vol.json) when the Convex minute file has stopped."""
+    def age(x):
+        try:
+            return (asof.replace(tzinfo=None) - dt.datetime.fromisoformat(str(x)[:19])).total_seconds() / 60.0
+        except ValueError:
+            return 1e9
+    if age(live.get("ts")) <= LIVE_STALE_MIN or age(odv.get("generated")) > LIVE_STALE_MIN:
+        return None
+    b = odv.get(sym) or {}
+    legs = [g for g in legs_from_near(b) if g["e"] == asof.date()]
+    return (legs, float(b["spot"])) if legs and b.get("spot") else None
+
+
 def one_pass(asof: dt.datetime, cache: dict, curve: D.RateCurve) -> dict:
     live = _read(DATA / "live.json") or {}
     near = _read(DATA / "od_near.json") or {}
     b30 = _read(DATA / "book30_live.json") or {}
+    odv = _read(DATA / "od_vol.json") or {}
     day = asof.date()
     out = {"generated": asof.isoformat(timespec="seconds"), "basis": D.POSITION_LABEL,
            "rate": {"src": curve.src, "asof": str(curve.asof), "fallback": curve.fallback}, "books": {}}
     for sym in SYMS:
         d = live.get(sym) or {}
         S = d.get("spot") or (near.get(sym) or {}).get("spot")
+        bak = backup_legs(live, odv, sym, asof)
+        if bak:
+            S = bak[1]
         if not S:
             continue
         step = STEP[sym]
-        legs0 = legs_from_live(d, day)
+        legs0 = bak[0] if bak else legs_from_live(d, day)
         out.setdefault("_legs0", {})[sym] = legs0
         nl, near_src, reach = legs_from_book30(b30, sym), "convex book30", B30_DAYS
         if not nl:                                        # Convex minute book missing -> optionsdata near book
             nl, near_src, reach = legs_from_near(near.get(sym)), "optionsdata od_near", OD_NEAR_DAYS
         if not nl:
             near_src = "none (0DTE + full chain only)"
-        res = {"spot": S, "near_src": near_src}
-        for bk in BOOKS:
-            if bk == "0dte":
+        res = {"spot": S, "near_src": near_src, "src0": "optionsdata backup" if bak else "convex live"}
+        for bk in ALL_BOOKS:
+            if bk in ("0dte", OI_BOOK):
                 legs, horizon = legs0, (legs0[0]["e"] if legs0 else day)
             else:
-                horizon = D.week_end(day) if bk == "week" else D.monthly_expiry(day) if bk == "month" else None
+                horizon = D.week_end(day) if bk in ("week", OI_WEEK) else D.monthly_expiry(day) if bk == "month" else None
                 pool = [g for g in nl if g["e"] > (legs0[0]["e"] if legs0 else day)] + legs0
                 if bk == "all":
                     pool += [g for g in far_legs(day, sym, cache) if g["e"] > day + dt.timedelta(days=reach)]
@@ -246,10 +278,10 @@ def one_pass(asof: dt.datetime, cache: dict, curve: D.RateCurve) -> dict:
                     legs = pool
                 else:
                     legs = [g for g in pool if g["e"] <= horizon]
-            if bk == "week" and horizon == (legs0[0]["e"] if legs0 else None):
-                res[bk] = {"same_as": "0dte"}          # on the week's last day Week = 0DTE: show one line
+            if bk in ("week", OI_WEEK) and horizon == (legs0[0]["e"] if legs0 else None):
+                res[bk] = dict(res["0dte" if bk == "week" else OI_BOOK])     # the week's last day: Week = 0DTE
                 continue
-            book, terms = build_book(legs, float(S), asof, curve)
+            book, terms = build_book(legs, float(S), asof, curve, basis=BASIS[bk])
             res[bk] = book_read(book, terms, float(S), asof, horizon, step)
             if bk == "all":                                   # 2026-12-20 vanna regime numbers (OI weight), stored on this row
                 try:
@@ -336,7 +368,7 @@ def level_rows(res: dict) -> list[dict]:
     ts = dt.datetime.fromisoformat(res["generated"]).replace(second=0, microsecond=0, tzinfo=None)
     out = []
     for sym, b in (res.get("books") or {}).items():
-        for bk in BOOKS:
+        for bk in ALL_BOOKS:
             r = b.get(bk)
             if r is None:
                 continue
@@ -384,6 +416,10 @@ def main(argv=None) -> int:
     fuel_st = fuel_live.State()
     import exposure_snap  # noqa: E402  (same folder; 2026-12-20 Exposure snapshot to Discord every 30 min)
     snap_st: dict = {}
+    import all_book  # noqa: E402  (same folder; 2026-12-21 every-expiry OI book for the test cockpit's All)
+    all_st: dict = {}
+    import map_compare  # noqa: E402  (same folder; 2026-12-21 main vs test map pictures to Discord)
+    cmp_st: dict = {}
     curve, curve_day = D.LAST_RESORT, None
     while True:
         t0 = time.time()
@@ -420,6 +456,15 @@ def main(argv=None) -> int:
 
                 with make_session_factory(Settings())() as s:
                     write_levels(s, level_rows(res) + plan_rows)
+                    if now.minute % 5 == 0:               # 2026-12-21: which source the live volume came from today
+                        try:
+                            from trading_intel.market import data_sources
+
+                            data_sources.mark_live_volume(s, _read(DATA / "live.json") or {},
+                                                          _read(DATA / "od_vol.json") or {}, now.replace(tzinfo=None))
+                        except Exception as exc:
+                            s.rollback()
+                            print("sd_live.sources_failed", str(exc)[:200], flush=True)
                     if now.minute % 5 == 0:               # 2026-12-20 cockpit Vanna tab, rebuilt from sd_levels
                         try:
                             from trading_intel.dashboard import vanna_regime_view
@@ -440,6 +485,16 @@ def main(argv=None) -> int:
                     print("sd_live.expsnap_started", started, flush=True)
             except Exception as exc:
                 print("sd_live.expsnap_failed", str(exc)[:200], flush=True)
+            try:   # data/all_book.json: checked every 30 minutes, rewritten only when a newer chain is stored
+                all_book.maybe_start(now, all_st)
+            except Exception as exc:
+                print("sd_live.all_book_failed", str(exc)[:200], flush=True)
+            try:   # 10:05, 12:05, 14:05, 15:45: main map next to test map -> Discord
+                started = map_compare.maybe_start(now, cmp_st)
+                if started:
+                    print("sd_live.map_compare_started", started, flush=True)
+            except Exception as exc:
+                print("sd_live.map_compare_failed", str(exc)[:200], flush=True)
             print("sd_live.pass", now.strftime("%H:%M"), "%.1fs" % (time.time() - t0), flush=True)
         except Exception as exc:
             print("sd_live.failed", str(exc)[:200], flush=True)

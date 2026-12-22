@@ -18,7 +18,9 @@ function tgZeroOverlay(ctx,m,X,Y,padL,padT,W,H){
     :`no ${nm} zero in view: dealers ${all?"buy":"sell"} everywhere${m.kind==="vanna"?" on a vol rise":" from time"}`;
   const tw=ctx.measureText(txt).width, xn=X(m.times[jn]); let x=xn+8; if(x+tw+8>padL+W) x=xn-tw-16; x=Math.max(padL+4,x);
   let y=o?Y(P(o.z))-10:padT+46; y=Math.max(padT+40,Math.min(padT+H-6,y));
-  ctx.fillStyle="#000000d0"; ctx.fillRect(x-4,y-13,tw+8,18); ctx.fillStyle="#FFD84D"; ctx.fillText(txt,x,y); }
+  ctx.fillStyle="#000000d0"; ctx.fillRect(x-4,y-13,tw+8,18); ctx.fillStyle="#FFD84D"; ctx.fillText(txt,x,y);
+  if(!o&&m.cgrid&&m.cgrid!==m.grid){ const t2="colours here = more / less than the average in view, not buy / sell", w2=ctx.measureText(t2).width, x2=Math.max(padL+4,Math.min(x,padL+W-w2-8));   // 2026-12-21: one sign everywhere, yet the shading showed two colours
+    ctx.fillStyle="#000000d0"; ctx.fillRect(x2-4,y+6,w2+8,18); ctx.fillStyle="#FFD84D"; ctx.fillText(t2,x2,y+19); } }
 function tgZeroSync(){ const b=document.getElementById("tgZeroBtn"); if(!b) return; const ok=st.mapRight==="vanna"||st.mapRight==="charm"||!st.mapRight;
   b.style.display=ok?"":"none"; b.setAttribute("aria-pressed",!!st.zeroR);
   if(!b._zr){ b._zr=1; b.addEventListener("click",()=>{ st.zeroR=!st.zeroR; save("tgZeroR",st.zeroR?"1":"0"); tgZeroSync(); render(); }); } }

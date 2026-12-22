@@ -124,6 +124,16 @@ def scen_block(sc: dict) -> str:
     return f'<div class="sc">{"".join(out)}</div>' if out else ""
 
 
+def roll_note(m: dict) -> str:
+    """One plain line when older sessions were moved onto the new futures contract."""
+    r = m.get("rolls") or []
+    if not r:
+        return ""
+    at = r[-1]["at"]
+    return (f" The futures contract changed on {at:%b} {at.day}: prices before that are moved {r[-1]['step']:+g} points, "
+            "so every session is on today's contract.")
+
+
 def ladder_block(lad: Sequence[dict], sp: dict, last: float | None = None, reach: float | None = None) -> str:
     """Levels within ``reach`` of the last price (about two sessions' sigma); the JSON keeps every level."""
     if last is not None and reach:
@@ -200,7 +210,7 @@ def pane(m: dict, shared: dict, key: str) -> str:
                  "Each has a trigger the close grader checks: which one played out is scored every evening.")
           + _sec(f"{sp['symbol']} level ladder", ladder_block(m.get("ladder") or [], sp, m.get("last"),
                                                                  2.2 * (lv.get("sigma") or 0.012 * (m.get("last") or 0))),
-                 f"{sp['cash']} equivalents use a {_f(m.get('basis'))}-point basis."))
+                 f"{sp['cash']} equivalents use a {_f(m.get('basis'))}-point basis." + roll_note(m)))
     c3 = (_sec(f"{sp['cash']} dealer gamma by strike", ch.gamma_chart(lv.get("strikes") or {}, lv.get("spot") or 0,
                                                                      lv.get("flips") or {}, lv.get("call_wall"),
                                                                      lv.get("put_wall"), lv.get("sigma")),

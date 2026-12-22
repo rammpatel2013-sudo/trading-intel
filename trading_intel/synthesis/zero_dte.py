@@ -23,7 +23,8 @@ import structlog
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from trading_intel.memory.models import GreeksSnapshot, OiChainEod
+from trading_intel.market.book_spot import latest_price
+from trading_intel.memory.models import OiChainEod
 from trading_intel.timeutils import eastern_today
 
 log = structlog.get_logger(__name__)
@@ -119,10 +120,8 @@ def build_zero_dte(session: Session, symbol: str = "SPX", *, today: date | None 
         ).all()
         if not rows:
             return None
-        spot = session.execute(
-            select(GreeksSnapshot.spot).where(GreeksSnapshot.symbol == sym, GreeksSnapshot.source == "convex", GreeksSnapshot.spot.isnot(None))
-            .order_by(GreeksSnapshot.ts.desc()).limit(1)
-        ).scalar_one_or_none()
+        got = latest_price(session, sym)
+        spot = got[0] if got else None
         spot_src = "greeks snapshot"
         cs = chain_spot(session, sym, ts=ts)
         if cs and cs["ts"].date() == today:

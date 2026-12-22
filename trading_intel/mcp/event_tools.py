@@ -35,8 +35,9 @@ from trading_intel.greeks.black_scholes import bs_call_price
 from trading_intel.market import clean_book as cb
 from trading_intel.market.book_spot import book_spot
 from trading_intel.mcp import profile_tool as pt
+from trading_intel.mcp.cockpit_live import fetch_json, live_mids
 from trading_intel.memory.models import OiChainDaily, OiChainEod, QuoteDaily
-from trading_intel.timeutils import eastern_today, live_expiry_floor, same_day_years
+from trading_intel.timeutils import eastern_now, eastern_today, live_expiry_floor, same_day_years
 
 ES_MULT = 50.0
 DEFAULT_MOVES = (-2.0, -1.0, -0.5, 0.5, 1.0, 2.0)
@@ -273,6 +274,13 @@ def dist_stats(grid: np.ndarray, surv: np.ndarray, spot: float,
                                    - np.interp(spot + straddle, grid, surv))}
 
 
+def max_bucket_limit(straddle: float) -> float:
+    """Most odds one 5-point bucket may hold: 25%, or 1.5x a plain bell curve's own peak when the straddle is small
+    (2026-12-21: with 25 minutes left a $6 straddle honestly puts ~25% in one bucket)."""
+    sd = max(straddle, 0.05) / 0.798
+    return min(0.98, max(0.25, 1.5 * math.erf(2.5 / (sd * math.sqrt(2.0)))))
+
+
 def odds_quality(st: dict[str, float], spot: float, straddle: float) -> list[str]:
     """Reasons the smile's odds cannot be trusted (empty = fine). A lognormal with the same width
     puts ~79% inside one straddle, ~8% at most in any 5-point bucket for a 25-point straddle, and
@@ -280,7 +288,7 @@ def odds_quality(st: dict[str, float], spot: float, straddle: float) -> list[str
     why = []
     if abs(st["median"] - spot) > max(straddle, 10.0):
         why.append(f"middle {st['median']:,.0f} sits more than one straddle from spot")
-    if st["max_5pt"] > 0.25:
+    if st["max_5pt"] > max_bucket_limit(straddle):
         why.append(f"{100 * st['max_5pt']:.0f}% of the odds in one 5-point bucket")
     if not (0.45 <= st["in_1_straddle"] <= 0.95):
         why.append(f"{100 * st['in_1_straddle']:.0f}% inside one straddle "
@@ -300,13 +308,99 @@ def _flip_near(grid: np.ndarray, g: np.ndarray, near: float) -> float | None:
     return best
 
 
+LIVE_MAX_AGE_MIN = 5.0
+
+
+def live_close_odds(session: Session, sym: str, live: dict[str, Any], *, edges: list[float] | None = None,
+                    now: datetime | None = None) -> tuple[dict[str, Any] | None, str | None]:
+    """(odds, None) from this minute's 0DTE quotes in live.json, or (None, why not)."""
+    d = live.get(sym) or {}
+    rows = d.get("rows") or []
+    now = (now or eastern_now()).replace(tzinfo=None)
+    try:
+        ts = datetime.fromisoformat(str(live.get("ts"))[:19])
+    except ValueError:
+        return None, "live file has no time"
+    age = (now - ts).total_seconds() / 60.0
+    if not rows:
+        return None, f"no live rows for {sym}"
+    if not -1.0 <= age <= LIVE_MAX_AGE_MIN:
+        return None, f"live file is {age:.0f} minutes old"
+    if str(d.get("exp"))[:10] != ts.date().isoformat():
+        return None, "the live front expiry is not today"
+    iv_end = int(d.get("iv_end") or 16 * 60)
+    left = iv_end - (ts.hour * 60 + ts.minute + ts.second / 60.0)
+    if ts.hour * 60 + ts.minute < 9 * 60 + 30 or left < 2.0:
+        return None, "outside the session"
+    mids = live_mids(rows)
+    f, spread = cb.parity_forward(mids)
+    spot = float(d.get("spot") or 0.0)
+    if not f or not spot or abs(f - spot) > 0.01 * spot:
+        return None, "live quotes do not give a sane forward"
+    t = left / 525600.0
+    ks, vs = cb._smile_from_mids(mids, f, t)
+    if len(ks) < 5:
+        return None, "too few two-sided live quotes"
+    sm = cb.ExpirySmile(ts.date(), False, t, f, strikes=ks, ivs=vs, mids=mids, n_quotes=len(mids),
+                        parity_spread=spread)
+    atm = float(cb.atm_iv(sm) or np.interp(f, ks, vs))
+    # width at the forward itself: the listed strike can sit half a step away, which late in the day is a lot
+    straddle = float(2 * bs_call_price(f, np.array([f]), np.array([atm]), np.array([t]))[0])
+    flip = None
+    if edges is None:
+        from trading_intel.greeks import session_levels as sl
+
+        house = sl.read(session, sym) if sym in sl.SYMBOLS else {}
+        flip = ((house.get("books") or {}).get("0dte") or {}).get("flip")
+        nd = 0 if f > 2000 else 1
+        e = {round(f - 2 * straddle, nd), round(f - straddle, nd), round(f + straddle, nd),
+             round(f + 2 * straddle, nd)}
+        if flip and abs(flip - f) < 3 * straddle:
+            e.add(round(flip, nd))
+        edges = list(e)
+    edges = sorted(edges)
+    step = float(d.get("step") or 5.0)
+    sk, sv = smooth_smile(ks, vs, f, max(step, 0.3 * straddle))
+    grid, surv = survival_from_smile(sk, sv, f, t)
+    # the quality rules are written in SPX points: SPY / QQQ are scaled to the same size first
+    q = 5.0 / step
+    why = (odds_quality(dist_stats(grid * q, surv, f * q, straddle * q), f * q, straddle * q)
+           + shape_check(grid * q, surv, f * q, straddle * q, atm, t))
+    if why:
+        grid, surv = survival_from_smile(np.array([f * 0.8, f, f * 1.2]), np.full(3, atm), f, t)
+    st = dist_stats(grid, surv, f, straddle)
+    p = _buckets(grid, surv, edges)
+    lab = [f"below {edges[0]:,g}", *(f"{a:,g} to {b:,g}" for a, b in zip(edges[:-1], edges[1:], strict=True)),
+           f"above {edges[-1]:,g}"]
+    r1 = {k: round(v, 1) for k, v in st.items()}
+    return {"symbol": sym, "found": True, "as_of": ts.date().isoformat(), "book": "live minute",
+            "book_time": ts.isoformat(timespec="seconds"), "age_min": round(age, 1),
+            "expiry": ts.date().isoformat(), "spot": round(spot, 2), "centre": "forward", "forward": round(f, 2),
+            "mins_to_close": round(left, 1), "t_hours": round(left / 60.0, 2), "atm_iv": round(atm, 4),
+            "straddle": round(straddle, 2), "gamma_flip": flip, "gamma_flip_def": "house 0DTE flip, as stored",
+            "buckets": [{"range": a, "odds_pct": round(100 * x, 1)} for a, x in zip(lab, p, strict=True)],
+            "median": r1["median"], "p10": r1["p10"], "p90": r1["p90"],
+            "ranges": {"50%": [r1["p25"], r1["p75"]], "70%": [r1["p15"], r1["p85"]], "80%": [r1["p10"], r1["p90"]]},
+            "quality": "fallback_lognormal" if why else "smile", "quality_reasons": why, "strikes_used": len(ks),
+            "iv_source": "ours, from this minute's mid prices",
+            "note": "risk-neutral odds from this minute's 0DTE quotes; knows nothing about pinning or the 15:50 "
+                    "closing imbalance; not a forecast"}, None
+
+
 def get_close_odds(
     session: Session, symbol: str = "SPX", *, as_of: date | None = None,
-    edges: list[float] | None = None,
+    edges: list[float] | None = None, live: dict[str, Any] | None = None, now: datetime | None = None,
 ) -> dict[str, Any]:
     """Option-implied odds of where the front (next-to-settle) expiry closes, by bucket.
-    Default edges: straddle breakevens, the gamma flip, and twice the straddle either side."""
+    Default edges: straddle breakevens, the gamma flip, and twice the straddle either side.
+    ``live`` = the cockpit's live.json: when it is fresh and in session the odds come from this minute's quotes
+    (2026-12-21); otherwise the stored book is used and ``live_reason`` says why."""
     sym = symbol.upper()
+    live_reason = None
+    if live is not None and as_of is None:
+        got, live_reason = live_close_odds(session, sym, live, edges=edges, now=now)
+        if got is not None:
+            return got
     ts = pt._latest_oi_ts(session, sym, as_of)
     spot = pt._latest_spot(session, sym, as_of)
     if ts is None or spot is None:
@@ -394,7 +488,7 @@ def get_close_odds(
     p = _buckets(grid, surv, edges)
     labels = [f"below {edges[0]:,.0f}"] + [f"{edges[i]:,.0f} to {edges[i + 1]:,.0f}"
                                             for i in range(len(edges) - 1)] + [f"above {edges[-1]:,.0f}"]
-    return {"symbol": sym, "as_of": ts.date().isoformat(),
+    return {"symbol": sym, "as_of": ts.date().isoformat(), "book": "stored book", "live_reason": live_reason,
             "book_ts": ts.isoformat(timespec="minutes"),
             "expiry": exp.isoformat(), "spot": round(spot, 2), "centre": centre,
             "forward": round(spot, 2) if centre == "forward" else None,
@@ -503,9 +597,15 @@ def register(mcp: Any, settings: Any, session_factory: Any) -> None:  # noqa: AN
     def get_close_odds(symbol: str = "SPX", as_of: str | None = None,
                        edges: list[float] | None = None) -> dict[str, Any]:
         """Option-implied odds of where the front expiry settles, by price bucket (straddle breakevens,
-        gamma flip, 2x straddle by default; or your own ``edges``). Risk-neutral, not a forecast."""
+        gamma flip, 2x straddle by default; or your own ``edges``). In a session it prices this minute's live
+        quotes (``book`` = "live minute", ``book_time`` = when); otherwise the stored book, with ``live_reason``
+        saying why. ``as_of`` = a past day's stored book. Risk-neutral, not a forecast."""
         with session_factory() as session:
-            return globals()["get_close_odds"](session, symbol, as_of=_d(as_of), edges=edges)
+            live, err = (None, None) if as_of else fetch_json(settings, "live.json")
+            out = globals()["get_close_odds"](session, symbol, as_of=_d(as_of), edges=edges, live=live)
+            if err:
+                out["live_reason"] = f"cockpit not reachable ({err})"
+            return out
 
     @mcp.tool()
     def get_event_day_stats(symbol: str = "SPX", dates: list[str] | None = None,

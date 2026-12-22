@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -182,15 +182,124 @@ def test_bot_words() -> None:
     import discord_bot as bot
 
     assert bot.wants_list("swing", "stocks") and bot.wants_list("$SWING", "general") and not bot.wants_list("swing", "general")
-    assert not bot.wants_list("swing trade ideas", "stocks")
+    for t in ("swing NOW", "swing now", "SWING $NOW", "NOW swing", "now swing", "$swing NOW"):
+        assert bot.swing_ticker(t, "stocks") == "NOW", t
+    assert bot.swing_ticker("swing BRK-B", "stocks") == "BRK.B"
+    assert bot.swing_ticker("$swing MU", "general") == "MU" and bot.swing_ticker("swing MU", "general") is None
+    for t in ("swing", "swing trade ideas", "NOW", "swing swing"):
+        assert bot.swing_ticker(t, "stocks") is None, t
 
 
-def test_bot_reply_joins_options_and_vwap(monkeypatch) -> None:  # noqa: ANN001
+class FakeFmp:
+    """FMP through CVForge: newest bar first, like the vendor."""
+
+    daily: list = []
+    h4: list = []
+
+    def __init__(self, *a, **k) -> None:  # noqa: ANN002, ANN003
+        pass
+
+    def chain(self, symbol: str):  # noqa: ANN201
+        import pandas as pd
+
+        rows = [(e, k, kind, 0.45, 900 if (k, kind) in ((125, "call"), (105, "put")) else 100, 20)
+                for e in ("2026-12-24", "2026-12-31", "2027-01-08", "2027-01-29") for k in range(95, 140) for kind in ("call", "put")]
+        return pd.DataFrame(rows, columns=["expiration", "strike", "opt_kind", "iv", "oi", "volume"]) if symbol != "NOOPT" else pd.DataFrame()
+
+    def fmp(self, endpoint: str, params: dict) -> list:
+        rows = self.daily if "eod" in endpoint else self.h4
+        return [dict(zip(("date", "open", "high", "low", "close", "volume"), b, strict=True)) for b in rows][::-1]
+
+
+@pytest.fixture
+def live(monkeypatch, tmp_path):  # noqa: ANN001, ANN201
+    import stock_vwap as sv
+
+    from trading_intel.clients import cvforge, schwab_quotes
+    from trading_intel.report_pages import fear_kit
+
+    FakeFmp.daily, FakeFmp.h4 = uptrend_with_dip()
+    monkeypatch.setattr(cvforge, "CVForgeClient", FakeFmp)
+    pages: list = []
+    monkeypatch.setattr(fear_kit, "shoot", lambda p, out: (pages.extend(p) or [tmp_path / "x.png"], []))
+    q: dict = {}
+    monkeypatch.setattr(schwab_quotes, "get_quotes", lambda syms: {s: {"last": q["px"]} for s in syms if q})
+    return sv, q, pages
+
+
+def test_live_tile_before_the_open_uses_the_premarket_price(live) -> None:  # noqa: ANN001
+    sv, q, pages = live
+    q["px"] = 117.25
+    res = sv.card(None, "ABC", datetime(2026, 12, 21, 6, 40))
+    assert res["text"].startswith("**ABC** 117.25 · Pre-market 6:40 AM") and len(pages) == 2
+    assert "now 117.25" in pages[0][1] and "still open" not in res["text"] and "vol POC" in pages[0][1]
+    assert "3 expiries): call wall 125.00 · put wall 105.00" in res["text"] and "option levels" in pages[1][1]
+    pages.clear()
+    assert "No listed options" in sv.card(None, "NOOPT", datetime(2026, 12, 21, 6, 40))["text"] and len(pages) == 1
+    q.clear()                                                          # Schwab login expired: say it is Friday's close
+    assert "116.00 · Dec 18 close" in sv.card(None, "ABC", datetime(2026, 12, 21, 6, 40))["text"]
+    q["px"] = 11.7                                                     # ten times off = split or wrong ticker, ignored
+    assert "116.00 · Dec 18 close" in sv.card(None, "ABC", datetime(2026, 12, 21, 6, 40))["text"]
+
+
+def test_live_tile_in_the_session_moves_todays_bars(live) -> None:  # noqa: ANN001
+    sv, q, _ = live
+    day = "2026-12-21"
+    FakeFmp.h4 = [*FakeFmp.h4, [f"{day} 09:30:00", 116, 116.4, 115.5, 116.2, 4e5]]      # no daily row for today yet
+    q["px"] = 118.0
+    now = datetime(2026, 12, 21, 14, 0)
+    d, h = sv.live_bars(None, "ABC", now)
+    assert d[-1][0] == day and d[-1][4] == 116.2
+    assert sv.put_live(d, h, 118.0, now) == "Live 2:00 PM"
+    assert h[-1][0] == f"{day} 13:30" and h[-1][4] == d[-1][4] == d[-1][2] == 118.0 and h[-2][4] == 116.2
+    assert "118.00 · Live 2:00 PM" in sv.card(None, "ABC", now)["text"]
+    q.clear()                                                          # no Schwab: FMP's newest bar is the price
+    assert "116.20 · Live 2:00 PM" in sv.card(None, "ABC", now)["text"]
+    assert sv.put_live([["2026-12-24", 1, 1, 1, 1, 1]], [], 1.0, datetime(2026, 12, 24, 13, 30)) == "After hours 1:30 PM"
+
+
+def test_live_tile_says_when_fmp_has_nothing(live, monkeypatch) -> None:  # noqa: ANN001
     import discord_bot as bot
 
-    monkeypatch.setattr(bot, "have", lambda s: s == "NOW")
-    monkeypatch.setattr(bot, "make_card", lambda s: {"text": "opt", "pngs": [1, 2]})
-    monkeypatch.setattr(bot, "vwap_part", lambda s: None if s == "HELLO" else {"text": "VWAP: x", "pngs": [3]})
-    assert bot.make_reply("NOW", False) == {"text": "opt\nVWAP: x", "pngs": [1, 2, 3]}
-    assert bot.make_reply("TINY", False)["pngs"] == [3] and "no options data" in bot.make_reply("TINY", False)["text"]
-    assert bot.make_reply("HELLO", False) is None and bot.make_reply("HELLO", True)["pngs"] == []
+    sv, _, _ = live
+    FakeFmp.daily, FakeFmp.h4 = [], []
+    assert "no price bars" in sv.card(None, "ZZZZ", datetime(2026, 12, 21, 11, 0))["text"]
+
+    def boom(*a, **k):  # noqa: ANN002, ANN003, ANN202
+        raise RuntimeError("502")
+    monkeypatch.setattr(sv, "card", boom)
+    assert "did not answer" in bot.swing_card("NOW")["text"]
+
+
+def test_an_open_4_hour_bar_is_called_open() -> None:
+    from trading_intel.report_pages import vwap_card as V
+
+    daily, h4 = uptrend_with_dip()
+    assert "still open" in V.words("ABC", A.read(daily, h4), True)[1] and "still open" not in V.words("ABC", A.read(daily, h4))[1]
+
+
+def test_stock_levels_follow_the_house_rules() -> None:
+    from trading_intel.greeks.stock_levels import Leg, levels
+
+    now = datetime(2026, 12, 21, 19, 22)
+    legs = [Leg(e, float(k), cp, 0.45, 900.0 if (k, cp) in ((85, "C"), (90, "C"), (75, "P"), (70, "P")) else 200.0, 50.0)
+            for e in (date(2026, 12, 24), date(2026, 12, 31), date(2027, 1, 8), date(2027, 1, 15)) for k in range(60, 101) for cp in "CP"]
+    L = levels(legs, 78.86, now)
+    assert L.expiries == [date(2026, 12, 24), date(2026, 12, 31), date(2027, 1, 8)] and not L.fallback   # 21 days, Jan 15 is 25
+    assert (L.call_wall, L.put_wall) == (85.0, 75.0) and L.gamma_flip and L.vanna_flip and L.em > 0
+    assert abs(sum(L.by_strike.values()) - L.gex) < 1e-6 * max(1.0, abs(L.gex))
+    only_far = levels([x for x in legs if x.expiry == date(2027, 1, 15)], 78.86, now)
+    assert only_far.fallback and only_far.expiries == [date(2027, 1, 15)]
+    assert levels([], 78.86, now) is None
+    from trading_intel.report_pages import levels_card as C
+
+    html = C.page("NOW", L, "Live 2:00 PM")
+    assert "call wall 85.00" in html and "gamma flip" in html and "<script" not in html and "3 expiries" in html
+
+
+def test_lines_up_needs_1_percent_and_keeps_the_closest() -> None:
+    m = A.lines_up({"Call wall": 85.0, "Put wall": 75.0, "Gamma flip": None, "Vanna flip": 60.0},
+                   {"ytd": 84.4, "high": 85.5, "val": 74.24, "poc": 75.2, "low": None})
+    assert [(x["option"], x["line"]) for x in m] == [("Put wall", "3-month most-traded price"), ("Call wall", "52-week-high line")]
+    assert A.lines_up_text(m, n=1) == "Put wall 75.00 sits on the 3-month most-traded price 75.20."
+    assert A.lines_up({"Put wall": 75.0}, {"val": 74.24}) == [] and A.lines_up_text([]) == ""

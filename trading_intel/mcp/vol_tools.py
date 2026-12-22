@@ -36,7 +36,6 @@ Wire in server.py:
 """
 from __future__ import annotations
 
-import math
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
@@ -54,9 +53,8 @@ from trading_intel.memory.models import (
     QuoteDaily,
     VixData,
 )
-from trading_intel.mcp.tools import _iso_day, _num
-from trading_intel.prices.realized_vol import log_returns, realized_vol
-from trading_intel.timeutils import eastern_now, live_expiry_floor, same_day_years
+from trading_intel.mcp.tools import _num
+from trading_intel.timeutils import live_expiry_floor, same_day_years
 
 
 # ---------------------------------------------------------------------------
@@ -447,12 +445,10 @@ def get_color_at_spot(
     ).scalars().first()
 
     # Latest spot
-    spot_row = session.execute(
-        select(GreeksSnapshot.spot)
-        .where(GreeksSnapshot.symbol == sym, GreeksSnapshot.source == "convex")
-        .order_by(GreeksSnapshot.ts.desc())
-    ).first()
-    spot = float(spot_row[0]) if spot_row and spot_row[0] is not None else None
+    from trading_intel.market.book_spot import latest_price
+
+    got = latest_price(session, sym)
+    spot = got[0] if got else None
 
     if ts is None or spot is None:
         return {"symbol": sym, "found": False, "reason": "no oi_chain_eod or spot data"}

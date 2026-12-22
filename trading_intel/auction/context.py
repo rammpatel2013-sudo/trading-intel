@@ -69,6 +69,18 @@ def load_bars(session: Any, symbol: str, since: datetime) -> list[dict]:  # noqa
             for t, o, h, lo, c, v in session.execute(q).all() if h is not None and lo is not None]
 
 
+def load_futures(session: Any, symbol: str, since: datetime, until: datetime | None = None) -> tuple[list[dict], list[dict]]:  # noqa: ANN401
+    """(bars, rolls): ES / NQ bars with everything before a contract roll moved onto the newest contract
+    (auction/roll.py), so one futures-to-index basis is right for the whole stretch."""
+    from trading_intel.auction import profile as pf
+    from trading_intel.auction import roll
+
+    keep = lambda bs: [b for b in bs if until is None or b["ts"] <= until]  # noqa: E731
+    bars = keep(load_bars(session, symbol, since))
+    rolls = roll.find_rolls(bars, keep(load_bars(session, pf.SPECS[symbol].cash, since))) if bars else []
+    return roll.adjust(bars, rolls), rolls
+
+
 def series_stats(hist: Sequence[tuple[date, float]], live: float | None = None) -> dict | None:
     """last / 1-day change / 20-day change / where the last sits in its 20-day range (0-100) + 30 values."""
     vals = [v for _, v in hist]

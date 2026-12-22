@@ -65,6 +65,20 @@ def _forward_returns(rows: list) -> dict:
     return out
 
 
+def _closed_days(session: Session, rows: list[dict]) -> list[dict]:
+    """2026-12-21: this job runs about 17:05, the closing SPX snapshot is stored 18:10 - the day was banked with the 09:45
+    reading (12/21: net GEX 0 instead of 208.5). A day waits until its closing snapshot is in; the next run adds it."""
+    from sqlalchemy import func, select
+
+    from trading_intel.memory.models import GreeksSnapshot
+
+    last = session.execute(select(func.max(GreeksSnapshot.ts)).where(
+        GreeksSnapshot.symbol == _SYMBOL, GreeksSnapshot.source == "convex")).scalar()
+    if last is None or last.hour >= 13:
+        return rows
+    return [r for r in rows if str(r.get("date"))[:10] != last.date().isoformat()]
+
+
 def run(
     session: Session,
     settings: Settings | None = None,
@@ -85,6 +99,7 @@ def run(
         log.warning("gex_transition.no_gamma", symbol=_SYMBOL)
         return 0
 
+    gamma = _closed_days(session, gamma)
     res = compute(gamma, iv, tenor_dte=_TENOR)
     fwd = _forward_returns(res.rows)
 

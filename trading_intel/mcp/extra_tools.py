@@ -39,9 +39,6 @@ from sqlalchemy.orm import Session
 from trading_intel.config import Settings
 from trading_intel.timeutils import live_expiry_floor, same_day_years, same_front_basis
 from trading_intel.dashboard.skew_data import vix_options_today
-from trading_intel.dashboard.ticker_data import (
-    latest_snapshot,
-)
 from trading_intel.errors import ComputationError
 from trading_intel.flow.report import build_flow_report
 from trading_intel.flow.scorecard import build_scorecard
@@ -51,7 +48,6 @@ from trading_intel.memory.models import (
     DeltaFlow,
     GexRolling,
     GexTerm,
-    GreeksSnapshot,
     IndexSkewDaily,
     IvTenorSnapshot,
     OiChainEod,
@@ -110,7 +106,7 @@ def get_walls(
     ``dte <= dte_max`` from the newest ``oi_chain_eod`` snapshot. Regime
     descriptor only — never a signal (FlashAlpha rule 4).
 
-    2026-12-12 (Mithil, plan v4 D7): the official walls weigh each contract by raw OI + today's volume. The
+    2026-12-12 (Mithil, plan v4 D7): the official walls weigh each contract by raw OI (since 2026-12-21; volume no longer counts). The
     matched same-strike call/put OI version (the 11/13 D2 rule) is returned beside it as ``matched_view``;
     ``drop_matched=True`` forces that rule for the main answer.
     """
@@ -161,9 +157,11 @@ def get_walls(
     if full["matched_removed"]:
         out["matched_note"] = ("open interest held on both the call and the put at the same strike "
                                "and expiry is left out of the walls (sensitivity view, not proof of boxes)")
-    snap = latest_snapshot(session, sym)
-    spot = _num(snap.spot) if snap is not None else None
-    out["spot_source"] = "greeks_snapshot"
+    from trading_intel.market.book_spot import latest_price
+
+    got = latest_price(session, sym)       # 2026-12-21: a finished day's close, not yesterday's or the after-hours print
+    spot = got[0] if got else None
+    out["spot_source"] = f"stored {got[1]:%m/%d %H:%M}" if got else None
     # 2026-12-14 (cockpit clean-up, Mithil: walls read off a stale 7,113.7 while SPX was 7,072): during the day the
     # spot-side rule uses the price owner's live price (D18, bars_1m/price_feed) when it is under 15 minutes old.
     live = _live_spot(session, sym)
@@ -232,15 +230,11 @@ def _prev_oi_ts(session: Session, symbol: str, ts: datetime) -> datetime | None:
 
 
 def _snapshot_spot_on(session: Session, symbol: str, ts: datetime) -> float | None:
-    """Aggregate-snapshot spot for ``symbol`` on the calendar date of ``ts``."""
-    row = session.execute(
-        select(GreeksSnapshot.spot)
-        .where(GreeksSnapshot.symbol == symbol, GreeksSnapshot.source == "convex",
-               func.date(GreeksSnapshot.ts) == ts.date())
-        .order_by(GreeksSnapshot.ts.desc())
-        .limit(1)
-    ).scalar_one_or_none()
-    return _num(row) if row is not None else None
+    """The price (its close once the session is over) of ``symbol`` on the calendar date of ``ts``."""
+    from trading_intel.market.book_spot import latest_price
+
+    got = latest_price(session, symbol, ts.date())
+    return got[0] if got and got[1].date() == ts.date() else None
 
 
 def _straddle_from_oi(
@@ -311,8 +305,10 @@ def get_straddle(session: Session, symbol: str, *, dte_max: int = 400) -> dict[s
     ts = _latest_oi_ts(session, sym)
     if ts is None:
         return {"symbol": sym, "found": False, "straddle": None}
-    snap = latest_snapshot(session, sym)
-    spot = _num(snap.spot) if snap is not None else None
+    from trading_intel.market.book_spot import latest_price
+
+    got = latest_price(session, sym)
+    spot = got[0] if got else None
     if spot is None or spot <= 0:
         return {"symbol": sym, "found": False, "straddle": None, "reason": "no spot"}
 

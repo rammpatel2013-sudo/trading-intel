@@ -65,13 +65,14 @@ def slot_inputs(day: str) -> list[dict]:
     d = ARCH / day
     if not d.is_dir():
         return []
-    tiv, sbv = _versions(d, "ti"), _versions(d, "smilebeta")
+    tiv, sbv, abv = _versions(d, "ti"), _versions(d, "smilebeta"), _versions(d, "all_book")
     out = []
     for s in SLOTS:
         lp = d / f"live_{s}.json.gz"
         if lp.is_file():
             bp = d / f"book30_{s}.json.gz"   # 2026-12-17: archived from that day on (BX books); older days have none
-            out.append({"slot": s, "live": lp, "ti": _as_of(tiv, s), "sb": _as_of(sbv, s), "b30": bp if bp.is_file() else None})
+            out.append({"slot": s, "live": lp, "ti": _as_of(tiv, s), "sb": _as_of(sbv, s), "b30": bp if bp.is_file() else None,
+                        "ab": _as_of(abv, s)})   # 2026-12-21 every-expiry OI book (none before 12/22)
     return out
 
 
@@ -122,15 +123,21 @@ def replay_day(day: str, page_url: str, out_dir: Path = OUTD, browser=None) -> d
                 b30 = _gz(it["b30"]) if it.get("b30") else None
                 p.route(re.compile(r".*/book30_live\.json.*"), (lambda r: r.fulfill(status=200, content_type="application/json", body=b30)) if b30 is not None
                         else (lambda r: r.fulfill(status=404, body="")))   # no archive = no volume (never today's file)
+                ab = _gz(it["ab"]) if it.get("ab") else None
+                p.route(re.compile(r".*/all_book\.json.*"), (lambda r: r.fulfill(status=200, content_type="application/json", body=ab)) if ab is not None
+                        else (lambda r: r.fulfill(status=404, body="")))   # never today's file for an older day
                 p.route(re.compile(r".*/(readout|note)$"), lambda r: r.fulfill(status=204))   # never post replay records live
                 rec = None
                 try:
                     p.add_init_script("try{ localStorage.setItem('tab','\"map\"'); }catch(e){}")
-                    p.goto(page_url, wait_until="domcontentloaded", timeout=90000)
-                    p.wait_for_function("()=>{ const T=window.__T; return T&&T.st.live&&T.st.live.SPX&&T.st.ti&&T.st.ti.near_book&&T.SB; }", timeout=90000)
+                    p.goto(page_url, wait_until="domcontentloaded", timeout=300000)
+                    p.wait_for_function("()=>{ const T=window.__T; return T&&T.st.live&&T.st.live.SPX&&T.st.ti&&T.st.ti.near_book&&T.SB; }", timeout=300000)
                     if b30 is not None:   # the BX books need the slot's book30 loaded before the read-out
                         p.evaluate("()=>window.__T.x('tgbFetch()')")
                         p.wait_for_function("()=>!!window.__T.x('TGB.d')", timeout=30000)
+                    if ab is not None:
+                        p.evaluate("()=>window.__T.x('tgabFetch()')")
+                        p.wait_for_function("()=>!!window.__T.x('TGAB.d')", timeout=30000)
                     rec = p.evaluate("()=>window.__T.x('tgReadoutAll()')")
                 except Exception as e:
                     errs.append("load: " + str(e)[:200])
@@ -139,6 +146,7 @@ def replay_day(day: str, page_url: str, out_dir: Path = OUTD, browser=None) -> d
                 row = {"slot": f"{int(it['slot'][:2])}:{it['slot'][2:]}", "replay": RULE, "live_file": it["live"].name,
                        "ti_file": it["ti"].name if it["ti"] else None, "sb_file": it["sb"].name if it["sb"] else None,
                        "b30_file": it["b30"].name if it.get("b30") else None,
+                       "ab_file": it["ab"].name if it.get("ab") else None,
                        "stale": stale, "errors": errs[:5]}
                 if rec:
                     rec.update(row)

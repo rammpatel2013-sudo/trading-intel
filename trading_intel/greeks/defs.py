@@ -14,7 +14,7 @@ Loaders that need the DB (the live rate) live at the bottom and are the ONE plac
     D5  exposures                 GEX $bn per 1%, VEX $bn per vol pt, CHEX $bn per calendar day
     D6  flip_scan                 every crossing; official = nearest inside 3 expected moves (strike-step + linear);
                                   fine grid + Brent as diagnostics; quality line per crossing; edge flag
-    D7  walls                     official = raw OI + today's volume; matched-OI version beside it
+    D7  walls                     official = raw OI (live 0DTE: + today's volume); matched-OI version beside it
     D8  atm_iv_at_forward / iv_at_horizon   call/put pair at the forward; total-variance interpolation
     D9  realized_vol              sample stdev of log returns x sqrt(252), decimal
     D10 book_expiries             0dte / next / week (to Friday) / month (to the monthly expiry) / all
@@ -435,10 +435,11 @@ def max_abs_level(book: Book, step: float, em: float, n_em: float = 3.0) -> dict
 
 
 # ===================================================================== D7 walls
-def walls(strike, cp, oi, volume, gamma, S, mult=DEFAULT_MULTIPLIER, expiry=None) -> dict[str, dict]:
+def walls(strike, cp, oi, volume, gamma, S, mult=DEFAULT_MULTIPLIER, expiry=None,
+          basis: str = "oi") -> dict[str, dict]:
     """D7 (Mithil 12/12). THE wall rule lives in ``trading_intel/greeks/wall_def.py`` (its owner since 12/11, used by
     get_walls, exposure, compute_walls, compass, focus, skew walls, wall conviction, EM-break, oi_chain_daily SQL);
-    this is the array form of it. Official = raw OI + today's volume; beside it the matched same-strike call/put OI
+    this is the array form of it. Official = raw OI (Mithil 12/21; volume counts only in the live 0DTE book); beside it the matched same-strike call/put OI
     view (a sensitivity view, NOT proof of boxes). Call wall at/above spot, put wall at/below, each side on its own."""
     from trading_intel.greeks import wall_def
 
@@ -448,11 +449,11 @@ def walls(strike, cp, oi, volume, gamma, S, mult=DEFAULT_MULTIPLIER, expiry=None
     g = np.nan_to_num(np.asarray(gamma, float))
     exps = list(expiry) if expiry is not None else [None] * len(k)
     raw = [wall_def.Raw(e, kk, c, gg * o, o, v, gg) for e, kk, c, o, v, gg in zip(exps, k, cp, oi, vol, g)]
-    res = wall_def.walls_from_rows(raw, spot=S)
+    res = wall_def.walls_from_rows(raw, spot=S, basis=basis)
     mv = res.get("matched_view") or {}
     return {"official": {"call_wall": res["call_wall"], "put_wall": res["put_wall"]},
             "matched_removed": {"call_wall": mv.get("call_wall"), "put_wall": mv.get("put_wall")},
-            "basis": wall_def.BASIS, "alt": wall_def.ALT}
+            "basis": wall_def.BASES[basis], "alt": wall_def.ALT}
 
 
 # ===================================================================== D8 ATM IV / horizon IV

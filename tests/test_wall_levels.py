@@ -37,11 +37,11 @@ def test_walls_stored_per_window_and_boxed_strike_ignored(session):
     assert wl.run(session) == 2          # no expiry inside 7 days -> no 0 / 7 rows (never a made-up wall)
     by = {r.dte_max: r for r in session.query(WallLevel).all()}
     assert set(by) == {30, 60}
-    # 2026-12-12: official = raw OI (+ volume): the 7000 put pile is the put wall; the matched view keeps 6900
+    # 2026-12-12: official = raw OI: the 7000 put pile is the put wall; the matched view keeps 6900
     assert by[30].call_wall == 7100 and by[30].put_wall == 7000
     assert by[30].call_wall != by[30].put_wall
     assert by[30].matched_call_wall == 7100 and by[30].matched_put_wall == 6900
-    assert by[30].matched_oi_removed == 2 * 437126 and by[30].basis.startswith("raw OI")
+    assert by[30].matched_oi_removed == 2 * 437126 and by[30].basis == "raw open interest"
     assert all(r.book == "eod" and r.spot == 7044.38 for r in by.values())
 
     got = wl.load_walls(session, "spx", dte_max=30)

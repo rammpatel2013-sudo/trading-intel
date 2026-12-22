@@ -205,7 +205,7 @@ def test_walls_official_raw_oi_plus_volume_and_matched_view():
     w = D.walls(ks, cp, oi, vol, gam, S=100.0)
     assert w["official"] == {"call_wall": 100, "put_wall": 100}
     assert w["matched_removed"] == {"call_wall": 105, "put_wall": 95}
-    assert w["basis"].startswith("raw OI + today")
+    assert w["basis"] == "raw open interest"
 
 
 def test_walls_never_net_and_spot_side():

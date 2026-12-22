@@ -28,7 +28,9 @@ the test cockpit (:8898) behind an Old/New toggle first.
   1e-9 when F = S·e^{rT}.
 - **D5 exposures** — `weight(oi, volume, basis)`, `exposures(S, greeks, w, cp, mult)`.
   GEX $bn per 1% move, VEX $bn per vol point, CHEX $bn per calendar day.
-  Basis "activity" = prior-close OI + today's volume (the map's official basis). It is a house proxy, NOT observed
+  Basis "activity" = prior-close OI + today's volume (the map's own basis). 2026-12-21: `sd_levels` uses
+  it for the live `0dte` and `week` books (each expiry's own volume); `0dte_oi`, `week_oi`, `month` and `all` weigh open
+  interest alone, so a flip can be read for either basis button and `all` never moves on volume. It is a house proxy, NOT observed
   dealer inventory; calls +, puts − is an assumption ("modeled gamma").
 - **D6 flip** — `flip_scan(book, step, em, kind)`: every crossing; official = nearest to spot inside 3 expected
   moves, strike-step grid + straight-line interpolation (the map's method). Fine grid + Brent are diagnostics.
@@ -40,7 +42,9 @@ the test cockpit (:8898) behind an Old/New toggle first.
   every-expiry pull and again at 08:35 (SPX, SPY, QQQ); open interest only; `all` = every listed expiry. MCP:
   `get_house_levels`. Always name the book with a flip. The 0DTE card, two-books card, `get_exposure_by_strike`,
   `get_close_odds`, `get_cockpit_live` and `get_gamma_by_tenor` read it; none sums its own flip to show.
-- **D7 walls** — owner `trading_intel/greeks/wall_def.py` (`walls_from_rows`; `defs.walls` is its array form; `oi_chain_daily` holds the SQL twin, kept equal by `tests/test_wall_def.py`): official = raw OI + today's volume; the matched
+- **D7 walls** — owner `trading_intel/greeks/wall_def.py` (`walls_from_rows`; `defs.walls` is its array form; `oi_chain_daily` holds the SQL twin, kept equal by `tests/test_wall_def.py`): official = raw OI (Mithil 2026-12-21: walls and
+  flips do not move on volume). Today's volume counts in the live 0DTE book only (`basis="oiv"`), and can be shown alone
+  beside it (`"vol"`). The matched
   same-strike call/put OI version is shown beside it (a sensitivity view, not proof of boxes). Call wall at or
   above spot, put wall at or below, each side ranked on its own, ties to the nearer strike.
 - **D8 ATM IV** — `atm_iv_at_forward` (one expiry, call/put pair at K = F), `iv_at_horizon` (total-variance

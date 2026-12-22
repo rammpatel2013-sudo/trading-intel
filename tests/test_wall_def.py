@@ -31,20 +31,23 @@ def _raw(book=BOOK):
 
 
 def test_official_keeps_matched_oi_and_the_matched_view_sits_beside_it():
-    # 2026-12-12 (plan v4 D7): official = raw OI + today's volume; the 12/11 matched-OI rule is the side view.
+    # 2026-12-12 (plan v4 D7): official = raw OI (2026-12-21: no volume); the 12/11 matched-OI rule is the side view.
     res = wall_def.walls_from_rows(wall_def.filter_dte(_raw(), DAY, 60), spot=SPOT)
     assert res["call_wall"] != res["put_wall"]
     assert res["call_wall"] >= SPOT and res["put_wall"] <= SPOT       # spot-side rule still on
     assert res["put_wall"] == 7000 and res["matched_oi_removed"] == 0 # 7000 P pile counts now
     mv = res["matched_view"]
     assert mv["put_wall"] == 6900 and mv["matched_oi_removed"] == 2 * 437126
-    assert res["basis"].startswith("raw OI + today")
+    assert res["basis"] == "raw open interest"
 
 
-def test_volume_adds_to_the_wall():
+def test_volume_moves_only_the_live_0dte_wall():
+    """2026-12-21 (Mithil): walls follow OI; today's volume counts only when the 0DTE caller asks for it."""
     raw = [wall_def.Raw(EXP, 7100, "C", 100.0, 10000), wall_def.Raw(EXP, 7200, "C", 90.0, 10000, volume=3000),
            wall_def.Raw(EXP, 7300, "C", 0.0, 0, volume=5000, gamma=0.02)]
-    res = wall_def.walls_from_rows(raw, spot=SPOT)
+    assert wall_def.walls_from_rows(raw, spot=SPOT)["call_wall"] == 7100
+    assert wall_def.walls_from_rows(raw, spot=SPOT, basis="vol")["call_wall"] == 7300
+    res = wall_def.walls_from_rows(raw, spot=SPOT, basis="oiv")
     assert res["call_wall"] == 7200                                   # 90 x 13k/10k = 117 beats 100
     assert {r["strike"]: r["gxoi"] for r in res["call_top_strikes"]}[7300] == 100.0   # no OI: own gamma x volume
 

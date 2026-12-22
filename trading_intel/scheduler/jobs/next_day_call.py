@@ -83,7 +83,7 @@ def auction_today(session: Any, mkt: str, day: date) -> tuple[list[dict], dict |
     from trading_intel.auction import structure as st
 
     spec = pf.SPECS[mkt]
-    bars = cx.load_bars(session, mkt, datetime.combine(day - timedelta(days=45), time(0)))
+    bars, _ = cx.load_futures(session, mkt, datetime.combine(day - timedelta(days=45), time(0)))
     rows = [r for r in pf.daily_rows(bars, spec) if r["day"] <= day.isoformat()]
     if not rows or rows[-1]["day"] != day.isoformat():
         return [], None
@@ -286,6 +286,19 @@ def save(res: dict, out_dir: Path | None = None) -> Path:
     return p
 
 
+def bank_bars(session: Any, settings: Any) -> None:  # noqa: ANN401
+    """2026-12-21: today's SPX / NDX / ES / NQ 15-minute bars first. They were only stored at 19:06 by day_loop, after
+    this job (19:01), and the daily index bar comes the next day - so no evening run ever had today's session."""
+    try:
+        from trading_intel.clients.cvforge import CVForgeClient
+        from trading_intel.scheduler.jobs import futures_bars
+
+        futures_bars.bank(session, CVForgeClient(settings, timeout=60.0), days=3)
+    except Exception as exc:  # noqa: BLE001 - the call is still made from what is stored
+        session.rollback()
+        log.warning("next_day_call.bars_failed", error=str(exc)[:160])
+
+
 def main(argv: list[str] | None = None) -> int:
     from trading_intel.config import get_settings
     from trading_intel.memory.db import make_session_factory
@@ -299,6 +312,8 @@ def main(argv: list[str] | None = None) -> int:
     st = get_settings()
     day = date.fromisoformat(a.date) if a.date else eastern_now().date()
     with make_session_factory(st)() as s:
+        if not a.dry:
+            bank_bars(s, st)
         for g in grade_open(s, day, dry=a.dry):
             print("graded", g["symbol"], g["day"], "size_right", g["size_right"], "dir_right", g["dir_right"])
         if a.grade_only:

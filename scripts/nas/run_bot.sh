@@ -28,6 +28,7 @@ start() {
     "$DOCKER" rm -f "$NAME" >/dev/null 2>&1 || true
     "$DOCKER" run -d --restart unless-stopped --name "$NAME" --network "$NETWORK" \
         -v "${ENV_FILE}:/app/.env" \
+        -v "${REPO_DIR}/secrets:/app/secrets" \
         -v "${REPO_DIR}/scripts:/app/scripts" \
         -v "${REPO_DIR}/reports:/app/reports" \
         -e "PYTHONPATH=/app" -e "PYTHONUNBUFFERED=1" \

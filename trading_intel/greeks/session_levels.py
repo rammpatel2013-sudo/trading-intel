@@ -41,6 +41,9 @@ log = structlog.get_logger(__name__)
 
 SYMBOLS = ("SPX", "SPY", "QQQ")
 BOOKS = ("0dte", "week", "month", "all")
+LIVE_OI = ("0dte_oi", "week_oi")      # 2026-12-21: the same expiries on open interest only, beside the live-volume rows
+LIVE_SOURCE = ("stored live minute (0dte and week = OI + today's volume of their expiries; 0dte_oi, week_oi, month and "
+               "all = open interest only)")
 SUFFIX = "_n"
 FULL = ("cvx_full", "cvx_full_set")
 STEP = {"SPX": 5.0, "SPY": 1.0, "QQQ": 1.0}
@@ -167,13 +170,18 @@ def _vendor_smile(rows: Iterable[dict[str, Any]]) -> tuple[np.ndarray, np.ndarra
     return ks, np.array([float(np.mean(by[k])) for k in ks])
 
 
-def _open_shift(smiles: dict, spot: float, priced_at: datetime, serves: date, curve: D.RateCurve) -> float:
+def _quote_shift(smiles: dict, spot: float, priced_at: datetime, serves: date, curve: D.RateCurve,
+                 symbol: str) -> float:
     """2026-12-21: before the open the quotes already carry the overnight move while ``spot`` is still the prior close.
     A forward / spot ratio then holds the gap, not only the carry, and the flip came out wrong by the whole gap (36
     mornings 10/26-12/18: median 35 SPX points, worst 176). The nearest expiry's own forward tells the move; every
-    forward is put back on the prior close. In the session quotes and spot are from the same minute: no shift."""
-    if priced_at.time() >= time(9, 30):
+    forward is put back on the prior close. In the session quotes and spot are from the same minute: no shift.
+    2026-12-21 (audit): the SPX close chain needs it too - SPX options quote to 16:15 while the index stops at 16:00
+    (12/17: quotes at 7,183, index close 7,194), so its forwards are put back on the 16:00 close the same way."""
+    if time(9, 30) <= priced_at.time() < time(16, 0):
         return 1.0
+    if priced_at.time() >= time(16, 0) and symbol != "SPX":
+        return 1.0                       # SPY / QQQ: their close is read at 16:14, with the quotes (a shift would eat the dividend)
     fr = cb.front(smiles, serves)
     if fr is None or not fr.forward or abs(fr.forward / spot - 1.0) > 2 * SPOT_TOL:
         return 1.0
@@ -182,7 +190,7 @@ def _open_shift(smiles: dict, spot: float, priced_at: datetime, serves: date, cu
 
 def price_legs(rows: list[dict[str, Any]], spot: float, priced_at: datetime, serves: date,
                curve: D.RateCurve = D.LAST_RESORT, late: tuple[date, float] | None = None,
-               ) -> tuple[dict[tuple[date, bool], list[tuple]], list[tuple[float, float]], int]:
+               symbol: str = "") -> tuple[dict[tuple[date, bool], list[tuple]], list[tuple[float, float]], int]:
     """The ONE pricing of a stored chain: {(expiry, AM?): [(strikes, years, IVs, C / P, OI, forwards, rates)]}, the
     ATM term structure and how many expiries fell back to the vendor IV. ``late`` = (day, spot then): expiries after
     that day were quoted when spot was there (the 09:45 card adds the 08:35 far expiries)."""
@@ -193,7 +201,7 @@ def price_legs(rows: list[dict[str, Any]], spot: float, priced_at: datetime, ser
     for r in rows:
         by_exp.setdefault((r["expiry"], str(r.get("source") or "").endswith("_set")), []).append(r)
     smiles = cb.build_smiles(rows, priced_at)
-    shift = _open_shift(smiles, spot, priced_at, serves, curve)
+    shift = _quote_shift(smiles, spot, priced_at, serves, curve, symbol.upper())
     for (exp, am), sm in smiles.items():
         if exp < serves or (am and exp <= serves):       # AM contracts settling at this session's open carry no hedge
             continue
@@ -240,18 +248,18 @@ def next_book(session: Any, symbol: str, as_of: date | None = None) -> dict[str,
     if not spot:
         return None
     legs, _terms, _n = price_legs(chain_rows(session, ref), float(spot), ref.priced_at, ref.session,
-                                  curve_on(session, ref.priced_at.date()))
+                                  curve_on(session, ref.priced_at.date()), symbol=symbol)
     df = legs_frame(legs)
     return None if df.empty else {"ts": ref.priced_at, "spot": float(spot), "chain": df}
 
 
 def price_books(rows: list[dict[str, Any]], spot: float, priced_at: datetime, serves: date, step: float,
                 curve: D.RateCurve = D.LAST_RESORT, keep: dict[str, D.Book] | None = None,
-                late: tuple[date, float] | None = None) -> dict[str, dict[str, Any]]:
+                late: tuple[date, float] | None = None, symbol: str = "") -> dict[str, dict[str, Any]]:
     """The calculation (pure). rows = expiry, strike, cp, oi, bid, ask, source, iv. {book: numbers}. ``keep`` (a dict)
     receives the priced books, for a caller that also needs gamma at other prices (the 0DTE card). ``late``: see
     price_legs."""
-    legs, terms, used_vendor = price_legs(rows, spot, priced_at, serves, curve, late)
+    legs, terms, used_vendor = price_legs(rows, spot, priced_at, serves, curve, late, symbol)
     out: dict[str, dict[str, Any]] = {}
     pick_at = datetime.combine(serves, time(9, 30))      # which expiries belong to a book: seen from the session's open
     exps = [(e, "AM" if am else "PM") for e, am in legs]
@@ -292,7 +300,7 @@ def rows_for(session: Any, symbol: str, as_of: date | None = None) -> list[dict[
         log.warning("session_levels.no_spot", symbol=ref.symbol, ts=ref.ts.isoformat())
         return []
     got = price_books(chain_rows(session, ref), float(spot), ref.priced_at, ref.session, step_for(ref.symbol, spot),
-                      curve_on(session, ref.priced_at.date()))
+                      curve_on(session, ref.priced_at.date()), symbol=ref.symbol)
     out = []
     for bk, r in got.items():
         note = f"for {ref.session.isoformat()}; {ref.label}; expiries to {r.pop('last_expiry').isoformat()}"
@@ -339,7 +347,7 @@ def _shape(rows: dict[str, dict[str, Any]], source: str) -> dict[str, Any]:
     first = next(iter(rows.values()))
     spot = first["spot"]
     books = {}
-    for bk in BOOKS:
+    for bk in (*BOOKS, *LIVE_OI):
         r = rows.get(bk)
         if r is None:
             continue
@@ -373,12 +381,12 @@ def read(session: Any, symbol: str, *, now: datetime | None = None,  # noqa: ANN
     try:
         if as_of is None:
             now = _naive(now or eastern_now())
-            q = select(L).where(L.symbol == sym, L.book.in_(BOOKS), L.ts > now - timedelta(minutes=LIVE_MAX_AGE_MIN),
-                                L.ts <= now + timedelta(minutes=1)).order_by(L.ts.desc()).limit(len(BOOKS))
+            q = select(L).where(L.symbol == sym, L.book.in_((*BOOKS, *LIVE_OI)), L.ts > now - timedelta(minutes=LIVE_MAX_AGE_MIN),
+                                L.ts <= now + timedelta(minutes=1)).order_by(L.ts.desc()).limit(len(BOOKS) + len(LIVE_OI))
             live = list(session.execute(q).scalars())
             if live and now.time() < D.session_close(now.date()):
                 rows = {r.book: {c: getattr(r, c) for c in cols} for r in live if r.ts == live[0].ts}
-                return {"symbol": sym, **_shape(rows, "stored live minute (OI + today's volume)")}
+                return {"symbol": sym, **_shape(rows, LIVE_SOURCE)}
         ref = newest_chain(session, sym, as_of)
         if ref is None:
             return {"symbol": sym, "found": False, "reason": "no stored option chain"}

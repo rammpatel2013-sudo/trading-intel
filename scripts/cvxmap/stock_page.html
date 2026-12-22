@@ -68,7 +68,7 @@ button,input{font:inherit;color:inherit}
 svg text{font-family:var(--font);font-size:13px;fill:var(--faint);paint-order:stroke;stroke:var(--pane);stroke-width:4px}
 .key{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:13px;color:var(--mute);margin-bottom:4px}
 .key i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:4px;vertical-align:middle}
-.pPrice{--h:540px}.pStr{--h:500px}.pBuild,.pSkew,.pFlow{--h:290px}
+.pGD{--h:560px}.pPrice{--h:540px}.pStr{--h:500px}.pBuild,.pSkew,.pFlow{--h:290px}
 /* 2026-12-20 Today + tomorrow (Bullflow-style day view, nightly from stock_day.py) */
 .pDay{grid-column:1/-1}.pDay #fDay{--h:470px}.pDay #fPrem{--h:180px}
 .dayg{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(320px,1fr);gap:12px;align-items:start}
@@ -124,7 +124,7 @@ body.zoom #veil{display:block}
 .dots i{width:11px;height:11px;border-radius:3px;background:#ffffff14;display:block}
 .dots i.on{background:var(--alert)}
 @media (max-width:980px){#stock{grid-template-columns:minmax(0,1fr);padding:0 8px 18px;gap:10px}.col{display:contents}
-  .pPrice{order:1;--h:420px}.pMap{order:2}.pStr{order:3;--h:440px}.pBuild{order:4}.pSkew{order:5}.pFlow{order:6}.pAI{order:7}.pBuild,.pSkew,.pFlow{--h:250px}
+  .pPrice{order:1;--h:420px}.pGD{order:1;--h:520px}.pMap{order:2}.pStr{order:3;--h:440px}.pBuild{order:4}.pSkew{order:5}.pFlow{order:6}.pAI{order:7}.pBuild,.pSkew,.pFlow{--h:250px}
   .hero .nm,.hero .px{font-size:26px}.tile{padding:3px 9px}.tile b{font-size:15px}.sim{margin-left:0}}
 @media (max-width:480px){.mom{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.mom .card:last-child{grid-column:1/-1}.lad .r{grid-template-columns:5px minmax(0,1fr) 64px 58px;gap:7px;font-size:14.5px}}
 </style>
@@ -147,6 +147,9 @@ body.zoom #veil{display:block}
     <div class="hd"><div class="tg" id="ovl"></div></div>
     <div class="key" id="pKey"></div>
     <div class="fig" id="fPrice"></div></section>
+  <section class="pane pGD" id="pGD" style="display:none"><h2>GEX and dark pool</h2><div class="sub" id="gdSay" style="font-size:16px;color:var(--ink)"></div>
+    <div class="key"><span><i style="background:var(--good);height:10px"></i>GEX above zero (moves stay smaller)</span><span><i style="background:var(--bad);height:10px"></i>below zero (moves get bigger)</span><span><i style="background:var(--spot)"></i>price</span><span><i style="background:#8C7BD8;height:10px"></i>dark pool buying volume</span><span><i style="background:var(--flip)"></i>dark pool buy share</span><span><i style="background:#ffffff30;height:10px"></i>usual range (9 days in 10)</span><span>E = option expiration</span></div>
+    <div class="fig" id="fGD"></div><div class="note" id="gdNote"></div></section>
   <section class="pane pBuild"><h2>New option positions each day</h2><div class="sub">Calls added above the line, puts below. Bottom strip = dealer gamma: green long, red short.</div><div class="fig" id="fBuild"></div></section>
   <section class="pane pSkew"><h2>Skew and implied volatility</h2><div class="key"><span><i style="background:var(--spot)"></i>30-day IV %</span><span><i style="background:var(--flip)"></i>30-day skew pts (higher = puts richer)</span></div><div class="fig" id="fSkew"></div><div class="note" id="skNote"></div></section>
   <section class="pane pFlow"><div class="hd"><div class="tg" id="fTab"><button data-t="flow" aria-pressed="true">Options flow</button><button data-t="un" aria-pressed="false">Unusual contracts</button></div></div>
@@ -380,6 +383,36 @@ function drawSkew(){
   const fi=rows.findIndex(r=>r[F.sk]!=null);$("skNote").textContent=fi<0?"Clean skew not stored yet for this window; the build fills a full year.":`Clean skew starts ${md(rows[fi][0])}; the build fills a full year.`;
   f.s._pick=mx=>{const k=Math.floor((mx-f.pad.l)/(f.W-f.pad.l-f.pad.r)*n);setCurByDate(rows[Math.max(0,Math.min(n-1,k))][0]);};
 }
+/* 2026-12-21 GEX + dark pool (trading_intel/market/gex_dark.py): d = [day, GEX $M per 1%, short volume M, share] */
+const gM=v=>(v<0?"−":"+")+"$"+(Math.abs(v)>=1000?(Math.abs(v)/1000).toFixed(1)+"B":Math.abs(v)>=10?Math.round(Math.abs(v))+"M":Math.abs(v).toFixed(1)+"M");
+function drawGD(){
+  const G=DET.gd,P=$("pGD");if(!G||!G.d||!G.d.length){P.style.display="none";return;}P.style.display="flex";$("gdSay").textContent=G.say;
+  const st=spanStart(Math.max(SPAN,31));let d=G.d.filter(r=>r[0]>=st);if(d.length<22)d=G.d.slice(-22);
+  const f=frame($("fGD"),{l:62,r:52,t:0,b:22}),n=d.length,iw=f.W-f.pad.l-f.pad.r,X=i=>f.pad.l+(i+.5)*iw/n,bw=Math.max(1.5,iw/n*.72),R=f.W-f.pad.r,H=f.H-f.pad.b;
+  const A=[22,H*.30],B=[H*.30+34,H*.68],C=[H*.68+46,H],px={};(DET.bars||[]).forEach(b=>px[b[0]]=b[4]);let g="";
+  const T=(y,t)=>`<text x="${f.pad.l}" y="${y-8}" style="fill:var(--ink);font-size:14px;font-weight:600">${t}</text>`,ax=(x,y,t,a,c)=>`<text x="${x}" y="${y+4}" text-anchor="${a}"${c?` style="fill:${c}"`:""}>${t}</text>`,ln=(y,c)=>`<line x1="${f.pad.l}" x2="${R}" y1="${y}" y2="${y}" stroke="${c}"/>`;
+  d.forEach((r,i)=>{if(G.x.includes(r[0]))g+=`<line x1="${X(i)}" x2="${X(i)}" y1="${A[0]}" y2="${H}" stroke="#ffffff26" stroke-dasharray="2 4"/><text x="${X(i)}" y="${B[1]+15}" text-anchor="middle" style="fill:var(--mute);font-weight:700">E</text>`;});
+  /* 1 GEX */
+  const gv=d.map(r=>r[1]).filter(v=>v!=null);g+=T(A[0],"GEX, $ dealers trade per 1% move");
+  if(gv.length){const lo=Math.min(0,...gv,...(G.gb?[G.gb[0]]:[])),hi=Math.max(0,...gv,...(G.gb?[G.gb[2]]:[])),Y=yS(lo,hi,A[1],{t:A[0],b:0},.04);
+    if(G.gb)g+=`<rect x="${f.pad.l}" width="${iw}" y="${Y(G.gb[2])}" height="${Y(G.gb[0])-Y(G.gb[2])}" fill="#ffffff14"/>`;
+    [lo,0,hi].filter((v,i,a)=>a.indexOf(v)===i&&(v===0||Math.abs(Y(v)-Y(0))>14)).forEach(v=>g+=ln(Y(v),v?"#16264380":"#ffffff55")+ax(f.pad.l-6,Y(v),v?gM(v):"0","end"));
+    d.forEach((r,i)=>{if(r[1]!=null)g+=`<rect x="${X(i)-bw/2}" width="${bw}" y="${Math.min(Y(0),Y(r[1]))}" height="${Math.max(1.5,Math.abs(Y(r[1])-Y(0)))}" fill="${r[1]>=0?"var(--good)":"var(--bad)"}"/>`;});
+    const k=d.findIndex(r=>r[1]!=null);if(k>n*.15)g+=`<text x="${(f.pad.l+X(k))/2}" y="${(A[0]+A[1])/2+4}" text-anchor="middle" style="fill:var(--mute)">stored from ${md(d[k][0])}</text>`;
+  }else g+=`<text x="${f.pad.l}" y="${A[0]+30}">No closing GEX stored for this stock.</text>`;
+  /* 2 price over dark pool volume */
+  g+=T(B[0],"Price and dark pool buying volume");const vv=d.map(r=>r[2]).filter(v=>v!=null),pv=d.map(r=>px[r[0]]).filter(v=>v!=null);
+  if(vv.length){const m=Math.max(...vv),Y=yS(0,m*1.02,B[1],{t:B[0],b:0},0);d.forEach((r,i)=>{if(r[2]!=null)g+=`<rect x="${X(i)-bw/2}" width="${bw}" y="${Y(r[2])}" height="${B[1]-Y(r[2])}" fill="#8C7BD8" opacity=".75"/>`;});g+=ax(R+5,Y(m),(m>=10?Math.round(m):m.toPrecision(2))+"M","start","#B3A6EE")+ax(R+5,B[1]-4,"0","start","#B3A6EE");}
+  if(pv.length){const Y=yS(Math.min(...pv),Math.max(...pv),B[1],{t:B[0],b:0},.08);ticks(Y.lo,Y.hi,3).forEach(v=>g+=ax(f.pad.l-6,Y(v),v,"end"));let p="";d.forEach((r,i)=>{const v=px[r[0]];if(v!=null)p+=(p?"L":"M")+X(i)+","+Y(v);});g+=`<path d="${p}" fill="none" stroke="var(--pane)" stroke-width="6"/><path d="${p}" fill="none" stroke="var(--spot)" stroke-width="2.5"/>`;}
+  /* 3 dark pool share against its own year */
+  g+=T(C[0],"Dark pool buy share");const sv=d.map(r=>r[3]).filter(v=>v!=null);
+  if(sv.length){const Y=yS(Math.min(...sv,G.sb?G.sb[0]:1),Math.max(...sv,G.sb?G.sb[2]:0),C[1],{t:C[0],b:0},.08);
+    if(G.sb){g+=`<rect x="${f.pad.l}" width="${iw}" y="${Y(G.sb[2])}" height="${Y(G.sb[0])-Y(G.sb[2])}" fill="#ffffff14"/>`+ln(Y(G.sb[1]),"#ffffff55")+ax(R+5,Y(G.sb[1]),"usual","start");G.sb.forEach(v=>g+=ax(f.pad.l-6,Y(v),Math.round(v*100)+"%","end"));}
+    let p="";d.forEach((r,i)=>{if(r[3]!=null)p+=(p?"L":"M")+X(i)+","+Y(r[3]);});g+=`<path d="${p}" fill="none" stroke="var(--flip)" stroke-width="2"/>`;d.forEach((r,i)=>{if(r[3]!=null&&G.sb&&(r[3]>G.sb[2]||r[3]<G.sb[0]))g+=`<circle cx="${X(i)}" cy="${Y(r[3])}" r="4" fill="var(--flip)"/>`;});}
+  g+=xAxisR(d,X,f);const i=curRow(d);if(i>=0){const r=d[i],p=px[r[0]];g+=`<line x1="${X(i)}" x2="${X(i)}" y1="${A[0]}" y2="${H}" stroke="#ffffff88" stroke-dasharray="3 3"/>`;tip(f.el,`<b>${r[0]}</b>${G.x.includes(r[0])?" · expiration":""}<br>GEX ${r[1]==null?"not stored":gM(r[1])}<br>Price ${p==null?"–":p}<br>Dark pool buying ${r[2]==null?"–":r[2]+"M shares"}<br>Buy share ${r[3]==null?"–":Math.round(r[3]*100)+"%"}`,X(i));}else tip(f.el);f.s.innerHTML=g;
+  $("gdNote").textContent=(G.gb?"":`GEX usual range shows after ${G.min} days, ${G.ng} stored so far. `)+"Dark pool = FINRA off-exchange short volume, a stand-in for buying, not proof. On its own it did not pick better stocks in our test. Idea: Signal Sigma charts, our data.";
+  f.s._pick=mx=>{const k=Math.floor((mx-f.pad.l)/iw*n);setCurByDate(d[Math.max(0,Math.min(n-1,k))][0]);};
+}
 function drawFlow(){
   const el=$("fFlow");if($("flowBox").style.display==="none")return;const rows=rowsWin(22,60),f=frame(el,{l:52,r:30,t:6,b:22}),n=rows.length;if(!n||!rows.some(r=>r[F.cn]!=null||r[F.dk]!=null)){NODATA(f,"No option tape or dark pool data stored for this stock.");return;}
   const mxv=Math.max(1,...rows.map(r=>Math.max(r[F.cn]||0,r[F.pn]||0))),Y=yS(0,mxv,f.H,f.pad,0),X=i=>f.pad.l+(i+.5)*(f.W-f.pad.l-f.pad.r)/n,bw=Math.max(1.5,(f.W-f.pad.l-f.pad.r)/n*.38);let g="";
@@ -471,7 +504,7 @@ function drawDay(){const P=$("pDay");if(!DAY||!DAY.bars||!DAY.bars.length){P.sty
     +`<table class="heat"><tr><th>Strike</th>${H.exp.map(e=>`<th>${md(e)}</th>`).join("")}</tr>`
     +H.k.map((k,i)=>`<tr class="${i===ni?"near":""}"><td class="k">${fmt(k,k%1?1:0)}</td>${H.g[i].map((v,j)=>{if(v==null)return"<td></td>";const a=.12+.7*Math.min(Math.abs(v)/mxg,1),col=v>=0?`rgba(63,208,176,${a})`:`rgba(255,107,90,${a})`,ch=H.chg[i][j];
       return `<td style="background:${col}">${fK(v)}${ch!=null?`<small>${ch>0?"↑":"↓"}${fmt(Math.abs(ch),0)}%</small>`:""}</td>`;}).join("")}</tr>`).join("")+`</table>`;}
-function drawAll(){if(VIEW!=="stock"||!DET)return;drawDay();drawPrice();drawStr();drawTech();drawBuild();drawSkew();drawFlow();}
+function drawAll(){if(VIEW!=="stock"||!DET)return;drawDay();drawPrice();drawGD();drawStr();drawTech();drawBuild();drawSkew();drawFlow();}
 const HAVE=new Set();
 async function getDet(s){if(!HAVE.has(s))return null;if(!FILES[s])FILES[s]=fetch(`stock/${s}.json`,{cache:"no-cache"}).then(r=>{if(!r.ok)throw new Error(r.status);return r.json();});return FILES[s];}
 async function openStock(s){s=(s||"").toUpperCase();if(!HAVE.has(s)){$("findBox").value="";$("findBox").placeholder=s+": no options data";return;}SYM=s;CUR=null;CURDATE=null;document.querySelectorAll(".tip").forEach(t=>t.hidden=true);setView("stock");$("strip").innerHTML=`<span class="nm">${esc(s)}</span><span class="note">loading…</span>`;try{DET=await getDet(s);}catch(e){$("strip").innerHTML=`<span class="nm">${esc(s)}</span><span class="note">could not load: ${esc(e.message)}</span>`;return;}DAY=await getDay(s);DET&&strip();drawUn();drawAI();drawChecks();drawAll();try{location.hash="stock-"+s;}catch(e){}}
@@ -500,7 +533,7 @@ $("sHead").addEventListener("click",e=>{const th=e.target.closest("th");if(!th)r
 $("sBody").addEventListener("click",e=>{const tr=e.target.closest("tr");if(tr)openStock(tr.dataset.s);});
 $("sq").addEventListener("input",()=>{SHOW=60;renderScreen();});
 $("more").onclick=()=>{SHOW+=60;renderScreen();};
-const ro=new ResizeObserver(()=>drawAll());["fPrice","fStr","fBuild","fSkew","fFlow","fDay","fPrem"].forEach(id=>ro.observe($(id)));
+const ro=new ResizeObserver(()=>drawAll());["fPrice","fGD","fStr","fBuild","fSkew","fFlow","fDay","fPrem"].forEach(id=>ro.observe($(id)));
 window.addEventListener("hashchange",()=>{const h=(location.hash||"").slice(1);if(h==="screener")setView("screen");else if(h.startsWith("stock-")&&h.slice(6)!==SYM)openStock(h.slice(6));});
 fetch("stock/index.json",{cache:"no-cache"}).then(r=>r.json()).then(d=>{IDX=d;d.screen.forEach(x=>HAVE.add(x.s));$("asof").textContent="Data to the "+md(d.asof)+" close";const R=(d.record||{}).two||{};$("recNote").textContent=R.n?`Flip watch 2+ checks since 6/18: ${R.n} fires, next 5 days average ${R.avg5>0?"+":""}${R.avg5}%, up ${R.up5}% of the time (watch-only, no edge).`:"";$("loading").remove();$("symList").innerHTML=d.screen.map(x=>`<option value="${esc(x.s)}">`).join("");renderChips();const h=(location.hash||"").slice(1);if(h==="screener")setView("screen");else if(h.startsWith("stock-"))openStock(h.slice(6));else setView("screen");}).catch(e=>{$("loading").textContent="Could not load the data: "+e.message;});
 }

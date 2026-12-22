@@ -14,6 +14,7 @@ NODE = shutil.which("node")
 HARNESS = r"""
 let TG={bx:true,bxw:""}; const st={sym:"SPX",basis:"oiv",mapLed:false,tab:"map"}; let DAY="2026-12-17";
 function wkDayISO(){ return DAY; } const _mapCaches=new Map(), WK_CACHE=new Map(); function render(){}
+function load(k,d){ return d; } function dayNum(i){ return Date.parse(i+"T00:00:00Z")/864e5; }
 __MOD__
 TGB.at=Date.now();   // no fetch in the test
 TGB.d={ts:"t1",syms:{SPX:{exps:[
@@ -34,6 +35,12 @@ TG.bx=false; st.basis="oiv"; TGB_CUR="p1"; out.off_same=tgbNear(rows)===rows; TG
 DAY="2026-12-18"; TGB.m=null;
 const fri=[R("2026-12-21","PM",7000,1,1),R("2026-12-24","PM",7000,1,1),R("2026-12-28","PM",7000,1,1)];
 st.basis="oi"; TGB_CUR="week"; out.friday_week=(tgbNear(fri)||[]).map(x=>x.e);
+DAY="2026-12-17"; out.oi_only={all:tgbOiOnly("all"),week:tgbOiOnly("week"),"0dte":tgbOiOnly("0dte")};
+st.vol1="1"; st.basis="oiv"; out.v1={"0dte_oiv":tgbV1("0dte"),week:tgbV1("week"),all:tgbV1("all")}; st.basis="oi"; out.v1["0dte_oi"]=tgbV1("0dte");
+st.ti={near_book:{SPX:{rows}}};
+TGAB.d={ts:"a1",syms:{SPX:{spot:7000,exps:[{e:"2026-12-23",set:"PM",fb:1,k:[7000],c:[9],p:[9],iv:[0.1]},
+  {e:"2027-01-15",set:"AM",fb:30.5,k:[7000,7100],c:[11,0],p:[22,0],iv:[0.15,0.14]}]}}};
+out.far=tgbFarRows().map(r=>[r.e,r.set,r.k,r.cp,r.pp,r.exp_t,r.fb]);
 console.log(JSON.stringify(out));
 """
 
@@ -55,4 +62,9 @@ def test_books_windows_volume_and_no_double_count(tmp_path):
     assert o["ois"] == [["2026-12-18", "AM", 7000, 102, 210], ["2026-12-18", "PM", 7000, 31, 42]]   # + sells - buys / buys - sells
     assert o["bxw"] == o["week"]                                             # read-out window override
     assert o["off_same"] is True                                             # Original: production rows untouched
-    assert o["friday_week"] == ["2026-12-21", "2026-12-24"]                  # on a Friday: through NEXT Friday
+    assert o["friday_week"] == []                                            # 2026-12-21: last session -> Week = 0DTE
+    # 2026-12-21 rules: All ignores the button (OI only), 0DTE and Week follow it; 0+1 volume only on the 0DTE book
+    assert o["oi_only"] == {"all": True, "week": False, "0dte": False}
+    assert o["v1"] == {"0dte_oiv": True, "0dte_oi": False, "week": False, "all": False}
+    # far expiries: only past the morning book's last expiry, AM settles 09:30, OI kept per side
+    assert o["far"] == [["2027-01-15", "AM", 7000, 11, 22, "2027-01-15T09:30", 30.5]]

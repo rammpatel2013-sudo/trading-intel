@@ -5,8 +5,8 @@
    running on port 8899. Toggles are per browser (localStorage on this port only).
    v0 = a first rule whose numbers still come from the stage-1 investigation; its scores restart when the rule changes. */
 const TG_DEF=[ // id, short label, tracker ids, version, help
-  ["bx","Books OI + today's volume","BX","v1","2026-12-17: every Map book = open interest (morning book) + today's volume (book30 minute pull), each contract on its own clock; 0+1 book; Week = today through Friday."],
-  ["bxw","Book window (read-outs)","BXW","v1","Read-outs only: which BX book the 15-minute read-out scores (p1 / week / 0dte; empty = All)."],
+  ["bx","Books OI + today's volume","BX","v1","2026-12-17: every Map book = open interest (morning book) + today's volume (book30 minute pull), each contract on its own clock; Week = today through the week's last session. 2026-12-21: All = every listed expiry on open interest only; 0+1 is a volume choice on the 0DTE book."],
+  ["bxw","Book window (read-outs)","BXW","v1","Read-outs only: which BX book the 15-minute read-out scores (week / 0dte; empty = All)."],
   ["e2","Smooth β","E2","v1","Smile β blended across zone centres (Gaussian, half a zone wide) instead of hard steps at the zone edges. Needs Smile ON."],
   ["d4","Real 5-min charm","D4","v1","Charm = the actual change in delta over the next 5 minutes (instead of rate × 5 min, which overstates the last 10–30 minutes)."],
   ["sg","Shadow","SG","v0","Alma's shadow greeks (2026-11-13): IV moves with price by our measured β (the Smile button's β file) along the path from that minute's price. Gamma = gamma + vanna × (IV change per point); Delta pane = the plain option delta at that moving IV, computed directly; charm / vanna use the path IV. Overrides Smile while on (Smile measures the min-variance hedge, a different object - never both). Needs the β file."]];   // 2026-12-12 (Mithil 14:13): only the goal candidates stay; B4 D1 C2 F2 FX B30 V9 removed
@@ -135,7 +135,7 @@ function greekColTG(kind, rows, S, ty, cm){ // greekCol with the C2 / D1 / D4 / 
      equal distance → the lower price; no zero line on the grid → null (a miss, never dropped).
    The scorer (score_test.py) only joins these frozen records to later prices. */
 const TG_SCORE_V="score-v1"; const TG_PAGE_V="__TG_PAGE_V__";
-const TG_CFGS=[["off",{}],["smp",{sg:true,e2:true}],["d4",{d4:true}],["test",{sg:true,e2:true,d4:true}],["std",{sg:true,e2:true,d4:true,vc:true}],["bx",{sg:true,e2:true,d4:true,vc:true,bx:true}],["bxp1",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"p1"}],["bxwk",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"week"}],["bx0",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"0dte"}]];   /* 2026-12-17 night: bx = std + one-definition books (All); bxp1 / bxwk / bx0 = the 0+1, Week and 0DTE books */   // 2026-12-12: off = production (= "Original"); smp = Smile path; d4 = real 5-min charm; test = all candidates; 2026-12-13 std = the STANDARD map (all candidates + var clock)
+const TG_CFGS=[["off",{}],["smp",{sg:true,e2:true}],["d4",{d4:true}],["test",{sg:true,e2:true,d4:true}],["std",{sg:true,e2:true,d4:true,vc:true}],["bxall",{sg:true,e2:true,d4:true,vc:true,bx:true,bs:"oi"}],["bxwk",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"week"}],["bxwko",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"week",bs:"oi"}],["bx0",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"0dte"}],["bx0o",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"0dte",bs:"oi"}]];   /* 2026-12-21: bxall = every expiry, OI only (replaces bx); wko / 0o = Week and 0DTE on the OI button; the 0+1 book is gone */   /* 2026-12-17 night: bx = std + one-definition books (All); bxp1 / bxwk / bx0 = the 0+1, Week and 0DTE books */   // 2026-12-12: off = production (= "Original"); smp = Smile path; d4 = real 5-min charm; test = all candidates; 2026-12-13 std = the STANDARD map (all candidates + var clock)
 const TG_TEST_SET={sg:true,e2:true,d4:true,bx:true};   /* 2026-12-17 night: + BX books */   // what the one TEST switch turns on (plus the zero line and the New defs card)
 function tgGrid(S,pct,dp){ const out=[]; for(let p=Math.round(S*(1-pct)/dp)*dp;p<=S*(1+pct)+1e-9;p+=dp) out.push(+p.toFixed(4)); return out; }
 function tgP95(col){ const a=col.map(Math.abs).sort((x,y)=>x-y); return Math.max(1e-12,a[Math.floor(a.length*0.95)]||1e-12); }
@@ -169,15 +169,16 @@ function tgProfileAt(rows,prices,targetMs){ // gamma at a future instant: each c
   return prices.map(p=>{ let t=0; for(const r of live){ const tau=(expInstant(r)-targetMs)/60000; t+=greekCol("gamma",[r],p,tau/525600); } return t; }); }
 function tgReadoutOne(d,day,now){ // current toggles + st.smileOn; basis/ledger fixed by the caller
   const S=d.spot, dp=(d.step||5)/MAP_SUB, live=mapRowsAt(null,null,d), near=((TGB_CUR="all"),nearRows()||[]);   /* TEST BX: window = TG.bxw or All */
+  const farOf=(kind,Q)=>{ const f=tgbOiOnly("all")?tgbFarCol(kind,Q):null; return i=>f?f[i]:0; };
   const P=tgGrid(S,0.02,dp);
-  const tyNow=Math.max(TG_GEND-now,1)/525600, colNow=P.map(p=>greekCol("gamma",live,p,tyNow)+(near.length?greekColWeek("gamma",near,p,now,day):0));
+  const fG=farOf("gamma",P), tyNow=Math.max(TG_GEND-now,1)/525600, colNow=P.map((p,i)=>greekCol("gamma",live,p,tyNow)+(near.length?greekColWeek("gamma",near,p,now,day):0)+fG(i));
   const R=tgP95(colNow), i0=Math.max(0,Math.min(P.length-1,Math.round((S-P[0])/dp))), zN=tgZeros(P,colNow,R), ex=tgExtremes(P,colNow,R);
   const inWin=x=>Math.abs(x-S)<=0.01*S;
   const gS=colNow[i0]+(colNow[Math.min(P.length-1,i0+1)]-colNow[i0])*((S-P[i0])/dp);
-  const tC=MAP_T1-10, tyC=st.clockVar?Math.max(tyNow*vcRem(tC)/Math.max(vcRem(Math.max(now,MAP_OPEN)),1e-9),1/525600):Math.max(TG_GEND-tC,1)/525600,   /* 2026-12-13: var clock as the map's projection */ colC=P.map(p=>greekCol("gamma",live,p,tyC)+(near.length?greekColWeek("gamma",near,p,tC,day):0)), zC=tgZeros(P,colC,tgP95(colC));
+  const tC=MAP_T1-10, tyC=st.clockVar?Math.max(tyNow*vcRem(tC)/Math.max(vcRem(Math.max(now,MAP_OPEN)),1e-9),1/525600):Math.max(TG_GEND-tC,1)/525600,   /* 2026-12-13: var clock as the map's projection */ colC=P.map((p,i)=>greekCol("gamma",live,p,tyC)+(near.length?greekColWeek("gamma",near,p,tC,day):0)+fG(i)), zC=tgZeros(P,colC,tgP95(colC));
   /* 2026-12-12 ZR (Mithil: vanna flip / zero = transition zone): the vanna and charm zero lines this minute, same book (All),
      same basis, same 10%-of-p95 band rule as the gamma zero; scored as reaction zones by goal_board.py. */
-  const zl=kind=>{ const col=P.map(p=>greekCol(kind,live,p,tyNow)+(near.length?greekColWeek(kind,near,p,now,day):0)); return tgZeros(P,col,tgP95(col)).filter(z=>inWin(z.z)); };
+  const zl=kind=>{ const fK=farOf(kind,P), col=P.map((p,i)=>greekCol(kind,live,p,tyNow)+(near.length?greekColWeek(kind,near,p,now,day):0)+fK(i)); return tgZeros(P,col,tgP95(col)).filter(z=>inWin(z.z)); };
   let vz=null, cz=null; try{ vz=zl("vanna"); cz=zl("charm"); }catch(e){}
   const out={g_spot:+gS.toFixed(4),R:+R.toFixed(4),zeros:zN.filter(z=>inWin(z.z)),peaks:ex.pk.filter(x=>inWin(x.p)),troughs:ex.tr.filter(x=>inWin(x.p)),vzeros:vz,czeros:cz,
     close:{target_min:tC,pred:tgNearestZero(zC,S),zeros:zC.map(z=>z.z),pin:mfPinFrom(P,colC,S)}};
@@ -188,7 +189,7 @@ function tgReadoutOne(d,day,now){ // current toggles + st.smileOn; basis/ledger 
 function tgReadoutCfg(cfg,sm){ // atomic: set this config, compute, restore everything (safe to interleave with renders)
   const d=st.live&&st.live.SPX; if(!d||!d.rows||!(d.spot>0)) return null;
   const keepTG=Object.assign({},TG), keep={sym:st.sym,smileOn:st.smileOn,basis:st.basis,mapLed:st.mapLed,clockVar:st.clockVar}; const c=liveClock(), now=c.h*60+c.m, day=wkDayISO();
-  try{ st.sym="SPX"; st.basis="oiv"; st.mapLed=false; for(const k in TG) TG[k]=(k in TG_SEL)?"":false; const c2=Object.assign({},cfg); st.clockVar=!!c2.vc; delete c2.vc; Object.assign(TG,c2); tgApply(); tgClockSync(); st.smileOn=sm;
+  try{ st.sym="SPX"; st.basis="oiv"; st.mapLed=false; for(const k in TG) TG[k]=(k in TG_SEL)?"":false; const c2=Object.assign({},cfg); st.clockVar=!!c2.vc; delete c2.vc; if(c2.bs){ st.basis=c2.bs; delete c2.bs; } Object.assign(TG,c2); tgApply(); tgClockSync(); st.smileOn=sm;
     return tgReadoutOne(d,day,now); }
   catch(e){ return {err:String(e).slice(0,200)}; }
   finally{ for(const k in TG) TG[k]=keepTG[k]; tgApply(); st.sym=keep.sym; st.smileOn=keep.smileOn; st.basis=keep.basis; st.mapLed=keep.mapLed; st.clockVar=keep.clockVar; tgClockSync(); } }
@@ -197,7 +198,7 @@ function tgReadoutMeta(){ const d=st.live&&st.live.SPX; if(!d||!d.rows||!(d.spot
   for(const t of (d.term||[])) if(t&&t.dte!=null) terms[t.dte]=t.straddle;
   return {v:TG_SCORE_V,date:day,t:now,hm:tlabel(now),live_ts:st.live.ts,spot:d.spot,step:d.step||5,session_close:close,straddle0:d.straddle||null,
     im30:d.straddle>0&&close-now>=30?+(d.straddle*Math.sqrt(30/mtc)).toFixed(3):null,term_straddle:terms,
-    ids:{book30:(typeof TGB!=="undefined"&&TGB.d&&TGB.d.ts)||null,page:TG_PAGE_V,smilebeta:SB&&SB.generated||null,book_as_of:nb&&(nb.as_of_date||nb.as_of)||null,book_pull:nb&&nb.pull_time||null,book_conflicts:nb&&nb.recon&&nb.recon.n_conflicts||0},
+    ids:{allbook:(typeof TGAB!=="undefined"&&TGAB.d&&TGAB.d.ts)||null,book30:(typeof TGB!=="undefined"&&TGB.d&&TGB.d.ts)||null,page:TG_PAGE_V,smilebeta:SB&&SB.generated||null,book_as_of:nb&&(nb.as_of_date||nb.as_of)||null,book_pull:nb&&nb.pull_time||null,book_conflicts:nb&&nb.recon&&nb.recon.n_conflicts||0},
     basis:"oiv",book:"all"}; }
 function tgReadoutAll(){ const m=tgReadoutMeta(); if(!m) return null; m.cfgs={}; for(const [name,cfg] of TG_CFGS) for(const sm of [false,true]) m.cfgs[name+(sm?"|S":"|P")]=tgReadoutCfg(cfg,sm); return m; }
 function tgRawP95(grid){ const all=[]; for(const col of grid) for(const v of col) all.push(Math.abs(v)); all.sort((a,b)=>a-b); return Math.max(1e-9, all[Math.floor(all.length*0.95)]||1e-9); }
