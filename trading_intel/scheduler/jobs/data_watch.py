@@ -74,6 +74,7 @@ WATCH: tuple[tuple[str, str, str, int, str], ...] = (
     ("desk_und_daily", "date", "", 0, "TI desk snapshot 17:15"),
     ("desk_gamma_daily", "date", "", 0, "TI desk brief 19:00"),
     ("pos_packages", "trade_date", "", 0, "pos_packages 16:25 / 17:25"),
+    ("pos_packages", "trade_date", "source = 'repeat'", 0, "repeat_patterns (end of pos_packages 17:25)"),
     ("tas_crowd_minute", "trade_date", "", 0, "tape daemon"),
     # 2026-12-20: the SPX vanna-regime row of the 08:35 book (index_walls_am step vanna_regime_am, cockpit Vanna tab)
     ("sd_levels", "ts", "book = 'am835' AND symbol = 'SPX'", 0, "index_walls_am 08:35 (step vanna_regime_am)"),

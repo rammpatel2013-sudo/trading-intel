@@ -349,6 +349,14 @@ def main(argv: list[str] | None = None) -> int:
                   structures_only=a.structures_only)
     for k, v in res.items():
         print(k, v)
+    if not (a.date or a.backfill or a.structures_only):       # the nightly run only
+        try:                                                  # 2026-12-22: repeat traders, same tape, same task
+            from trading_intel.scheduler.jobs import repeat_patterns
+
+            with make_session_factory(get_settings())() as s:
+                repeat_patterns.run(s)
+        except Exception as exc:  # noqa: BLE001 - the packages above are saved; data_watch reports the gap
+            log.warning("pos_packages.repeat_patterns_failed", error=str(exc)[:300])
     return 0
 
 

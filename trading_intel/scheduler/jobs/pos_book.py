@@ -302,18 +302,21 @@ def _d(v) -> date | None:
 
 def refresh_players(session: Session) -> None:
     """flow_players = seeds + every slug ever sighted; counts / first / last seen from the sightings table.
-    Names Mithil gave are never overwritten."""
+    Names Mithil gave are never overwritten. 'habit-' slugs belong to the repeat_patterns job (2026-12-22)."""
     from trading_intel.memory.models_positions import FlowPlayer
 
     have = {
         r[0]: (r[1], r[2])
-        for r in session.execute(text("SELECT slug, name, status FROM flow_players"))
+        for r in session.execute(
+            text("SELECT slug, name, status FROM flow_players WHERE slug NOT LIKE 'habit-%'")
+        )
     }
     stats = {
         r[0]: r[1:]
         for r in session.execute(
             text(
-                "SELECT player_slug, count(*), min(date), max(date) FROM flow_player_sightings GROUP BY player_slug"
+                "SELECT player_slug, count(*), min(date), max(date) FROM flow_player_sightings "
+                "WHERE player_slug NOT LIKE 'habit-%' GROUP BY player_slug"
             )
         )
     }
@@ -465,7 +468,11 @@ def _run_pass(
 def _send(session: Session, t: date, rows: list[dict], sight: list[dict]) -> None:
     from trading_intel.clients.telegram import TelegramClient
 
-    players = list(session.execute(text("SELECT slug, name, status FROM flow_players")))
+    players = list(
+        session.execute(
+            text("SELECT slug, name, status FROM flow_players WHERE slug NOT LIKE 'habit-%'")
+        )
+    )
     names = {r[0]: r[1] for r in players}
     unnamed = [r[0] for r in players if r[2] == "unnamed"]
     cov = session.execute(

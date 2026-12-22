@@ -115,6 +115,7 @@ POSTS: tuple[Post, ...] = (
     P("index_bigtrades_report", "Index big trades", "SPX / SPY / QQQ trades grouped into structures", S + "index_bigtrades_report.py"),
     P("trade_grader", "Trade grader", "Grades one option trade on request", S + "trade_grader.py"),
     P("charm_score", "Charm test", "Nightly: did 0DTE charm call the afternoon? Five versions, 20 days, then a verdict", S + "cvxmap/charm_score.py", "test", runs_in="cvx_replay", sender="trading-intel test"),
+    P("repeat_traders", "SPX repeat traders", "Only on news: a new repeat trader, a big strike roll, a day 3x its usual size, or one that stopped", J + "repeat_patterns.py", "test", runs_in="pos_packages, repeat_patterns", sender="SPX repeat traders"),
     P("goal_board", "Test cockpit goal board", "Nightly score of the test ideas", S + "cvxmap/test_cockpit/goal_board.py"),
     P("health_report", "Test cockpit health", "Weekly health of the test map", S + "cvxmap/test_cockpit/health_report.py"),
     # ------------------------------------------------------------ weekly

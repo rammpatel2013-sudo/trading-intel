@@ -86,6 +86,21 @@ def position_book(session: Session, day: date | None = None) -> dict[str, Any]:
     return summarize(rows, d, lab)
 
 
+def repeat_traders(session: Session, slug: str | None = None, last: int = 15) -> dict[str, Any]:
+    q = ("SELECT slug, name, status, description, first_seen, last_seen, n_sightings FROM flow_players "
+         "WHERE slug LIKE 'habit-%'" + (" AND slug = :s" if slug else "") + " ORDER BY n_sightings DESC, slug")
+    rows = [dict(r._mapping) for r in session.execute(text(q), {"s": slug} if slug else {})]
+    out: dict[str, Any] = {"found": bool(rows), "traders": [
+        {**r, "first_seen": str(r["first_seen"]), "last_seen": str(r["last_seen"])} for r in rows]}
+    if slug and rows:
+        t = text("SELECT date, action, structure, cp, expiry, strike, strike2, lots, clips, premium_usd, fingerprint "
+                 "FROM flow_player_sightings WHERE player_slug = :s ORDER BY date DESC, lots DESC LIMIT :n")
+        out["trades"] = [{**dict(r._mapping), "date": str(r.date), "expiry": str(r.expiry),
+                          "time": str(r.fingerprint).split("|")[0]}
+                         for r in session.execute(t, {"s": slug, "n": max(1, min(last, 200))})]
+    return out
+
+
 def register(mcp: Any, settings: Any, session_factory: sessionmaker[Session]) -> None:
     @mcp.tool()
     def get_position_book(date: str | None = None) -> dict[str, Any]:
@@ -97,6 +112,26 @@ def register(mcp: Any, settings: Any, session_factory: sessionmaker[Session]) ->
         day = None if not date else __import__("datetime").date.fromisoformat(date[:10])
         with session_factory() as s:
             return position_book(s, day)
+
+    @mcp.tool()
+    def get_repeat_traders(slug: str | None = None, last: int = 15) -> dict[str, Any]:
+        """SPX repeat traders found by pattern (nightly, no rule per trader): plain description, days seen, last date.
+
+        With ``slug``: that trader's last trades (date, time, strikes, lots; action 'roll' = short strike moved).
+        The tape cannot tell buy from sell on these. About 1 in 5 or fewer could be chance. Descriptor, not a signal.
+        """
+        with session_factory() as s:
+            return repeat_traders(s, slug, last)
+
+    @mcp.tool()
+    def name_repeat_trader(slug: str, name: str) -> dict[str, Any]:
+        """Give a repeat trader Mithil's name (slug from get_repeat_traders). Use only when he asked for it."""
+        from trading_intel.scheduler.jobs.repeat_patterns import rename
+
+        if not slug.startswith("habit-") or not name.strip():
+            return {"ok": False, "reason": "slug must start with habit- and the name cannot be empty"}
+        with session_factory() as s:
+            return {"ok": rename(s, slug, name.strip()), "slug": slug, "name": name.strip()}
 
     @mcp.tool()
     def get_far_builds(day: str | None = None) -> dict[str, Any]:

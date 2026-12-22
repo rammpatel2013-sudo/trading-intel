@@ -57,7 +57,8 @@ def line_key(d: date, exp: date, cp: str, dear: float, cheap: float | None) -> s
 def load_sightings(s, lo: date) -> list[dict]:
     rows = s.execute(text(
         "SELECT date, player_slug, structure, cp, expiry, strike, strike2, dte, otm_pct, lots, side, action, "
-        "premium_usd, clips, fingerprint FROM flow_player_sightings WHERE date >= :lo ORDER BY date"), {"lo": lo})
+        "premium_usd, clips, fingerprint FROM flow_player_sightings WHERE date >= :lo "
+        "AND player_slug NOT LIKE 'habit-%' ORDER BY date"), {"lo": lo})
     cols = ("date", "player_slug", "structure", "cp", "expiry", "strike", "strike2", "dte", "otm_pct", "lots", "side",
             "action", "premium_usd", "clips", "fingerprint")
     out = []
