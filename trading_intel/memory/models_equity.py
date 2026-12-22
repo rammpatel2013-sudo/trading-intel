@@ -23,10 +23,10 @@ equity_stages          stage per member per day (2026-11-22, Candle Stage rules 
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import JSON, BigInteger, Boolean, Date, Float, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, BigInteger, Boolean, Date, DateTime, Float, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from trading_intel.memory.models import Base
@@ -61,6 +61,31 @@ class EquityProfile(Base):
     is_adr: Mapped[bool | None] = mapped_column(Boolean)
     ipo_date: Mapped[date | None] = mapped_column(Date)
     updated: Mapped[date | None] = mapped_column(Date)
+    # 2026-12-22 (0120, job stock_facts, weekly, every NYSE + Nasdaq common stock): the charts page's scan filters
+    shares_float: Mapped[float | None] = mapped_column(Float)      # shares available to trade
+    shares_out: Mapped[float | None] = mapped_column(Float)        # company size = shares_out x price
+    sales_yoy: Mapped[float | None] = mapped_column(Float)         # latest quarter vs a year earlier, %
+    eps_yoy: Mapped[float | None] = mapped_column(Float)
+    growth_q: Mapped[date | None] = mapped_column(Date)            # the quarter those two are for
+    facts_at: Mapped[datetime | None] = mapped_column(DateTime)
+    hist_ref_date: Mapped[date | None] = mapped_column(Date)       # equity_bars_week_old was pulled against this day's
+    hist_ref_close: Mapped[float | None] = mapped_column(Float)    # vendor close (a later split shows as a ratio)
+
+
+class EquityBarWeekOld(Base):
+    """Weekly bars BEFORE equity_bars starts (2023-01-01), for all-time highs, green lines and long weekly charts.
+    Same vendor series as equity_bars, pulled once per name (0120, job stock_facts). Nothing here is newer than 2022."""
+
+    __tablename__ = "equity_bars_week_old"
+
+    symbol: Mapped[str] = mapped_column(String(16), primary_key=True)
+    week: Mapped[date] = mapped_column(Date, primary_key=True)      # the Monday
+    open: Mapped[float | None] = mapped_column(Float)
+    high: Mapped[float | None] = mapped_column(Float)
+    low: Mapped[float | None] = mapped_column(Float)
+    close: Mapped[float] = mapped_column(Float)
+    volume: Mapped[int | None] = mapped_column(BigInteger)
+    ingested_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
 class EquityBar(Base):
@@ -193,6 +218,7 @@ class EquityCallIv(Base):
 EQUITY_TABLES = (
     EquityMember,
     EquityProfile,
+    EquityBarWeekOld,
     EquityBar,
     EquityFundamental,
     EquityFactorReturn,

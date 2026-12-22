@@ -54,6 +54,51 @@ def parse_quotes(payload: Any) -> dict[str, dict[str, Any]]:
     return out
 
 
+MARKET_BATCH = 200  # symbols per request for the whole-market pull (2026-12-22 probe: 200 answered in 0.3 s, 500 refused)
+
+
+def to_schwab(sym: str) -> str:
+    """Our BRK-B is Schwab's BRK/B."""
+    return sym.replace("-", "/")
+
+
+def parse_market(payload: Any) -> dict[str, dict[str, Any]]:
+    """Schwab quotes JSON -> {our symbol: {last, open, high, low, close, vol, t}} for the whole-market scan.
+    ``close`` = yesterday's close; ``t`` = epoch ms of the last trade."""
+    out: dict[str, dict[str, Any]] = {}
+    for sym, row in payload.items() if isinstance(payload, dict) else ():
+        q = row.get("quote") if isinstance(row, dict) else None
+        if not isinstance(q, dict) or _num(q.get("lastPrice")) is None:
+            continue
+        out[str(sym).upper().replace("/", "-")] = {
+            "last": _num(q.get("lastPrice")), "open": _num(q.get("openPrice")), "high": _num(q.get("highPrice")),
+            "low": _num(q.get("lowPrice")), "close": _num(q.get("closePrice")), "vol": _num(q.get("totalVolume")),
+            "t": _num(q.get("tradeTime"))}
+    return out
+
+
+def get_market(symbols: list[str], *, auth: SchwabAuth, http: httpx.Client, batch: int = MARKET_BATCH,
+               timeout: float = 15.0) -> tuple[dict[str, dict[str, Any]], dict[str, int]]:
+    """One pull of the whole list, one request at a time. Returns (quotes, {answer: requests}) so the caller sees every
+    refusal. Stops at the first "slow down" (429): the live price feed shares this login."""
+    out: dict[str, dict[str, Any]] = {}
+    seen: dict[str, int] = {}
+    head = {"Authorization": f"Bearer {auth.access_token()}", "Accept": "application/json"}
+    for i in range(0, len(symbols), batch):
+        try:
+            r = http.get(QUOTES_URL, params={"symbols": ",".join(to_schwab(s) for s in symbols[i:i + batch]),
+                                             "fields": "quote", "indicative": "false"}, headers=head, timeout=timeout)
+            code = str(r.status_code)
+            if r.status_code == 200:
+                out.update(parse_market(r.json()))
+        except (httpx.HTTPError, ValueError) as exc:
+            code = type(exc).__name__
+        seen[code] = seen.get(code, 0) + 1
+        if code == "429":
+            break
+    return out, seen
+
+
 def get_quotes(
     symbols: list[str], *, auth: SchwabAuth | None = None, http: httpx.Client | None = None
 ) -> dict[str, dict[str, Any]]:

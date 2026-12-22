@@ -86,6 +86,23 @@ class EquityDataSource:
             data = data.get("historical") or []
         return data if isinstance(data, list) else []
 
+    def old_bars(self, symbol: str, start: str, end: str) -> list[dict]:
+        """Daily bars start..end only (the vendor caps one answer near 5,000 days, so old history comes in parts)."""
+        data = self._fmp("historical-price-eod/full", {"symbol": symbol, "from": start, "to": end})
+        if isinstance(data, dict):
+            data = data.get("historical") or []
+        return data if isinstance(data, list) else []
+
+    def shares_float(self, symbol: str) -> dict:
+        """{floatShares, outstandingShares, date} or {} (2026-12-22, charts page)."""
+        data = self._fmp("shares-float", {"symbol": symbol})
+        return data[0] if isinstance(data, list) and data and isinstance(data[0], dict) else {}
+
+    def income(self, symbol: str, *, limit: int = 6) -> list[dict]:
+        """Latest quarterly income statements only (sales / EPS growth for names outside the S&P 1500)."""
+        data = self._fmp("income-statement", {"symbol": symbol, "period": "quarter", "limit": limit})
+        return data if isinstance(data, list) else []
+
     def statements(self, symbol: str, *, limit: int = 12) -> dict[str, list[dict]]:
         out: dict[str, list[dict]] = {}
         for key, ep in (

@@ -194,6 +194,54 @@ class FinraClient:
             return None
 
 
+def short_interest_all(settle: date, *, post: object | None = None, page: int = 5000, max_pages: int = 10,
+                       timeout: float = 60.0) -> list[dict]:
+    """Every listed stock's settled short interest for one settlement date, from FINRA's open data set (no key needed,
+    checked 2026-12-22: 3,829 of our 3,838 names). [] when that date is not published yet or FINRA is unreachable."""
+    out: list[dict] = []
+    for k in range(max_pages):
+        body = {"limit": page, "offset": k * page, "fields": [
+            "symbolCode", "currentShortPositionQuantity", "averageDailyVolumeQuantity", "daysToCoverQuantity",
+            "settlementDate"], "compareFilters": [
+            {"fieldName": "settlementDate", "fieldValue": settle.isoformat(), "compareType": "EQUAL"}]}
+        try:
+            if post is None:
+                import httpx
+
+                r = httpx.post(_FINRA_SI_URL, json=body, headers={"Accept": "application/json"}, timeout=timeout)
+            else:
+                r = post(_FINRA_SI_URL, json=body, headers={"Accept": "application/json"}, timeout=timeout)  # type: ignore[operator]
+            if r.status_code == 204:
+                break
+            r.raise_for_status()
+            rows = r.json()
+        except Exception as exc:
+            log.warning("finra.si_all_failed", settle=str(settle), page=k, error=str(exc)[:160])
+            return []                    # a half file would read as "no short interest" for the rest
+        out += rows if isinstance(rows, list) else []
+        if not isinstance(rows, list) or len(rows) < page:
+            break
+    return out
+
+
+def settlement_dates(today: date, n: int = 4) -> list[date]:
+    """The newest ``n`` FINRA settlement dates before today, newest first: the 15th and the last day of each month,
+    moved back to the session before when closed."""
+    from trading_intel.timeutils import is_trading_session
+
+    out: list[date] = []
+    y, m = today.year, today.month
+    while len(out) < n:
+        last = date(y + (m == 12), m % 12 + 1, 1) - timedelta(days=1)
+        for d in (last, date(y, m, 15)):
+            while not is_trading_session(d):
+                d -= timedelta(days=1)
+            if d < today and len(out) < n:
+                out.append(d)
+        y, m = (y - 1, 12) if m == 1 else (y, m - 1)
+    return out
+
+
 def parse_shvol(text: str) -> dict[str, tuple[float, float]]:
     """{symbol: (short_volume, total_volume)} from a Reg SHO daily file body (2026-11-13)."""
     out: dict[str, tuple[float, float]] = {}

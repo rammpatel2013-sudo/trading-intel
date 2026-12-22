@@ -831,6 +831,12 @@ def main() -> int:
             stock_vwap.scan(sf, date.fromisoformat(idx["asof"]))
         except Exception as exc:  # noqa: BLE001 - the Stock tab files are already written
             print(f"stock_feed.vwap_failed {type(exc).__name__}: {str(exc)[:200]}", flush=True)
+        try:                               # 2026-12-22: the flip-through charts page, every stock + every scan
+            import charts_feed
+
+            charts_feed.build(sf, date.fromisoformat(idx["asof"]))
+        except Exception as exc:  # noqa: BLE001 - the Stock tab files are already written
+            print(f"stock_feed.charts_failed {type(exc).__name__}: {str(exc)[:200]}", flush=True)
     if a.ai:
         names = [x.strip().upper() for x in a.symbols.split(",")] if a.symbols else idx["ai_names"]
         n = ai_reads(sf, names, date.fromisoformat(idx["asof"]))

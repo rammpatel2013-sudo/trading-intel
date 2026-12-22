@@ -40,6 +40,7 @@ def run(
     *,
     src: Any = None,  # noqa: ANN401
     day: date | None = None,
+    whole_market: bool = False,
 ) -> dict:
     settings = settings or get_settings()
     day = day or eastern_now().date()
@@ -68,7 +69,17 @@ def run(
         new_quarters=len(changed),
         mcap_rows=n_mc,
     )
-    return {"members": len(current), "new_names": len(new_names), "new_quarters": len(changed)}
+    facts: dict = {}
+    if whole_market:  # 2026-12-22: float / growth / short interest / old history for every stock (charts page)
+        try:
+            from trading_intel.scheduler.jobs import stock_facts
+
+            facts = stock_facts.run(session, settings, src=src, day=day)
+        except Exception as exc:  # noqa: BLE001 - the S&P 1500 part above is already stored
+            session.rollback()
+            bound.warning("equity_weekly.stock_facts_failed", error=str(exc)[:200])
+    return {"members": len(current), "new_names": len(new_names), "new_quarters": len(changed), **(
+        {"stock_facts": facts} if facts else {})}
 
 
 def main() -> None:
@@ -76,7 +87,7 @@ def main() -> None:
 
     s = get_settings()
     with make_session_factory(s)() as session:
-        print(run(session, s))
+        print(run(session, s, whole_market=True))
 
 
 if __name__ == "__main__":
