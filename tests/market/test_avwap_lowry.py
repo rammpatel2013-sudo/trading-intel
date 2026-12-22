@@ -231,11 +231,12 @@ def test_live_tile_before_the_open_uses_the_premarket_price(live) -> None:  # no
     sv, q, pages = live
     q["px"] = 117.25
     res = sv.card(None, "ABC", datetime(2026, 12, 21, 6, 40))
-    assert res["text"].startswith("**ABC** 117.25 · Pre-market 6:40 AM") and len(pages) == 2
-    assert "now 117.25" in pages[0][1] and "still open" not in res["text"] and "vol POC" in pages[0][1]
-    assert "3 expiries): call wall 125.00 · put wall 105.00" in res["text"] and "option levels" in pages[1][1]
+    assert res["text"].startswith("**ABC** 117.25 · Pre-market 6:40 AM") and [n for n, _ in pages] == ["ABC_map", "ABC_vwap", "ABC_levels"]
+    assert "ABC map · Pre&#8209;market 6:40 AM · $117.25" in pages[0][1] and "Priced" in pages[0][1]
+    assert "now 117.25" in pages[1][1] and "still open" not in res["text"] and "vol POC" in pages[1][1]
+    assert "3 expiries): call wall 125.00 · put wall 105.00" in res["text"] and "option levels" in pages[2][1]
     pages.clear()
-    assert "No listed options" in sv.card(None, "NOOPT", datetime(2026, 12, 21, 6, 40))["text"] and len(pages) == 1
+    assert "No listed options" in sv.card(None, "NOOPT", datetime(2026, 12, 21, 6, 40))["text"] and [n for n, _ in pages] == ["NOOPT_map", "NOOPT_vwap"]
     q.clear()                                                          # Schwab login expired: say it is Friday's close
     assert "116.00 · Dec 18 close" in sv.card(None, "ABC", datetime(2026, 12, 21, 6, 40))["text"]
     q["px"] = 11.7                                                     # ten times off = split or wrong ticker, ignored

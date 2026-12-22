@@ -50,7 +50,7 @@ def fib_lines(bars: Sequence[Mapping]) -> dict[str, Any] | None:
     px = (lambda f: low + f * (h - low)) if word == "back" else (lambda f: h - f * (h - low))
     a, z = (hi, lo) if word == "back" else (lo, hi)
     return {"lines": [(px(f), f"Fib {n}%") for f, n in ((.382, 38), (.5, 50), (.618, 62))],
-            "from": a["day"], "to": z["day"], "drop": word == "back"}
+            "from": a["day"], "to": z["day"], "drop": word == "back", "hi": h, "lo": low}
 
 
 def averages(bars: Sequence[Mapping]) -> list[tuple[float, int]]:
@@ -74,20 +74,21 @@ def merge(items: Sequence[Mapping], tol: float) -> list[dict[str, Any]]:
     return out
 
 
-def agree(options: Sequence[Mapping], chart: Sequence[Mapping], spot: float) -> list[dict[str, float]]:
-    """Zones where an options level and a chart level sit together: chains of levels with gaps up to TOL, split at the
-    widest gap when a chain runs past WIDE. High to low."""
+def agree(options: Sequence[Mapping], chart: Sequence[Mapping], spot: float, tol: float = TOL,
+          wide: float = WIDE) -> list[dict[str, float]]:
+    """Zones where an options level and a chart level sit together: chains of levels with gaps up to ``tol``, split
+    at the widest gap when a chain runs past ``wide`` (both = share of price). High to low."""
     pts = sorted([(x["lo"], x["hi"], s) for s, side in (("o", options), ("c", chart)) for x in side])
 
     def split(p: list) -> list[list]:
-        if len(p) < 2 or max(q[1] for q in p) - p[0][0] <= WIDE * spot:
+        if len(p) < 2 or max(q[1] for q in p) - p[0][0] <= wide * spot:
             return [p]
         i = max(range(1, len(p)), key=lambda j: p[j][0] - p[j - 1][1])
         return split(p[:i]) + split(p[i:])
 
     runs: list[list] = []
     for p in pts:
-        if runs and p[0] - max(q[1] for q in runs[-1]) <= TOL * spot:
+        if runs and p[0] - max(q[1] for q in runs[-1]) <= tol * spot:
             runs[-1].append(p)
         else:
             runs.append([p])

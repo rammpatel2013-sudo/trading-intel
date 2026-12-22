@@ -11,6 +11,7 @@ like stock NOW we did in stock chanel".
              (Schwab feed, FMP's newest bar as the backup) -> tile 1 VWAP lines + 3-month volume profile; the CVForge
              option chain pulled right then -> tile 2 call / put wall, gamma / vanna flip over 21 days
              (greeks/stock_levels.py). Mithil 12/21 06:22 + 19:22. Reads no stored prices
+             since 12/22 the map comes first (market/stock_map.py): options bar, price graph + trend lines, chart levels
   listing()  tonight's swing list from the stored columns: type  swing  in #stocks
 Maths and the honest test result: trading_intel/market/avwap.py. Nothing here posts by itself.
 
@@ -214,6 +215,14 @@ def card(settings: Any, sym: str, now: datetime | None = None) -> dict[str, Any]
             {"Call wall": lv.call_wall, "Put wall": lv.put_wall, "Gamma flip": lv.gamma_flip, "Vanna flip": lv.vanna_flip},
             {**{q: x["v"] for q, x in r.lines.items()}, **{q: prof.get(q) for q in ("poc", "val", "vah")}}), vwap_card.px)
     pages = [(f"{sym}_vwap", vwap_card.page(sym, daily, h4, r, when, open_bar, note))]
+    try:                            # Mithil 12/22: the map first (options + price graph + chart levels on one scale)
+        from trading_intel.market import stock_map
+        from trading_intel.report_pages import stock_map_card
+
+        m = stock_map.build(sym, daily, r, lv, next_earnings(settings, sym, now.date()))
+        pages.insert(0, (f"{sym}_map", stock_map_card.page(m, when)))
+    except Exception as exc:  # noqa: BLE001 - the two older pictures still go out
+        print(f"stock_vwap.map_failed {sym} {type(exc).__name__}: {str(exc)[:160]}", flush=True)
     if lv:
         from trading_intel.report_pages import levels_card
 
@@ -230,6 +239,21 @@ def card(settings: Any, sym: str, now: datetime | None = None) -> dict[str, Any]
     else:
         text += "\nNo listed options for this ticker, so no levels card."
     return {"text": text, "pngs": pngs}
+
+
+def next_earnings(settings: Any, sym: str, day: date) -> date | None:
+    """The next stored earnings date, None when there is none or the database does not answer."""
+    from sqlalchemy import func, select
+
+    try:
+        from trading_intel.memory.db import make_session_factory
+        from trading_intel.memory.models import EarningsEvent as E
+
+        with make_session_factory(settings)() as s:
+            return s.execute(select(func.min(E.date)).where(E.symbol == sym, E.date >= day)).scalar()
+    except Exception as exc:  # noqa: BLE001 - the card says "no date stored"
+        print(f"stock_vwap.earnings {type(exc).__name__}", flush=True)
+        return None
 
 
 def option_levels(settings: Any, sym: str, price: float, now: datetime) -> Any:

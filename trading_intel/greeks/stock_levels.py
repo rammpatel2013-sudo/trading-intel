@@ -52,6 +52,8 @@ class Levels:
     step: float = 1.0
     by_strike: dict[float, float] = field(default_factory=dict)   # net $ gamma per 1% move at each strike
     contracts: int = 0
+    front: date | None = None           # the next expiry
+    front_move: float = 0.0             # its at-the-money straddle, about 0.8 x price x IV x sqrt(time): the priced-in move
 
 
 def pick_expiries(expiries: Iterable[date], asof: datetime, dte_max: int = DTE_MAX) -> tuple[list[date], bool]:
@@ -91,6 +93,7 @@ def levels(legs: Iterable[Leg], spot: float, asof: datetime, rate: D.RateCurve |
     out.step = max(float(np.median(np.diff(ks))) if len(ks) > 2 else spot * 0.01, spot * 0.0005)
     near = (np.abs(K / spot - 1) <= 0.03) & (np.array([x.expiry for x in legs]) == exps[0])
     atm = float(np.median(iv[near])) if near.any() else float(np.median(iv))
+    out.front, out.front_move = exps[0], 0.8 * spot * atm * math.sqrt(max(D.years_to_settlement(exps[0], asof) or 0.0, 0.0))
     out.em = D.expected_move(spot, atm, max(D.trading_sessions_between(asof, exps[-1]), 0.25))
     book = D.Book.build(K, T, iv, cp, w, F, r, spot)
     for kind in ("gamma", "vanna"):
