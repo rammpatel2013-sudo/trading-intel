@@ -12,6 +12,9 @@ TEST cockpit server (created 2026-11-08) - port 8898. Production (serve_cvx.py, 
     gzipped and time-stamped to data/test/archive/YYYYMMDD/, plus code.json (sha256 of the production and test code,
     and whether production still matches LOCK.json). The plain-model map is rebuilt from the raw minute files; these
     are the inputs the replay cannot rebuild.
+2026-12-22 (speed): same zip + "changed?" check production got on 11/14 (serve_cvx.py O3): text files go out gzipped,
+every answer carries an ETag (file time + size), and a poll for an unchanged file gets a 304 with no body. Until now
+every poll here re-sent the whole file unzipped. "no-cache" = the browser always asks, so nothing shown is ever stale.
 Writes only under scripts/cvxmap/data/test/.
 """
 import datetime, functools, gzip, hashlib, http.server, json, os, shutil, socketserver, sys, threading, time
@@ -27,6 +30,11 @@ LOCK = os.path.join(HERE, "LOCK.json")
 REPO = os.path.dirname(os.path.dirname(CVX))
 ARCHIVE = ("ti.json", "smilebeta.json", "ledger.json", "all_book.json")   # 2026-12-21: all_book = every expiry on OI
 MAXPOST = 256 * 1024
+PAGE_URLS = ("/", "/cvx_cockpit_test.html", "/test")
+# 2026-12-22: same limits as serve_cvx.py (kept as a copy: importing that file starts production's own set-up)
+GZ_EXT = (".html", ".json", ".ndjson", ".js", ".css", ".txt", ".csv", ".svg")
+GZ_MIN, GZ_MAX, GZ_KEEP = 1024, 64 << 20, 24
+_gz_cache, _gz_lock = {}, threading.Lock()   # path -> (etag, gzipped bytes): one compression per file version
 try:
     from zoneinfo import ZoneInfo
     _ET = ZoneInfo("America/New_York")
@@ -57,30 +65,80 @@ def append(kind, obj):
         fh.write(json.dumps(obj, separators=(",", ":")) + "\n")
 
 
+def _gzipped(path, etag, data):
+    with _gz_lock:
+        hit = _gz_cache.get(path)
+        if hit and hit[0] == etag:
+            return hit[1]
+    gz = gzip.compress(data, 5)
+    with _gz_lock:
+        if len(_gz_cache) >= GZ_KEEP and path not in _gz_cache:
+            _gz_cache.pop(next(iter(_gz_cache)))
+        _gz_cache[path] = (etag, gz)
+    return gz
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"      # Chrome only asks "changed?" on an HTTP/1.1 answer; also keeps the line open
+    timeout = 60                       # drop idle connections
+
     def end_headers(self):
-        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
-        self.send_header("Pragma", "no-cache")
+        self.send_header("Cache-Control", "no-cache")
         super().end_headers()
 
     def log_message(self, *a):
         pass
 
     def do_GET(self):
-        p = self.path.split("?")[0]
-        if p in ("/", "/cvx_cockpit_test.html", "/test"):
-            try:
-                body = open(PAGE, "rb").read()
-            except Exception:
+        self._serve(True)
+
+    def do_HEAD(self):
+        self._serve(False)
+
+    def _serve(self, body):
+        page = self.path.split("?")[0] in PAGE_URLS
+        path = PAGE if page else self.translate_path(self.path)
+        if not os.path.isfile(path):
+            if page:
                 self.send_error(500, "test page missing")
-                return
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return
-        return super().do_GET()
+                return None
+            return super().do_GET() if body else super().do_HEAD()    # folders, missing files: the stock handler
+        try:
+            fh = open(path, "rb")
+        except OSError:
+            self.send_error(404, "File not found")
+            return None
+        with fh:
+            fs = os.fstat(fh.fileno())                    # the version actually opened (writers replace files atomically)
+            tag = '"%x-%x"' % (fs.st_mtime_ns, fs.st_size)
+            gz_ok = (path.lower().endswith(GZ_EXT) and GZ_MIN <= fs.st_size <= GZ_MAX
+                     and "gzip" in self.headers.get("Accept-Encoding", ""))
+            etag = tag[:-1] + '-gz"' if gz_ok else tag
+            if etag in [t.strip() for t in self.headers.get("If-None-Match", "").split(",")]:
+                self.send_response(304)
+                self.send_header("ETag", etag)
+                if gz_ok:
+                    self.send_header("Vary", "Accept-Encoding")
+                self.end_headers()
+                return None
+            data = fh.read()
+        if gz_ok:
+            data = _gzipped(path, etag, data)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8" if page else self.guess_type(path))
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Last-Modified", self.date_time_string(fs.st_mtime))
+        self.send_header("ETag", etag)
+        if gz_ok:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
+        self.end_headers()
+        if body:
+            try:
+                self.wfile.write(data)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+        return None
 
     def do_POST(self):
         p = self.path.split("?")[0].strip("/")
@@ -220,6 +278,12 @@ def gb1_loop():
 class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+
+    def handle_error(self, request, client_address):
+        # a browser closing a kept-open connection is normal, not an error worth a traceback
+        if isinstance(sys.exc_info()[1], (ConnectionResetError, BrokenPipeError, TimeoutError)):
+            return
+        super().handle_error(request, client_address)
 
 
 if __name__ == "__main__":
