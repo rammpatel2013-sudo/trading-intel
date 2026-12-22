@@ -87,6 +87,9 @@ MIN_T_DAYS = 0.25      # Setup!B38
 Q_YIELD    = 0.0       # Setup!C39
 STEP       = {"SPX": 5.0, "SPY": 1.0, "QQQ": 1.0, "VIX": 0.5}
 HALF_WIN   = 20        # +-20 steps -> 41 strikes, exactly ToS
+WIDE_EM    = 4.5       # 2026-12-22: the house strike rule (flip inside 3 expected moves, strikes 1.5 further), wide_book()
+WIDE_IV_RISE = 7.3     # IV outside the 41 strikes may rise at most this x the distance as a share of price (SPX: 0.1 vol pt a point)
+WIDE_IV_TOP = 1.5      # ... and never past this multiple of the last inner strike's IV (same limits as charm_score cs-v1)
 B          = 1e9       # ToS divides exposures by 1e9
 SQ2PI      = math.sqrt(2.0 * math.pi)
 
@@ -419,6 +422,63 @@ def window_strikes(spot, step):
     return [centre + step * i for i in range(-HALF_WIN, HALF_WIN + 1)]
 
 
+def wide_book(spot, step, book, F, T, sigma, iv_map, held=0.0):
+    """2026-12-22 (Mithil: strikes by the vol-adjusted rule, not a fixed +-100 points): today's strikes OUTSIDE the 41
+    of rows[], from the same pull (no extra vendor call). Read only by the TEST Map; rows[] and every number built from
+    it are unchanged. ``reach`` = 4.5 expected moves over the time left (price x ATM IV x sqrt(T)), at least the old
+    window and never under ``held``, the widest so far today (Mithil 03:12): the move left shrinks with the clock, the
+    morning's volume does not, and a shrinking range lost the flip on 12/18. The lists hold every outside strike with a position (old minutes need their OI after price has moved);
+    a map uses those within ``reach``. IV = the out-of-the-money side's own, limited so a 5-cent quote far away cannot
+    blow it up; a strike without a price takes its inner neighbour's."""
+    inner = window_strikes(spot, step)
+    if not (sigma > 0 and T > 0 and F and F > 0):
+        return None
+
+    def otm(k):
+        return iv_map.get((k, "P" if k < F else "C")) or 0.0
+
+    o = {"reach": round(max(HALF_WIN * step, held, WIDE_EM * spot * sigma * math.sqrt(T)), 1),
+         "k": [], "s": [], "co": [], "po": [], "cv": [], "pv": []}
+    out = []
+    for side, edge in (("P", inner), ("C", inner[::-1])):
+        first = next(((k, otm(k)) for k in edge if otm(k) > 0), None)
+        if not first:
+            continue
+        last_k, last = first[0], first[1]
+        top = last * WIDE_IV_TOP
+        ks = sorted(k for k in book if (k < inner[0] if side == "P" else k > inner[-1]))
+        for k in (ks[::-1] if side == "P" else ks):
+            c, p = book[k]
+            iv = implied(mid(p if side == "P" else c), F, k, T, side)
+            if iv and iv > 0:
+                last = min(iv, last + WIDE_IV_RISE * abs(k - last_k) / spot, top)
+                last_k = k
+            row = (k, round(last, 4), _n(c.get("oi")), _n(p.get("oi")), _n(c.get("volm")), _n(p.get("volm")))
+            if any(row[2:]):
+                out.append(row)
+    for row in sorted(out):
+        for key, v in zip(("k", "s", "co", "po", "cv", "pv"), row):
+            o[key].append(int(v) if key != "s" and v == int(v) else v)
+    return o if o["k"] else None
+
+
+def held_reach(state, sym, day, hhmm, reach=None):
+    """The widest reach so far today (from 09:32, when the opening quotes are real). With ``reach`` it is updated."""
+    h = state.setdefault("w0_reach", {})
+    if h.get("day") != day:
+        h.clear()
+        h["day"] = day
+    if reach and hhmm >= "09:32":
+        h[sym] = max(h.get(sym, 0.0), reach)
+    return h.get(sym, 0.0)
+
+
+def wide_minute(w, spot):
+    """The minute-log copy: strikes within that minute's reach, without OI (it does not change in a day)."""
+    ix = [i for i, k in enumerate(w["k"]) if abs(k - spot) <= w["reach"]]
+    return {key: [w[key][i] for i in ix] for key in ("k", "s", "cv", "pv")} if ix else None
+
+
 def own_delta(F, k, T, civ, piv, sigma):
     """(call delta, put delta) from our own IV at the strike: the out-of-the-money side's (its price is all time value),
     else the other side's, else ATM. 2026-12-21: the vendor delta freezes for hours on single contracts (SPX 7,345P read
@@ -687,6 +747,19 @@ def build_symbol(sym, dec, today, state, pull_ts=None):
     if nx:
         out["x1"] = nx
         flow["n1"] = nx
+    # 2026-12-22: today's strikes past the 41 (live "w0", flow "w0"), read only by the TEST Map. Additive like x1 / n1;
+    # a failure here never touches the rows above.
+    try:
+        held = held_reach(state, sym, today.isoformat(), hhmm)
+        w0 = wide_book(spot, step, book0, F, Tiv, sigma, iv_map, held) if dte == 0 else None
+        if w0:
+            held_reach(state, sym, today.isoformat(), hhmm, w0["reach"])
+            out["w0"] = w0
+            fw0 = wide_minute(w0, spot)
+            if fw0:
+                flow["w0"] = fw0
+    except Exception as e:
+        print("w0 skipped:", str(e)[:120], flush=True)
     gi = group_issues(d)
     if gi:
         out["root_warn"] = gi          # shown on the cockpit Map (2026-11-08 candidate)

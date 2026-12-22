@@ -55,8 +55,9 @@ BR = open(os.path.join(HERE, "tg_bookread.js"), encoding="utf-8").read()   # 202
 SD = open(os.path.join(HERE, "tg_sd.js"), encoding="utf-8").read()   # 2026-12-12 SD new definitions card (display only)
 # 2026-12-21: tg_spyx.js (SPY/QQQ middle panel + Exposure expiries / basis) moved to production; the test page inherits it
 BK = open(os.path.join(HERE, "tg_books.js"), encoding="utf-8").read()   # 2026-12-17 (night) one definition for every Map book
+WX = open(os.path.join(HERE, "tg_wide.js"), encoding="utf-8").read()   # 2026-12-22 0DTE strikes by the vol-adjusted rule + colour change on the zero line
 HOUSE = open(os.path.join(HERE, "..", "..", "house_consts.js"), encoding="utf-8").read()   # 2026-12-13 D19 constants (generated from defs.py)
-MOD = MOD.replace("__TG_PAGE_V__", "test-" + hashlib.sha256((HOUSE + MOD + UI + LN + PF + CO + FP + OP + PX + DT + GB + BR + SD + BK).encode("utf-8")).hexdigest()[:12])
+MOD = MOD.replace("__TG_PAGE_V__", "test-" + hashlib.sha256((HOUSE + MOD + UI + LN + PF + CO + FP + OP + PX + DT + GB + BR + SD + BK + WX).encode("utf-8")).hexdigest()[:12])
 H = P
 def rep(old, new, count=1):
     global H
@@ -120,7 +121,7 @@ rep("let MAP_T1 = 16*60; const MAP_T0 = 8*60, MAP_STEP = 2, MAP_SUB = 2, MAP_OPE
     "let MAP_T1 = 16*60; const MAP_T0 = 8*60, MAP_STEP = 2, MAP_SUB = 2, MAP_OPEN = 9*60+30;   // TEST: MAP_T1 is let (A5)")
 # 3. module after PHI
 anchor = "const PHI = x => Math.exp(-x*x/2)*0.398942280401433;\n"
-rep(anchor, anchor + HOUSE + "\n" + MOD + "\n" + LN + "\n" + PF + "\n" + CO + "\n" + FP + "\n" + OP + "\n" + PX + "\n" + DT + "\n" + GB + "\n" + BR + "\n" + SD + "\n" + BK + "\n")
+rep(anchor, anchor + HOUSE + "\n" + MOD + "\n" + LN + "\n" + PF + "\n" + CO + "\n" + FP + "\n" + OP + "\n" + PX + "\n" + DT + "\n" + GB + "\n" + BR + "\n" + SD + "\n" + BK + "\n" + WX + "\n")
 # 4. E2 inside smileBeta
 rep("function smileBeta(k,S,dte){ if(!SB) return null; ",
     "function smileBeta(k,S,dte){ if(!SB) return null; if(TG.e2){ const bs=tgBetaSmooth(k,S,dte); if(bs!=null) return bs; } ")
@@ -259,6 +260,22 @@ rep('<button data-v="0dte" aria-pressed="false">0DTE</button><button data-v="wee
     '<button data-v="0dte" aria-pressed="false">0DTE</button><button data-v="week" aria-pressed="false">Week</button><button data-v="all" aria-pressed="false">All</button>')
 rep('  syncSeg("mapBookSeg",st.mapBook||"all"); syncSeg("mapBookRSeg",bookR);', '  syncSeg("mapBookSeg",st.mapBook||"all"); syncSeg("mapBookRSeg",bookR); try{ tgbSync(); }catch(e){}   /* TEST BX */')
 rep('<dt>Original switch (yellow bar)</dt><dd>', '<dt>Map books (TEST standard, 12/21)</dt><dd><b>0DTE</b> = today&rsquo;s expiry. On OI + vol choose <b>0DTE vol</b> or <b>0+1 vol</b> (adds the next expiry&rsquo;s volume). <b>Week</b> = today through the week&rsquo;s last session; on OI + vol it carries the volume of every one of those expiries, and on the last day it equals 0DTE. <b>All</b> = every listed expiry on <b>open interest only</b>: the basis button does not change it, so today&rsquo;s trading cannot move its flip. On All you can draw the <b>0DTE flip</b> (light blue) and the <b>Week flip</b> (orange); those two follow the OI / OI + vol button, and each label says which. Volume comes from the minute pull (about &plusmn;4.2% of price); strikes further out use open interest. Expiries past 7 days use the morning chain and are not re-priced during the day. The main cockpit&rsquo;s Map is unchanged: its All = today + 1&ndash;7 days.</dd>\n          <dt>Original switch (yellow bar)</dt><dd>')
+# 36. (2026-12-22, Mithil 02:15) WX: 0DTE strikes out to 4.5 expected moves; RC: charm / vanna colour = the value itself
+#     (tg_wide.js). Both in the standard; Original = production exactly.
+rep('  const ks=snap?snap.k:[...live.keys()]; const out=[]; const isLive=snapIdx==null;',
+    '  const ks=snap?snap.k:[...live.keys()]; const look=tgWideLook(d,live); const out=[]; const isLive=snapIdx==null;   /* TEST WX */')
+rep('  ks.forEach((k,q)=>{ const lr=live.get(k); const oiC=lr?lr.cOI||0:0, oiP=lr?lr.pOI||0:0;',
+    '  ks.forEach((k,q)=>{ const lr=look.get(k); const oiC=lr?lr.cOI||0:0, oiP=lr?lr.pOI||0:0;')
+rep('  if(isLive) MF_STATS.fwd0=fb;\n  return out;\n', '  if(isLive) MF_STATS.fwd0=fb;\n  return tgWideAdd(out,snap,d,look,fb);   /* TEST WX */\n')
+rep('if(d.x1) snap.n1=d.x1;', 'if(d.x1) snap.n1=d.x1; if(d.w0) snap.w0=d.w0;   /* TEST WX */')
+rep('  // contours per column: zero crossings, local max (peak) and min (trough)\n',
+    '  let rawC=false; if(TG.rc&&base&&kind!=="gamma"&&!st.gDet){ rawC=true; cgrid=grid; const q=tgRawScale(grid,times); dmax=q.pos; dneg=q.neg; }   /* TEST RC: vmax (peak / trough lines) unchanged */\n  // contours per column: zero crossings, local max (peak) and min (trough)\n')
+rep('return {kind,prices,times,grid,cgrid,base,vmax,dmax,dneg,now,', 'return {kind,prices,times,grid,cgrid,base,rawC,vmax,dmax,dneg,now,')
+rep('(m.kind==="gamma"&&m.dmax)?m.dmax:m.vmax;', '((m.kind==="gamma"||m.rawC)&&m.dmax)?m.dmax:m.vmax;')
+rep('const SPLIT=!ZONE&&m.kind==="gamma"&&', 'const SPLIT=!ZONE&&(m.kind==="gamma"||m.rawC)&&')
+rep('+", colour shows where it differs":""', '+(va.rawC?", colour = buy / sell":", colour shows where it differs"):""')
+rep('" · colour = above / below the average in view, NOT buy / sell")', '(r&&r.rawC?" · colour = dealers buy / sell, it changes on the zero line":" · colour = above / below the average in view, NOT buy / sell"))')
+rep('<dt>Original switch (yellow bar)</dt><dd>', '<dt>Map fixes (TEST standard, 12/22)</dt><dd><b>Strikes:</b> the 0DTE book now reaches 4.5 expected moves from price (set by today&rsquo;s at-the-money option volatility, about &plusmn;200 to &plusmn;300 SPX points) instead of a fixed &plusmn;100. It can widen during the day but never narrows, so strikes traded in the morning stay in. Applies to gamma, vanna and charm. <b>Colour:</b> on Charm and Vanna, orange = dealers buy, cyan = dealers sell, and the colour now changes exactly on the zero line in every book. Before, All and Week showed more or less than the average in view. The Original switch turns both off.</dd>\n          <dt>Original switch (yellow bar)</dt><dd>')
 # 12. UI script before </body>
 rep("\n})();\n</script>\n</body>", "\n" + UI + "\n})();\n</script>\n</body>")
 open(out, "w", encoding="utf-8", newline="\n").write(H)

@@ -25,7 +25,7 @@ function setTest(on){ for(const [id] of TG_DEF) TG[id]=false; if(on) Object.assi
 if(load("tgMode","std")==="std"&&!testOn()) setTest(true); else if(load("tgMode","std")==="std") { st.clockVar=!!HOUSE.VAR_CLOCK_ON.test; }
 function allOff(){ setTest(false); }
 function stats(){ const p=[];
-  if(testOn()) p.push("STANDARD: Smile path (shadow + smooth β) · real 5-min charm · var clock · vanna / charm zero line · New defs card · books: 0DTE and Week on the basis button, All = every expiry on OI only");
+  if(testOn()) p.push("STANDARD: Smile path (shadow + smooth β) · real 5-min charm · var clock · vanna / charm zero line · New defs card · books: 0DTE and Week on the basis button, All = every expiry on OI only · 0DTE strikes to 4.5 expected moves · charm / vanna colour changes on the zero line");
   else p.push("ORIGINAL: the main cockpit's MAP exactly");
   p.push("every candidate is scored in the background every 15 min, switch on or off");
   return p.join(" · "); }

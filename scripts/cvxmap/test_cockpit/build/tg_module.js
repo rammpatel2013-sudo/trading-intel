@@ -7,6 +7,8 @@
 const TG_DEF=[ // id, short label, tracker ids, version, help
   ["bx","Books OI + today's volume","BX","v1","2026-12-17: every Map book = open interest (morning book) + today's volume (book30 minute pull), each contract on its own clock; Week = today through the week's last session. 2026-12-21: All = every listed expiry on open interest only; 0+1 is a volume choice on the 0DTE book."],
   ["bxw","Book window (read-outs)","BXW","v1","Read-outs only: which BX book the 15-minute read-out scores (week / 0dte; empty = All)."],
+  ["wx","0DTE strikes: 4.5 expected moves","WX","v1","2026-12-22: today's strikes out to 4.5 expected moves (was a fixed 100 points), for gamma, vanna and charm."],
+  ["rc","Colour changes on the zero line","RC","v1","2026-12-22: charm / vanna colour = the value itself (All and Week subtracted the column average). Colour only."],
   ["e2","Smooth β","E2","v1","Smile β blended across zone centres (Gaussian, half a zone wide) instead of hard steps at the zone edges. Needs Smile ON."],
   ["d4","Real 5-min charm","D4","v1","Charm = the actual change in delta over the next 5 minutes (instead of rate × 5 min, which overstates the last 10–30 minutes)."],
   ["sg","Shadow","SG","v0","Alma's shadow greeks (2026-11-13): IV moves with price by our measured β (the Smile button's β file) along the path from that minute's price. Gamma = gamma + vanna × (IV change per point); Delta pane = the plain option delta at that moving IV, computed directly; charm / vanna use the path IV. Overrides Smile while on (Smile measures the min-variance hedge, a different object - never both). Needs the β file."]];   // 2026-12-12 (Mithil 14:13): only the goal candidates stay; B4 D1 C2 F2 FX B30 V9 removed
@@ -77,7 +79,20 @@ function tgSmoothAt(m,dte){ if(!SB) return null; let edges, ys;
     for(let i=0;i<ys.length;i++) if(ys[i]==null){ for(let d=1;d<row.length&&ys[i]==null;d++){ ys[i]=row[i-d]; if(ys[i]==null) ys[i]=row[i+d]; } } }
   if(ys.some(v=>v==null)) return null; const {c,bw}=tgCentres(edges); let sw=0,sy=0;
   for(let i=0;i<c.length;i++){ const w=Math.exp(-0.5*((m-c[i])/bw)**2); sw+=w; sy+=w*ys[i]; } return sw>0?sy/sw:null; }
-function tgBetaSmooth(k,S,dte){ return tgSmoothAt(100*(k/S-1),dte); }
+/* 2026-12-22 (Mithil "still slow"): smooth beta depends only on u = ln(k / price), and the shadow path is the integral of
+   beta over u. So both come from ONE table per expiry bucket (beta and its running integral, step 0.0001 = 0.01% of price)
+   instead of 65 x 7 exponentials for every strike, price and minute. Same maths, about 100x less work. */
+const TG_BT={gen:null,m:new Map()}, TG_BT_U=0.5, TG_BT_H=1e-4;
+function tgBetaTab(dte){ if(!SB) return null; const g=SB.generated||SB; if(TG_BT.gen!==g){ TG_BT.gen=g; TG_BT.m.clear(); }
+  let key="0"; if(dte>=1){ const M=SB.multi; if(!M) return null; let ti=M.tenors.findIndex(([lo,hi])=>dte>=lo&&dte<=hi); key="t"+(ti<0?M.tenors.length-1:ti); }
+  let t=TG_BT.m.get(key); if(t!==undefined) return t;
+  const n=Math.round(2*TG_BT_U/TG_BT_H), b=new Float64Array(n+1), I=new Float64Array(n+1); t={b,I,n};
+  for(let i=0;i<=n;i++){ const v=tgSmoothAt(100*(Math.exp(-TG_BT_U+i*TG_BT_H)-1),dte); if(v==null){ if(Math.abs(-TG_BT_U+i*TG_BT_H)<0.02){ t=null; break; } b[i]=NaN; } else b[i]=v; }
+  if(t){ const c=n/2; for(let i=c+1;i<=n;i++) I[i]=I[i-1]+(b[i-1]+b[i])/2*TG_BT_H; for(let i=c-1;i>=0;i--) I[i]=I[i+1]-(b[i]+b[i+1])/2*TG_BT_H; }
+  TG_BT.m.set(key,t); return t; }
+function tgTabB(t,u){ const x=(u+TG_BT_U)/TG_BT_H, i=Math.floor(x); if(!(i>=0&&i<t.n)) return NaN; return t.b[i]+(t.b[i+1]-t.b[i])*(x-i); }
+function tgTabI(t,u){ const x=(u+TG_BT_U)/TG_BT_H, i=Math.floor(x); if(!(i>=0&&i<t.n)) return NaN; const f=x-i; return t.I[i]+TG_BT_H*f*(t.b[i]+(t.b[i+1]-t.b[i])*f/2); }
+function tgBetaSmooth(k,S,dte){ const t=tgBetaTab(dte); if(t){ const v=tgTabB(t,Math.log(k/S)); if(v===v) return v; } return tgSmoothAt(100*(k/S-1),dte); }
 /* D1: db/dS for b = β(m(S))/S, m = 100(k/S − 1) */
 function tgDbdS(r,S){ const dte=r.dte||0; const b=SMILE_MEASURED?smileBeta(r.k,S,dte):null;
   if(b==null) return (r.k/(S*S))*(r.sk||0);
@@ -95,6 +110,7 @@ function tgPathSg(r,S){ const s0=r.s0||(st.live&&st.live[st.sym]&&st.live[st.sym
    between s0 and S; with E2 (smooth β) Simpson's rule, 64 steps. Its slope is β(S)/S at every price, so the shadow gamma
    (gamma + vanna·β/S) is exactly the derivative of the shadow delta. C2's 8-step path (tgPathSg) is left as it was. */
 function tgShadowSg(r,S){ const s0=r.s0||(st.live&&st.live[st.sym]&&st.live[st.sym].spot)||S; if(!SB||Math.abs(S-s0)<1e-9) return r.sg;
+  if(TG.e2){ const t=tgBetaTab(r.dte||0); if(t){ const v=tgTabI(t,Math.log(r.k/s0))-tgTabI(t,Math.log(r.k/S)); if(v===v) return Math.max(0.01,r.sg+v); } }   // 2026-12-22 table
   const ck="sg"+(TG.e2?"e":"h")+(SB&&SB.generated)+"|"+s0+"|"+r.sg; if(!r._sg||r._sgk!==ck){ r._sg=new Map(); r._sgk=ck; }
   const key=Math.round(S*1e4); const hit=r._sg.get(key); if(hit!==undefined) return hit;
   const dte=r.dte||0; let integ=0;
@@ -135,8 +151,8 @@ function greekColTG(kind, rows, S, ty, cm){ // greekCol with the C2 / D1 / D4 / 
      equal distance → the lower price; no zero line on the grid → null (a miss, never dropped).
    The scorer (score_test.py) only joins these frozen records to later prices. */
 const TG_SCORE_V="score-v1"; const TG_PAGE_V="__TG_PAGE_V__";
-const TG_CFGS=[["off",{}],["smp",{sg:true,e2:true}],["d4",{d4:true}],["test",{sg:true,e2:true,d4:true}],["std",{sg:true,e2:true,d4:true,vc:true}],["bxall",{sg:true,e2:true,d4:true,vc:true,bx:true,bs:"oi"}],["bxwk",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"week"}],["bxwko",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"week",bs:"oi"}],["bx0",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"0dte"}],["bx0o",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"0dte",bs:"oi"}]];   /* 2026-12-21: bxall = every expiry, OI only (replaces bx); wko / 0o = Week and 0DTE on the OI button; the 0+1 book is gone */   /* 2026-12-17 night: bx = std + one-definition books (All); bxp1 / bxwk / bx0 = the 0+1, Week and 0DTE books */   // 2026-12-12: off = production (= "Original"); smp = Smile path; d4 = real 5-min charm; test = all candidates; 2026-12-13 std = the STANDARD map (all candidates + var clock)
-const TG_TEST_SET={sg:true,e2:true,d4:true,bx:true};   /* 2026-12-17 night: + BX books */   // what the one TEST switch turns on (plus the zero line and the New defs card)
+const TG_CFGS=[["off",{}],["smp",{sg:true,e2:true}],["d4",{d4:true}],["test",{sg:true,e2:true,d4:true}],["std",{sg:true,e2:true,d4:true,vc:true}],["bxall",{sg:true,e2:true,d4:true,vc:true,bx:true,bs:"oi"}],["bxwk",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"week"}],["bxwko",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"week",bs:"oi"}],["bx0",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"0dte"}],["bx0o",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"0dte",bs:"oi"}],["bx0w",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"0dte",wx:true}],["bx0ow",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"0dte",bs:"oi",wx:true}]];   /* 2026-12-22: 0DTE with the wider strikes, scored against bx0 / bx0o */   /* 2026-12-21: bxall = every expiry, OI only (replaces bx); wko / 0o = Week and 0DTE on the OI button; the 0+1 book is gone */   /* 2026-12-17 night: bx = std + one-definition books (All); bxp1 / bxwk / bx0 = the 0+1, Week and 0DTE books */   // 2026-12-12: off = production (= "Original"); smp = Smile path; d4 = real 5-min charm; test = all candidates; 2026-12-13 std = the STANDARD map (all candidates + var clock)
+const TG_TEST_SET={sg:true,e2:true,d4:true,bx:true,wx:true,rc:true};   /* 2026-12-22 + WX strikes, RC colour */   /* 2026-12-17 night: + BX books */   // what the one TEST switch turns on (plus the zero line and the New defs card)
 function tgGrid(S,pct,dp){ const out=[]; for(let p=Math.round(S*(1-pct)/dp)*dp;p<=S*(1+pct)+1e-9;p+=dp) out.push(+p.toFixed(4)); return out; }
 function tgP95(col){ const a=col.map(Math.abs).sort((x,y)=>x-y); return Math.max(1e-12,a[Math.floor(a.length*0.95)]||1e-12); }
 function tgCross(prices,col,i,lev){ const a=col[i-1], b=col[i]; return prices[i-1]+(prices[i]-prices[i-1])*(lev-a)/((b-a)||1); }
@@ -198,7 +214,7 @@ function tgReadoutMeta(){ const d=st.live&&st.live.SPX; if(!d||!d.rows||!(d.spot
   for(const t of (d.term||[])) if(t&&t.dte!=null) terms[t.dte]=t.straddle;
   return {v:TG_SCORE_V,date:day,t:now,hm:tlabel(now),live_ts:st.live.ts,spot:d.spot,step:d.step||5,session_close:close,straddle0:d.straddle||null,
     im30:d.straddle>0&&close-now>=30?+(d.straddle*Math.sqrt(30/mtc)).toFixed(3):null,term_straddle:terms,
-    ids:{allbook:(typeof TGAB!=="undefined"&&TGAB.d&&TGAB.d.ts)||null,book30:(typeof TGB!=="undefined"&&TGB.d&&TGB.d.ts)||null,page:TG_PAGE_V,smilebeta:SB&&SB.generated||null,book_as_of:nb&&(nb.as_of_date||nb.as_of)||null,book_pull:nb&&nb.pull_time||null,book_conflicts:nb&&nb.recon&&nb.recon.n_conflicts||0},
+    ids:{w0:!!(d.w0&&d.w0.k),allbook:(typeof TGAB!=="undefined"&&TGAB.d&&TGAB.d.ts)||null,book30:(typeof TGB!=="undefined"&&TGB.d&&TGB.d.ts)||null,page:TG_PAGE_V,smilebeta:SB&&SB.generated||null,book_as_of:nb&&(nb.as_of_date||nb.as_of)||null,book_pull:nb&&nb.pull_time||null,book_conflicts:nb&&nb.recon&&nb.recon.n_conflicts||0},
     basis:"oiv",book:"all"}; }
 function tgReadoutAll(){ const m=tgReadoutMeta(); if(!m) return null; m.cfgs={}; for(const [name,cfg] of TG_CFGS) for(const sm of [false,true]) m.cfgs[name+(sm?"|S":"|P")]=tgReadoutCfg(cfg,sm); return m; }
 function tgRawP95(grid){ const all=[]; for(const col of grid) for(const v of col) all.push(Math.abs(v)); all.sort((a,b)=>a-b); return Math.max(1e-9, all[Math.floor(all.length*0.95)]||1e-9); }

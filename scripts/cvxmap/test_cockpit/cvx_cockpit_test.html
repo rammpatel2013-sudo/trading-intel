@@ -2026,6 +2026,7 @@ body.phone #tabDtrade .dtgrid{grid-template-columns:1fr}
           <dt>Var clock</dt><dd>Lets the projection spend time like the market does (busy open and close, quiet lunch). <b>Test cockpit: always on</b> (button removed); the Original switch turns it off with the rest. Curve: house definitions file (one place).</dd>
           <dt>Gap</dt><dd>Strip above the map comparing the opening gap with the overnight straddle, plus violet lines at prior close &plusmn; the overnight straddle. Says how much of the priced move the day has used.</dd>
           <dt>Header price (TEST, always on)</dt><dd>The big price at the top uses the house price names. <b>Live price</b> (mint) = the freshest quote under 2 minutes old from Schwab (CVForge index quote or optionsdata.ai only when Schwab is late or down), checked every 2 seconds. When there is no live price (SPX and NDX after 16:00 or before 09:30) it shows the <b>Calculated live price</b> (amber) = last close &times; how far ES / NQ futures moved since that close. Then <b>Today&rsquo;s close</b>, then <b>Last close</b>. The chip says which name, which source and how many seconds old. Grey <b>Last pull price</b> = the price in the last minute&rsquo;s option chain pull: the map and every number on it are calculated at that price, not at the header price. The % is vs Last close. Every live price is also saved to the database each minute (bars_1m, source price_feed) with each source&rsquo;s delay (price_source_age); day open / RTH / night / pre-market / day high-low are saved after the close (compass_daily).</dd><dt>Map books (TEST standard, 12/21)</dt><dd><b>0DTE</b> = today&rsquo;s expiry. On OI + vol choose <b>0DTE vol</b> or <b>0+1 vol</b> (adds the next expiry&rsquo;s volume). <b>Week</b> = today through the week&rsquo;s last session; on OI + vol it carries the volume of every one of those expiries, and on the last day it equals 0DTE. <b>All</b> = every listed expiry on <b>open interest only</b>: the basis button does not change it, so today&rsquo;s trading cannot move its flip. On All you can draw the <b>0DTE flip</b> (light blue) and the <b>Week flip</b> (orange); those two follow the OI / OI + vol button, and each label says which. Volume comes from the minute pull (about &plusmn;4.2% of price); strikes further out use open interest. Expiries past 7 days use the morning chain and are not re-priced during the day. The main cockpit&rsquo;s Map is unchanged: its All = today + 1&ndash;7 days.</dd>
+          <dt>Map fixes (TEST standard, 12/22)</dt><dd><b>Strikes:</b> the 0DTE book now reaches 4.5 expected moves from price (set by today&rsquo;s at-the-money option volatility, about &plusmn;200 to &plusmn;300 SPX points) instead of a fixed &plusmn;100. It can widen during the day but never narrows, so strikes traded in the morning stay in. Applies to gamma, vanna and charm. <b>Colour:</b> on Charm and Vanna, orange = dealers buy, cyan = dealers sell, and the colour now changes exactly on the zero line in every book. Before, All and Week showed more or less than the average in view. The Original switch turns both off.</dd>
           <dt>Original switch (yellow bar)</dt><dd>The test map is the <b>standard</b> by default: Smile path (shadow greeks + smooth β), real 5-minute charm, the <b>var clock</b> (always on here: the projection to the close spends time like the market does, busy open and close, quiet lunch; the curve is the one in the house definitions file, so a change is made in one place), the vanna / charm zero line and the New defs card. <b>Original ON</b> = the main cockpit&rsquo;s MAP exactly (all of that off). The goal board scores standard vs original every night on the goal rules (reaction zone held, pin, close). Each candidate is still scored on its own in the background.</dd><dt>New defs (TEST, button next to Book read)</dt><dd>The new house definitions running live next to the map, for the books you tap: <b>0DTE</b> (today&rsquo;s expiry), <b>Week</b> (to this week&rsquo;s last trading day; on that day it is the same as 0DTE, shown once), <b>Month</b> (to the monthly expiry), <b>All</b> (every expiry; up to 31 days from the Convex minute pull at &plusmn;4.2% strikes &mdash; since 12/19, the optionsdata live feed had stopped &mdash; beyond that last night&rsquo;s full chain). Each book has its own <b>window</b> = 3 expected moves to its end, overnight included. <b>Gamma flip</b> = where the book&rsquo;s gamma changes sign, nearest to price inside the window; <b>EM away</b> = how many expected moves from price; <b>edge, not trusted</b> = we do not hold strikes far enough past it; <b>fine check</b> = the exact crossing when it differs by 1+ point; <b>FLIP ZONE</b> = two crossings within 1%. <b>Vanna zero</b> = the same for vanna. <b>Max gamma level</b> = the biggest gamma price in the window, not a pin. Contracts are weighted by OI + today&rsquo;s volume (&ldquo;activity&rdquo;, a proxy - not what dealers really hold); calls count +, puts &minus;. The map above is unchanged; the nightly old-vs-new score is on flip_compare.html. <b>Vanna zero, 0DTE: actual vs the 9:45 plan</b> (2026-12-19) = the chart at the top of the card: at the first minute after 9:45 the 0DTE book is frozen and only the clock moves, so the <b>dashed yellow line</b> is where the vanna zero should go by the close if nothing new trades; the <b>solid yellow line</b> is where it actually is, white is price. <b>ABOVE the plan</b> = new trades / IV pushed the vanna zero up since 9:45 (the early sign the flip zone is moving up); <b>ON the plan</b> (within a quarter of today&rsquo;s expected move) = the move so far is just the clock. The plan points are saved (sd_levels book 0dte_p945) so it can be scored. Display only.</dd>
           <dt>Book read (TEST, button next to Building)</dt><dd>One card under the map, built each morning from our <b>signed</b> position book. <b>Yellow pill</b> = the one contract dealers are most short and its share of their net short gamma (over 100% = everything else nets long; price near that strike matters more than usual). <b>Flip</b> = where the whole book (all expiries except tomorrow&rsquo;s) changes from short to long gamma, with the gap to VolSignals&rsquo; level when we have one (within 10 points = good). <b>Bar strip</b> = dealer gamma across price: red = their hedging speeds moves up, green = it slows them; dashed lines = 50 / 200-day averages, the flip (yellow), the biggest line and the biggest long strike; white = last close. Hover a line for its number. <b>Calm</b> (green pill) = after 1 pm today&rsquo;s options turned dealers from short to long gamma (customers sold them at the money) &mdash; expect a narrow afternoon; the score line says how often that held. <b>Fed</b> rows appear 5 sessions before a Fed day: what options price for the day vs how each 2026 Fed day moved (bar = move &divide; priced). Display only.</dd>
           <dt>Breakdown by strike</dt><dd>Replaced 12/14: the middle panel shows the positions by strike from the newest book (see Clean-up of 2026-12-14). The old strike breakdown and the text read are gone.</dd>
@@ -2867,7 +2868,7 @@ function accumulateFromLive(j){ // fallback: build minute snapshots from live.js
     const snap={t,s,x:d.spot,k:[],cv:[],pv:[],cm:[],pm:[],ci:[],pi:[],cb:[],ca:[],cl:[],cz:[],cd:[],pb:[],pa:[],pl:[],pz:[],pd:[]};
     for(const r of d.rows){ snap.k.push(r.k); snap.cv.push(r.cV||0); snap.pv.push(r.pV||0); snap.cm.push(r.cM||0); snap.pm.push(r.pM||0); snap.ci.push(r.cIV||0); snap.pi.push(r.pIV||0);
       snap.cb.push(r.cB||0); snap.ca.push(r.cA||0); snap.cl.push(r.cL||0); snap.cz.push(r.cZ||0); snap.cd.push(r.cD!=null?r.cD:null); snap.pb.push(r.pB||0); snap.pa.push(r.pA||0); snap.pl.push(r.pL||0); snap.pz.push(r.pZ||0); snap.pd.push(r.pD!=null?r.pD:null); }
-    if(!d.rows.some(r=>r.cB>0)){ delete snap.cb; } if(d.x1) snap.n1=d.x1;
+    if(!d.rows.some(r=>r.cB>0)){ delete snap.cb; } if(d.x1) snap.n1=d.x1; if(d.w0) snap.w0=d.w0;   /* TEST WX */
     const arr=st.flow[s]; if(arr.length&&arr[arr.length-1].t===t) arr[arr.length-1]=snap; else arr.push(snap); }
 }
 
@@ -5921,6 +5922,8 @@ function houseVarW(m){ const v=HOUSE.VAR_CLOCK; if(m<v.open_min) return 1; const
 const TG_DEF=[ // id, short label, tracker ids, version, help
   ["bx","Books OI + today's volume","BX","v1","2026-12-17: every Map book = open interest (morning book) + today's volume (book30 minute pull), each contract on its own clock; Week = today through the week's last session. 2026-12-21: All = every listed expiry on open interest only; 0+1 is a volume choice on the 0DTE book."],
   ["bxw","Book window (read-outs)","BXW","v1","Read-outs only: which BX book the 15-minute read-out scores (week / 0dte; empty = All)."],
+  ["wx","0DTE strikes: 4.5 expected moves","WX","v1","2026-12-22: today's strikes out to 4.5 expected moves (was a fixed 100 points), for gamma, vanna and charm."],
+  ["rc","Colour changes on the zero line","RC","v1","2026-12-22: charm / vanna colour = the value itself (All and Week subtracted the column average). Colour only."],
   ["e2","Smooth β","E2","v1","Smile β blended across zone centres (Gaussian, half a zone wide) instead of hard steps at the zone edges. Needs Smile ON."],
   ["d4","Real 5-min charm","D4","v1","Charm = the actual change in delta over the next 5 minutes (instead of rate × 5 min, which overstates the last 10–30 minutes)."],
   ["sg","Shadow","SG","v0","Alma's shadow greeks (2026-11-13): IV moves with price by our measured β (the Smile button's β file) along the path from that minute's price. Gamma = gamma + vanna × (IV change per point); Delta pane = the plain option delta at that moving IV, computed directly; charm / vanna use the path IV. Overrides Smile while on (Smile measures the min-variance hedge, a different object - never both). Needs the β file."]];   // 2026-12-12 (Mithil 14:13): only the goal candidates stay; B4 D1 C2 F2 FX B30 V9 removed
@@ -5991,7 +5994,20 @@ function tgSmoothAt(m,dte){ if(!SB) return null; let edges, ys;
     for(let i=0;i<ys.length;i++) if(ys[i]==null){ for(let d=1;d<row.length&&ys[i]==null;d++){ ys[i]=row[i-d]; if(ys[i]==null) ys[i]=row[i+d]; } } }
   if(ys.some(v=>v==null)) return null; const {c,bw}=tgCentres(edges); let sw=0,sy=0;
   for(let i=0;i<c.length;i++){ const w=Math.exp(-0.5*((m-c[i])/bw)**2); sw+=w; sy+=w*ys[i]; } return sw>0?sy/sw:null; }
-function tgBetaSmooth(k,S,dte){ return tgSmoothAt(100*(k/S-1),dte); }
+/* 2026-12-22 (Mithil "still slow"): smooth beta depends only on u = ln(k / price), and the shadow path is the integral of
+   beta over u. So both come from ONE table per expiry bucket (beta and its running integral, step 0.0001 = 0.01% of price)
+   instead of 65 x 7 exponentials for every strike, price and minute. Same maths, about 100x less work. */
+const TG_BT={gen:null,m:new Map()}, TG_BT_U=0.5, TG_BT_H=1e-4;
+function tgBetaTab(dte){ if(!SB) return null; const g=SB.generated||SB; if(TG_BT.gen!==g){ TG_BT.gen=g; TG_BT.m.clear(); }
+  let key="0"; if(dte>=1){ const M=SB.multi; if(!M) return null; let ti=M.tenors.findIndex(([lo,hi])=>dte>=lo&&dte<=hi); key="t"+(ti<0?M.tenors.length-1:ti); }
+  let t=TG_BT.m.get(key); if(t!==undefined) return t;
+  const n=Math.round(2*TG_BT_U/TG_BT_H), b=new Float64Array(n+1), I=new Float64Array(n+1); t={b,I,n};
+  for(let i=0;i<=n;i++){ const v=tgSmoothAt(100*(Math.exp(-TG_BT_U+i*TG_BT_H)-1),dte); if(v==null){ if(Math.abs(-TG_BT_U+i*TG_BT_H)<0.02){ t=null; break; } b[i]=NaN; } else b[i]=v; }
+  if(t){ const c=n/2; for(let i=c+1;i<=n;i++) I[i]=I[i-1]+(b[i-1]+b[i])/2*TG_BT_H; for(let i=c-1;i>=0;i--) I[i]=I[i+1]-(b[i]+b[i+1])/2*TG_BT_H; }
+  TG_BT.m.set(key,t); return t; }
+function tgTabB(t,u){ const x=(u+TG_BT_U)/TG_BT_H, i=Math.floor(x); if(!(i>=0&&i<t.n)) return NaN; return t.b[i]+(t.b[i+1]-t.b[i])*(x-i); }
+function tgTabI(t,u){ const x=(u+TG_BT_U)/TG_BT_H, i=Math.floor(x); if(!(i>=0&&i<t.n)) return NaN; const f=x-i; return t.I[i]+TG_BT_H*f*(t.b[i]+(t.b[i+1]-t.b[i])*f/2); }
+function tgBetaSmooth(k,S,dte){ const t=tgBetaTab(dte); if(t){ const v=tgTabB(t,Math.log(k/S)); if(v===v) return v; } return tgSmoothAt(100*(k/S-1),dte); }
 /* D1: db/dS for b = β(m(S))/S, m = 100(k/S − 1) */
 function tgDbdS(r,S){ const dte=r.dte||0; const b=SMILE_MEASURED?smileBeta(r.k,S,dte):null;
   if(b==null) return (r.k/(S*S))*(r.sk||0);
@@ -6009,6 +6025,7 @@ function tgPathSg(r,S){ const s0=r.s0||(st.live&&st.live[st.sym]&&st.live[st.sym
    between s0 and S; with E2 (smooth β) Simpson's rule, 64 steps. Its slope is β(S)/S at every price, so the shadow gamma
    (gamma + vanna·β/S) is exactly the derivative of the shadow delta. C2's 8-step path (tgPathSg) is left as it was. */
 function tgShadowSg(r,S){ const s0=r.s0||(st.live&&st.live[st.sym]&&st.live[st.sym].spot)||S; if(!SB||Math.abs(S-s0)<1e-9) return r.sg;
+  if(TG.e2){ const t=tgBetaTab(r.dte||0); if(t){ const v=tgTabI(t,Math.log(r.k/s0))-tgTabI(t,Math.log(r.k/S)); if(v===v) return Math.max(0.01,r.sg+v); } }   // 2026-12-22 table
   const ck="sg"+(TG.e2?"e":"h")+(SB&&SB.generated)+"|"+s0+"|"+r.sg; if(!r._sg||r._sgk!==ck){ r._sg=new Map(); r._sgk=ck; }
   const key=Math.round(S*1e4); const hit=r._sg.get(key); if(hit!==undefined) return hit;
   const dte=r.dte||0; let integ=0;
@@ -6048,9 +6065,9 @@ function greekColTG(kind, rows, S, ty, cm){ // greekCol with the C2 / D1 / D4 / 
    Close / 1DTE / Friday prediction: zero line nearest spot on the profile at the target (target close − 10 min);
      equal distance → the lower price; no zero line on the grid → null (a miss, never dropped).
    The scorer (score_test.py) only joins these frozen records to later prices. */
-const TG_SCORE_V="score-v1"; const TG_PAGE_V="test-36343660e6ba";
-const TG_CFGS=[["off",{}],["smp",{sg:true,e2:true}],["d4",{d4:true}],["test",{sg:true,e2:true,d4:true}],["std",{sg:true,e2:true,d4:true,vc:true}],["bxall",{sg:true,e2:true,d4:true,vc:true,bx:true,bs:"oi"}],["bxwk",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"week"}],["bxwko",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"week",bs:"oi"}],["bx0",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"0dte"}],["bx0o",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"0dte",bs:"oi"}]];   /* 2026-12-21: bxall = every expiry, OI only (replaces bx); wko / 0o = Week and 0DTE on the OI button; the 0+1 book is gone */   /* 2026-12-17 night: bx = std + one-definition books (All); bxp1 / bxwk / bx0 = the 0+1, Week and 0DTE books */   // 2026-12-12: off = production (= "Original"); smp = Smile path; d4 = real 5-min charm; test = all candidates; 2026-12-13 std = the STANDARD map (all candidates + var clock)
-const TG_TEST_SET={sg:true,e2:true,d4:true,bx:true};   /* 2026-12-17 night: + BX books */   // what the one TEST switch turns on (plus the zero line and the New defs card)
+const TG_SCORE_V="score-v1"; const TG_PAGE_V="test-c1cb454d90ea";
+const TG_CFGS=[["off",{}],["smp",{sg:true,e2:true}],["d4",{d4:true}],["test",{sg:true,e2:true,d4:true}],["std",{sg:true,e2:true,d4:true,vc:true}],["bxall",{sg:true,e2:true,d4:true,vc:true,bx:true,bs:"oi"}],["bxwk",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"week"}],["bxwko",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"week",bs:"oi"}],["bx0",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"0dte"}],["bx0o",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"0dte",bs:"oi"}],["bx0w",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"0dte",wx:true}],["bx0ow",{sg:true,e2:true,d4:true,vc:true,bx:true,bxw:"0dte",bs:"oi",wx:true}]];   /* 2026-12-22: 0DTE with the wider strikes, scored against bx0 / bx0o */   /* 2026-12-21: bxall = every expiry, OI only (replaces bx); wko / 0o = Week and 0DTE on the OI button; the 0+1 book is gone */   /* 2026-12-17 night: bx = std + one-definition books (All); bxp1 / bxwk / bx0 = the 0+1, Week and 0DTE books */   // 2026-12-12: off = production (= "Original"); smp = Smile path; d4 = real 5-min charm; test = all candidates; 2026-12-13 std = the STANDARD map (all candidates + var clock)
+const TG_TEST_SET={sg:true,e2:true,d4:true,bx:true,wx:true,rc:true};   /* 2026-12-22 + WX strikes, RC colour */   /* 2026-12-17 night: + BX books */   // what the one TEST switch turns on (plus the zero line and the New defs card)
 function tgGrid(S,pct,dp){ const out=[]; for(let p=Math.round(S*(1-pct)/dp)*dp;p<=S*(1+pct)+1e-9;p+=dp) out.push(+p.toFixed(4)); return out; }
 function tgP95(col){ const a=col.map(Math.abs).sort((x,y)=>x-y); return Math.max(1e-12,a[Math.floor(a.length*0.95)]||1e-12); }
 function tgCross(prices,col,i,lev){ const a=col[i-1], b=col[i]; return prices[i-1]+(prices[i]-prices[i-1])*(lev-a)/((b-a)||1); }
@@ -6112,7 +6129,7 @@ function tgReadoutMeta(){ const d=st.live&&st.live.SPX; if(!d||!d.rows||!(d.spot
   for(const t of (d.term||[])) if(t&&t.dte!=null) terms[t.dte]=t.straddle;
   return {v:TG_SCORE_V,date:day,t:now,hm:tlabel(now),live_ts:st.live.ts,spot:d.spot,step:d.step||5,session_close:close,straddle0:d.straddle||null,
     im30:d.straddle>0&&close-now>=30?+(d.straddle*Math.sqrt(30/mtc)).toFixed(3):null,term_straddle:terms,
-    ids:{allbook:(typeof TGAB!=="undefined"&&TGAB.d&&TGAB.d.ts)||null,book30:(typeof TGB!=="undefined"&&TGB.d&&TGB.d.ts)||null,page:TG_PAGE_V,smilebeta:SB&&SB.generated||null,book_as_of:nb&&(nb.as_of_date||nb.as_of)||null,book_pull:nb&&nb.pull_time||null,book_conflicts:nb&&nb.recon&&nb.recon.n_conflicts||0},
+    ids:{w0:!!(d.w0&&d.w0.k),allbook:(typeof TGAB!=="undefined"&&TGAB.d&&TGAB.d.ts)||null,book30:(typeof TGB!=="undefined"&&TGB.d&&TGB.d.ts)||null,page:TG_PAGE_V,smilebeta:SB&&SB.generated||null,book_as_of:nb&&(nb.as_of_date||nb.as_of)||null,book_pull:nb&&nb.pull_time||null,book_conflicts:nb&&nb.recon&&nb.recon.n_conflicts||0},
     basis:"oiv",book:"all"}; }
 function tgReadoutAll(){ const m=tgReadoutMeta(); if(!m) return null; m.cfgs={}; for(const [name,cfg] of TG_CFGS) for(const sm of [false,true]) m.cfgs[name+(sm?"|S":"|P")]=tgReadoutCfg(cfg,sm); return m; }
 function tgRawP95(grid){ const all=[]; for(const col of grid) for(const v of col) all.push(Math.abs(v)); all.sort((a,b)=>a-b); return Math.max(1e-9, all[Math.floor(all.length*0.95)]||1e-9); }
@@ -6992,6 +7009,32 @@ function tgbSync(){ const show=tgbOn();
   if(fl){ fl.style.display=show&&bk==="all"?"":"none"; fl.querySelectorAll("button").forEach(b=>{ const k=b.dataset.k; b.setAttribute("aria-pressed",!!st[k]); if(!b._w){ b._w=1; b.addEventListener("click",()=>{ st[k]=!st[k]; save(k==="fl0"?"tgFl0":"tgFlW",st[k]?"1":"0"); render(); }); } }); }
 }
 
+/* ── TEST 2026-12-22 (Mithil 02:15 "i think i asked you to build it"): two Map fixes, both part of the standard ──────
+   WX  0DTE strikes by the vol-adjusted rule. The live feed's rows stop 100 points from price (SPX); the house rule
+       wants strikes out to 4.5 expected moves (flip inside 3, strikes 1.5 further), held at the day's widest: the move
+       left shrinks with the clock, the morning's volume does not. cvx_live.py now sends the rest of
+       today's strikes beside the rows ("w0": k, s = IV, co / po = OI, cv / pv = volume, reach in points). They are added
+       to the 0DTE book for gamma, vanna and charm; the price axis stays where it is.
+   RC  Charm / vanna COLOUR = the value itself, so the colour changes on the zero line. Before, the All and Week books
+       subtracted each column's middle value first and the colour only said "more or less than the average in view".
+       Colour only: lines, numbers and flips do not use it. Orange = dealers buy, cyan = dealers sell (unchanged).
+   Original switch = both off = the main cockpit's Map. ─────────────────────────────────────────────────────────── */
+function tgWideLive(d){ return TG.wx&&d&&d.w0&&d.w0.k&&d.w0.k.length?d.w0:null; }
+function tgWideLook(d,live){ // strike -> live row; a strike that left the 41 keeps its OI for the older minutes
+  const w=tgWideLive(d); if(!w) return live; const m=new Map(live);
+  w.k.forEach((k,i)=>{ if(!m.has(k)) m.set(k,{k,cOI:w.co[i],pOI:w.po[i],cV:w.cv[i],pV:w.pv[i]}); }); return m; }
+function tgWideAdd(out,snap,d,look,fb){ // outside strikes of this minute (or of the live book) -> dealer rows
+  const L=tgWideLive(d); if(!L) return out; const w=snap?snap.w0:L; if(!w||!w.k) return out;
+  const S=snap?snap.x:d.spot, tobs=snap?tmin(snap.t):liveTobs(d), have=new Set(out.map(r=>r.k)), early=MAP_T1<16*60||FEED_END!==MAP_T1;
+  w.k.forEach((k,i)=>{ if(have.has(k)||(!snap&&Math.abs(k-S)>L.reach)) return; const o=look.get(k)||{};
+    const [cp,pp]=mapCP(k,o.cOI||0,o.pOI||0,w.cv[i]||0,w.pv[i]||0); if(!cp&&!pp) return;
+    const r={k,sg:early?earlySg(w.s[i],tobs):w.s[i],cp,pp,s0:S}; if(fb) r.fb=fb; out.push(r); });
+  return out.sort((a,b)=>a.k-b.k); }
+function tgRawScale(grid,times){ // one scale per side; the weaker side never gets more than 4x the stronger one's stretch
+  const a=[], b=[]; grid.forEach((col,j)=>{ if(times[j]<=MAP_T1-5) for(const v of col) if(v!=null) (v>=0?a:b).push(Math.abs(v)); });
+  const q=x=>{ if(!x.length) return 0; x.sort((p,r)=>p-r); return x[Math.floor(x.length*0.95)]||0; };
+  const p=q(a), n=q(b), m=Math.max(p,n,1e-9); return {pos:Math.max(p,m*0.25),neg:Math.max(n,m*0.25)}; }
+
 /* Phase 3 (2026-11-04), both OFF by default (Map tab buttons; scored nightly before they are trusted):
    Smile  = shadow greeks: the smile moves with spot (sticky moneyness), so dσ/dS = −(K/S)·dσ/dK per strike.
             Δ_shadow = Δ + vega·σ_S → gamma adds 2·vanna·σ_S + volga·σ_S², charm adds −σ_S·d(vega)/dτ.
@@ -7046,8 +7089,8 @@ const _at=(a,q)=>a?a[q]:undefined;
 function mapRowsAt(snapIdx, se, d){ // dealer book rows for minute j of the log (null = live book)
   const snap=snapIdx==null?null:st.flow[st.sym][snapIdx];
   const live=d&&d.rows?new Map(d.rows.map(r=>[r.k,r])):new Map();
-  const ks=snap?snap.k:[...live.keys()]; const out=[]; const isLive=snapIdx==null; if(isLive) MF_STATS._rej=0;   // 2026-11-21 0DTE IV clean
-  ks.forEach((k,q)=>{ const lr=live.get(k); const oiC=lr?lr.cOI||0:0, oiP=lr?lr.pOI||0:0;
+  const ks=snap?snap.k:[...live.keys()]; const look=tgWideLook(d,live); const out=[]; const isLive=snapIdx==null;   /* TEST WX */ if(isLive) MF_STATS._rej=0;   // 2026-11-21 0DTE IV clean
+  ks.forEach((k,q)=>{ const lr=look.get(k); const oiC=lr?lr.cOI||0:0, oiP=lr?lr.pOI||0:0;
     const vC=snap?(snap.cv[q]||0):(lr?lr.cV||0:0), vP=snap?(snap.pv[q]||0):(lr?lr.pV||0:0);
     const civ=snap?snap.ci[q]:(lr?lr.cIV:0), piv=snap?snap.pi[q]:(lr?lr.pIV:0), S=snap?snap.x:(d?d.spot:0);
     const sg0=mfRowSg(k,S,civ,piv,snap,q,lr,isLive), sg=(MAP_T1<16*60||FEED_END!==MAP_T1)?earlySg(sg0,snap?tmin(snap.t):liveTobs(d)):sg0;
@@ -7058,7 +7101,7 @@ function mapRowsAt(snapIdx, se, d){ // dealer book rows for minute j of the log 
     return snap?[_at(snap.cb,q),_at(snap.ca,q),_at(snap.pb,q),_at(snap.pa,q)]:(lr?[lr.cB,lr.cA,lr.pB,lr.pA]:[]); });
   if(fb) for(const r of out) r.fb=fb;
   if(isLive) MF_STATS.fwd0=fb;
-  return out;
+  return tgWideAdd(out,snap,d,look,fb);   /* TEST WX */
 }
 // Week-book IV re-mark: the 1–7 DTE book carries its 08:35 IVs; shift them in parallel by the
 // change in VIX9D (same horizon) since the first reading of the day. Fallback when the workbook
@@ -7373,6 +7416,7 @@ function buildMap(kind,se,d,bookArg,view){
   // Long and short gamma each get their own scale, so the weaker red (short) side stays readable next to big long-gamma strikes.
   let dmax=vmax, dneg=vmax; if(kind==="gamma"){ const a=[], b=[]; cgrid.forEach((col,j)=>{ if(times[j]<=MAP_T1-5) for(const v of col) if(v!=null) (v>=0?a:b).push(Math.abs(v)); });
     const q98=x=>{ x.sort((p,q)=>p-q); return Math.max(1e-9,x[Math.floor(x.length*0.98)]||1e-9); }; if(a.length) dmax=q98(a); if(b.length) dneg=q98(b); }
+  let rawC=false; if(TG.rc&&base&&kind!=="gamma"&&!st.gDet){ rawC=true; cgrid=grid; const q=tgRawScale(grid,times); dmax=q.pos; dneg=q.neg; }   /* TEST RC: vmax (peak / trough lines) unchanged */
   // contours per column: zero crossings, local max (peak) and min (trough)
   const feats=grid.map(col=>{ const z=[],pk=[],tr=[]; for(let i=1;i<col.length;i++){ if((col[i-1]<0&&col[i]>=0)||(col[i-1]>0&&col[i]<=0)) z.push(i-1+(0-col[i-1])/(col[i]-col[i-1]||1)); }
     for(let i=1;i<col.length-1;i++){ if(col[i]>col[i-1]&&col[i]>=col[i+1]&&col[i]>0.08*vmax) pk.push(i); if(col[i]<col[i-1]&&col[i]<=col[i+1]&&col[i]<-0.08*vmax) tr.push(i); }
@@ -7385,7 +7429,7 @@ function buildMap(kind,se,d,bookArg,view){
     const g0=greekCol(kind,liveRows,prices[i0],ty); const nr=near||(book==="0dte"?((TGB_CUR="raw"),nearRows()):null); const gw=nr?greekColNear(kind,nr,prices[i0],tN):0;
     share={d0:g0,wk:gw,p0:(Math.abs(g0)+Math.abs(gw))>0?Math.abs(g0)/(Math.abs(g0)+Math.abs(gw)):null}; }
   const colMax=cgrid.map(col=>{ let a=1e-9; for(const v of col) if(v!=null&&Math.abs(v)>a) a=Math.abs(v); return a; });
-  return {kind,prices,times,grid,cgrid,base,vmax,dmax,dneg,now,S,feats,dp,near:!!near,nearN:near?near.length:0,book,share,colMax,view:V,led:!!LB};
+  return {kind,prices,times,grid,cgrid,base,rawC,vmax,dmax,dneg,now,S,feats,dp,near:!!near,nearN:near?near.length:0,book,share,colMax,view:V,led:!!LB};
 }
 /* Gradient ramp (2026-11-04): dark at zero, then several colours per side so each size reads as its own colour. */
 const HRAMP={ pos_g:[[12,22,42],[22,48,128],[45,105,225],[110,180,255],[225,242,255]], neg_g:[[12,22,42],[105,18,30],[200,45,45],[250,125,80],[255,226,196]],
@@ -7553,8 +7597,8 @@ function drawHeat(id,m,se,d,legendTxt){
   const oc=off.getContext("2d"), img=oc.createImageData(nc,nr);
   const ZONE=!!st.mapZone&&m.kind==="gamma"&&id==="mapGammaC";   // 2026-11-12 Zone view (raw grid, its own 95th-pct scale)
   let zMax=m.vmax; if(ZONE&&m.cgrid!==m.grid){ const a=[]; for(const col of m.grid) for(const v of col) if(v!=null) a.push(Math.abs(v)); a.sort((x,y)=>x-y); zMax=Math.max(1e-9,a[Math.floor(a.length*0.95)]||1e-9); }
-  const cg=ZONE?m.grid:(m.cgrid||m.grid), HF=ZONE?zoneRGB:st.mapCol==="grad"?heatGrad:heatRGBk, SC=j=>ZONE?zMax:(st.mapScale==="col"&&m.colMax)?m.colMax[j]:(m.kind==="gamma"&&m.dmax)?m.dmax:m.vmax;   // 2026-12-21 gamma colours: day 98th pct, power 1.4
-  const SPLIT=!ZONE&&m.kind==="gamma"&&st.mapScale!=="col"&&st.mapCol!=="grad"&&m.dneg;   // 2026-12-21: short gamma on its own scale
+  const cg=ZONE?m.grid:(m.cgrid||m.grid), HF=ZONE?zoneRGB:st.mapCol==="grad"?heatGrad:heatRGBk, SC=j=>ZONE?zMax:(st.mapScale==="col"&&m.colMax)?m.colMax[j]:((m.kind==="gamma"||m.rawC)&&m.dmax)?m.dmax:m.vmax;   // 2026-12-21 gamma colours: day 98th pct, power 1.4
+  const SPLIT=!ZONE&&(m.kind==="gamma"||m.rawC)&&st.mapScale!=="col"&&st.mapCol!=="grad"&&m.dneg;   // 2026-12-21: short gamma on its own scale
   for(let j=0;j<nc;j++){ const sc=SC(j); for(let i=0;i<nr;i++){ const v=cg[j][i]; const [r,g,b]=v==null?[12,22,42]:HF(m.kind,v,SPLIT&&v<0?m.dneg:sc); const q=((nr-1-i)*nc+j)*4; img.data[q]=r; img.data[q+1]=g; img.data[q+2]=b; img.data[q+3]=255; } }
   oc.putImageData(img,0,0); ctx.imageSmoothingEnabled=true; ctx.imageSmoothingQuality="high";
   const cw=W/(nc-1), rh=H/(nr-1); ctx.drawImage(off,0,0,nc,nr,padL-cw/2,padT-rh/2,W+cw,H+rh);
@@ -7756,7 +7800,7 @@ function mapRead(g,ch,va,se,d){
   if(ch){ const cN=featLevels(ch,jN), cC=featLevels(ch,jC); const i=Math.max(0,Math.min(ch.prices.length-1,i0)); const cS=ch.grid[jN][i]; const z=nearest(cN.z,S,-1)??nearest(cN.z,S,1); const zC=z!=null?(nearest(cC.z,S,-1)??nearest(cC.z,S,1)):null;
     L.push(`<div class="l">Charm at spot: dealers <b>${cS>=0?"buy":"sell"}</b> ${fmtN(Math.round(Math.abs(cS)))} Δ per 5 min as time passes${z!=null?`; flips at ${f(z)}${zC!=null&&Math.abs(zC-z)>=ch.dp?` (${f(zC)} by 15:30)`:""} — ${S>=z?"holding above it keeps the decay supportive":"below it the decay sells"}`:""}.</div>`); }
   if(va){ const vN=featLevels(va,jN); const i=Math.max(0,Math.min(va.prices.length-1,i0)); const vS=va.grid[jN][i]; const z=nearest(vN.z,S,-1)??nearest(vN.z,S,1);
-    L.push(`<div class="l">Vanna at spot: a vol rise makes dealers <b>${vS>=0?"buy":"sell"}</b> ${fmtN(Math.round(Math.abs(vS)))} Δ/vol pt${z!=null?`; flips at ${f(z)}`:""} <i>(spot-down/vol-up ${vS>=0?"gets bought":"gets sold"}${va.near?"; week book included — baseline across the window "+(va.base[jN]>=0?"buy":"sell")+" "+fmtN(Math.round(Math.abs(va.base[jN])))+", colour shows where it differs":""})</i>.</div>`); }
+    L.push(`<div class="l">Vanna at spot: a vol rise makes dealers <b>${vS>=0?"buy":"sell"}</b> ${fmtN(Math.round(Math.abs(vS)))} Δ/vol pt${z!=null?`; flips at ${f(z)}`:""} <i>(spot-down/vol-up ${vS>=0?"gets bought":"gets sold"}${va.near?"; week book included — baseline across the window "+(va.base[jN]>=0?"buy":"sell")+" "+fmtN(Math.round(Math.abs(va.base[jN])))+(va.rawC?", colour = buy / sell":", colour shows where it differs"):""})</i>.</div>`); }
   /* #87 Color readout */
   if(d&&d.rows){ const colT=d.rows.reduce((a,r)=>a+(r.color||0),0); if(Math.abs(colT)>0.01){ const sign=colT>0?"growing":"shrinking"; L.push(`<div class="l">Color (d\u0393/dt): gamma is <b>${sign}</b> from time decay alone (${fmtN(Math.round(colT))} \u0394/day). ${colT>0?"Time is adding to the gamma wall \u2014 dealers buy more as the day passes.":"Time is eroding the gamma wall \u2014 the book loosens into the close."}</div>`); } }
   // Doc confluence
@@ -7845,7 +7889,7 @@ function renderMapTab(se,d){
   syncSeg("mapBookSeg",st.mapBook||"all"); syncSeg("mapBookRSeg",bookR); try{ tgbSync(); }catch(e){}   /* TEST BX */ syncSeg("mapBasisSeg",st.basis); syncSeg("mapVol1Seg",st.vol1);
   { const ledOn=!!(st.mapLed&&ledBook()); const bs=document.getElementById("mapBasisSeg"); if(bs){ bs.classList.toggle("dim",ledOn); bs.title=ledOn?"Ledger is ON: the maps use the ledger + today's measured buy/sell, so OI / Vol / OI + vol / OI + signed are NOT used by the maps (they still set the Flow tab). Turn Ledger off to use them.":BASIS_TITLE; }
     const vs=document.getElementById("mapVol1Seg"); if(vs) vs.classList.toggle("dim",!ledOn&&st.basis==="oi"); }
-  const bk=bookR; const bkTxt=tgbLabel(bk)?tgbLabel(bk)+(bk==="0dte"?"":" · colour = above / below the average in view, NOT buy / sell"):bk==="0dte"?"0DTE only":bk==="week"?`1–7 DTE book only (${r?r.nearN:0} strikes, 08:35 OI)`:`0DTE + ${r?r.nearN:0} strikes of the 1–7 DTE book (morning OI only, no volume)${v1On()?" + next expiry's volume":""} · colour = structure vs the window baseline`;
+  const bk=bookR; const bkTxt=tgbLabel(bk)?tgbLabel(bk)+(bk==="0dte"?"":(r&&r.rawC?" · colour = dealers buy / sell, it changes on the zero line":" · colour = above / below the average in view, NOT buy / sell")):bk==="0dte"?"0DTE only":bk==="week"?`1–7 DTE book only (${r?r.nearN:0} strikes, 08:35 OI)`:`0DTE + ${r?r.nearN:0} strikes of the 1–7 DTE book (morning OI only, no volume)${v1On()?" + next expiry's volume":""} · colour = structure vs the window baseline`;
   if(st.mapRight==="chg"&&r&&r.blocked){ drawChgBlocked("mapRightC"); }
   else drawHeat("mapRightC",r,se,d,st.mapRight==="chg"
     ?`Change in dealer Δ per 2.5 pts over the last ${r?r.lagMin:30} min · orange = gamma added · cyan = removed · dotted = unchanged · basis ${st.basis.toUpperCase()} · ${bkTxt}`
@@ -12897,7 +12941,7 @@ function setTest(on){ for(const [id] of TG_DEF) TG[id]=false; if(on) Object.assi
 if(load("tgMode","std")==="std"&&!testOn()) setTest(true); else if(load("tgMode","std")==="std") { st.clockVar=!!HOUSE.VAR_CLOCK_ON.test; }
 function allOff(){ setTest(false); }
 function stats(){ const p=[];
-  if(testOn()) p.push("STANDARD: Smile path (shadow + smooth β) · real 5-min charm · var clock · vanna / charm zero line · New defs card · books: 0DTE and Week on the basis button, All = every expiry on OI only");
+  if(testOn()) p.push("STANDARD: Smile path (shadow + smooth β) · real 5-min charm · var clock · vanna / charm zero line · New defs card · books: 0DTE and Week on the basis button, All = every expiry on OI only · 0DTE strikes to 4.5 expected moves · charm / vanna colour changes on the zero line");
   else p.push("ORIGINAL: the main cockpit's MAP exactly");
   p.push("every candidate is scored in the background every 15 min, switch on or off");
   return p.join(" · "); }

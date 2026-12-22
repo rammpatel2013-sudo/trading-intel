@@ -112,6 +112,7 @@ def day_scores(rows, px):
     out["plain"] = plain
     out["b30"] = any(r.get("b30_file") for r in rows)   # 2026-12-17: replay had the archived book30 (BX books scored)
     out["ab"] = any(r.get("ab_file") for r in rows)      # 2026-12-21: replay had the every-expiry OI book
+    out["w0"] = any((r.get("ids") or {}).get("w0") for r in rows)   # 2026-12-22: the feed carried the strikes past 100 points
     xs = [px[m] for m in px if S.OPEN <= m <= close_min]
     out["big_day"] = bool(xs) and (max(xs) - min(xs)) / stx.median(xs) >= 0.015
     return out
@@ -231,6 +232,17 @@ def build(data=DATA, repo=REPO):
             sc.append((lab, cb, cc, "pct", min(nb_, nc)))
         cand[key] = judge(nm, bxd, sc)
         cand[key]["names"] = ("standard", "books")
+    # 2026-12-22 (Mithil 02:15): 0DTE strikes out to 4.5 expected moves vs the fixed 100 points, same book and button
+    for key, old, cfg, nm in (("wide_0dte", "bx0|S", "bx0w|S", "0DTE strikes to 4.5 expected moves (held), OI + vol"),
+                              ("wide_0dte_oi", "bx0o|S", "bx0ow|S", "0DTE strikes to 4.5 expected moves (held), OI")):
+        wd = [d for d in days if d.get("w0") and cfg in d["cfg"] and old in d["cfg"]]
+        sc = [(lab, _med([d["cfg"][old].get(k) for d in wd]), _med([d["cfg"][cfg].get(k) for d in wd]), "pts", None)
+              for k, lab in (("close14", "close from 14:00 (pts)"), ("close15", "close from 15:00 (pts)"), ("pin15", "pin at 15:00 (pts)"))]
+        for grp, lab in (("g", "reaction (gamma levels) held %"), ("v", "reaction (vanna zero) held %"), ("c", "reaction (charm zero) held %")):
+            (cb, nb_), (cc, nc) = _held_pct(_sum(wd, old, grp)), _held_pct(_sum(wd, cfg, grp))
+            sc.append((lab, cb, cc, "pct", min(nb_, nc)))
+        cand[key] = judge(nm, wd, sc)
+        cand[key]["names"] = ("100 pts", "4.5 moves")
     # New defs: flip_compare's own files and verdict (same rule)
     fc_days = []
     for p in sorted((repo / "reports" / "flip_compare").glob("2*.json")):
@@ -289,7 +301,7 @@ def html(B):
          ".st{font-weight:800;font-size:20px}.s{display:flex;justify-content:space-between;border-top:1px solid #1f2833;padding:5px 0;font-size:16px}",
          ".m{color:#9aa6b6;font-size:15px}</style></head><body>",
          f"<h1>Test goal board</h1><div class='m'>{B['generated']} · rules {B['rules']} · {len(B['sessions'])} sessions scored · production = Smile ON (off|S)</div>"]
-    for key in ("new_defs", "smile_path", "real_charm", "zero_line", "test_all", "books_0dte", "books_0dte_oi", "books_week", "books_week_oi", "books_all", "short_strikes"):
+    for key in ("new_defs", "smile_path", "real_charm", "zero_line", "test_all", "books_0dte", "books_0dte_oi", "books_week", "books_week_oi", "books_all", "wide_0dte", "wide_0dte_oi", "short_strikes"):
         c = B["candidates"].get(key)
         if not c:
             continue
