@@ -106,7 +106,8 @@ def freeze(live: dict, flow: bytes) -> dict:
     return {"live.json": json.dumps(live, separators=(",", ":")).encode(), "flow": flow}
 
 
-def shoot(browser, name: str, files: dict, tmp: Path) -> dict:
+def shoot(browser, name: str, files: dict, tmp: Path, rows: list | None = None, wait_ms: int = WAIT_MS) -> dict:
+    """``rows`` = which maps (default ROWS); exposure_snap.py asks for Gamma and Vanna 0DTE of the main page only."""
     html = PAGES[name].read_text(encoding="utf-8")
     if html.count(HOOK) != 1:
         raise RuntimeError("%s page changed: hook not found once" % name)
@@ -129,7 +130,7 @@ def shoot(browser, name: str, files: dict, tmp: Path) -> dict:
 
     ctx = browser.new_context(viewport={"width": 1700, "height": 1100}, device_scale_factor=1)
     try:
-        ctx.set_default_timeout(WAIT_MS)
+        ctx.set_default_timeout(wait_ms)
         ctx.add_init_script("(() => { const p=%s; try{ for(const k in p) localStorage.setItem('cockpit.'+k, p[k]); }"
                             "catch(e){} })();" % json.dumps(PREFS))
         ctx.route("http://cmp.local/**", serve)
@@ -142,7 +143,7 @@ def shoot(browser, name: str, files: dict, tmp: Path) -> dict:
             page.evaluate(JS_BOOKS)
             page.wait_for_function("()=>__T.x('!!TGB.d&&!TGAB.busy')")
         out = {}
-        for kind, book, _ in ROWS:
+        for kind, book, _ in rows or ROWS:
             flip = page.evaluate(JS_VIEW, [kind, book])
             sel = "#mapGammaC" if kind == "gamma" else "#mapRightC"
             for _i in range(3):                                   # same canvas height on both pages (the test bar takes room)

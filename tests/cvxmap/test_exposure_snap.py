@@ -96,10 +96,12 @@ def test_vol_read_and_story_words():
     assert v["fixed"][0]["k"] <= 7285 and v["fixed"][2]["k"] >= 7315        # at least 3 strikes out
     assert v["atm_chg30"] == pytest.approx(-0.02) and v["S_ago"] == 7290.0
     z = R.zones(SPX_1217, 7172.0, 5.0)
-    lines = R.story("14:00", 7300.0, v, z, {"A": 3, "LID": 2}, True, 7320.0, 17.4)
-    assert lines[0].startswith("14:00 ET · SPX 7300 (+10 in 30 min")
+    lines = R.story("14:00", 7300.0, v, z, {"A": 3, "LID": 2}, True, 7320.0, 17.4, 7349.0)
+    assert lines[0].startswith("14:00 ET · SPX 7,300 · -49 vs yesterday's close · +10 in 30 min")
     assert any("cap into the close" in x for x in lines)
-    assert R.story("14:00", 7300.0, v, z, {}, True, 7280.0, None)[4].startswith("Why it matters: the vanna zero (7280) is BELOW")
+    assert lines[-1].startswith("Watch (vanna zones")                       # no day plan: the old line is the fallback
+    got = R.story("14:00", 7300.0, v, z, {}, True, 7280.0, None, None, ["▲ IF"])
+    assert got[1] == "▲ IF" and "yesterday" not in got[0] and got[-1].startswith("Vanna: the vanna zero (7280) is BELOW")
     assert R.fixed_words([{"chg": -0.01}, {}, {"chg": 0.01}]).startswith("protection being sold")
 
 
@@ -109,3 +111,44 @@ def test_prune_keeps_recent(tmp_path, monkeypatch):
         (tmp_path / "test" / "expsnap" / d).mkdir(parents=True)
     assert E.prune(dt.date(2026, 12, 21)) == 1
     assert sorted(p.name for p in (tmp_path / "test" / "expsnap").iterdir()) == ["20261215", "20261221"]
+
+
+def test_ten_oclock_never_reads_yesterdays_price_as_a_move():
+    """12/22: the log says 7349 until 09:30 and 7314 at 09:31; the 10:00 post called it -46 in 30 minutes."""
+    ls = [_line("09:28", 7349.2), _line("09:30", 7349.2), _line("09:31", 7314.5), _line("09:35", 7304.1), _line("10:00", 7303.0)]
+    ago = E.line_ago(ls, "10:00")
+    assert ago["t"] == "09:35" and E.line_ago(ls[:3], "10:00") is None
+    v = R.vol_read(ls[-1], ago, E.first_line(ls), 5.0, 20.0, None)
+    assert "-46 vs yesterday's close · -1 since 9:35" in R.head("10:00", 7303.0, v, False, 7349.0)
+    assert R.span("10:30", "10:00") == "in 30 min" and R.span("10:30", "10:01") == "in 30 min"
+
+
+def test_plan_block_without_a_plan_or_an_earlier_post():
+    by = {"SPX": [_line("13:30", 7290.0), _line("14:00", 7300.0)]}
+    b = E.plan_block({"found": False}, by, "14:00", 7300.0, True, None)
+    assert b["lines"] == [] and b["prior_close"] is None and b["calls"] == {"up": None, "down": None}
+
+
+def test_last_post_is_the_newest_one_before_now_with_calls(tmp_path):
+    import json
+    for hm, c in (("1000", {"up": {"level": 1}}), ("1030", {"up": None, "down": None}), ("1130", {"up": {"level": 3}})):
+        (tmp_path / (hm + ".json")).write_text(json.dumps({"T": hm[:2] + ":" + hm[2:], "calls": c}))
+    assert E.last_post(tmp_path, "11:00")["T"] == "10:00" and E.last_post(tmp_path, "10:00") is None
+
+
+def test_message_fits_one_discord_message_and_names_a_missing_map():
+    res = {"T": "14:00", "S": 7314.0, "lines": ["head", "▲ IF"], "map": {"png": "x", "gamma": 7299.4, "vanna": None}}
+    assert E.message(res) == "**head**\n▲ IF\nMAP 0DTE: gamma flip 7,299 (15 pts below price)."
+    assert "could not be drawn" in E.message(dict(res, map=None))
+
+
+def test_the_cockpit_page_still_has_what_the_picture_needs():
+    import map_compare as M
+    html = (Path(E.HERE) / "cvx_cockpit.html").read_text(encoding="utf-8")
+    assert html.count("function exGreekRender(){") == 1 and html.count(M.HOOK) == 1
+
+
+def test_proof_replays_the_last_half_hour():
+    assert E.last_slot("2026-12-22T16:59:05") == "2026-12-22T15:30"
+    assert E.last_slot("2026-12-23T11:07:00") == "2026-12-23T11:00"
+    assert E.last_slot("2026-12-23T09:31:00") is None and E.last_slot("") is None

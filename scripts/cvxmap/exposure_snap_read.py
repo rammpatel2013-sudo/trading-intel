@@ -168,7 +168,7 @@ def vol_read(now: dict, ago: dict | None, first: dict | None, step: float, strad
     return {"S": S, "atm": a_now, "atm_chg30": None if a_now is None or a_ago is None else a_now - a_ago,
             "atm_chg_open": None if a_now is None or a_open is None else a_now - a_open,
             "fixed": fixed, "calls_z": zc, "puts_z": zp,
-            "S_ago": float(ago["x"]) if ago else None, "S_open": float(first["x"]) if first else None}
+            "t_ago": ago.get("t") if ago else None, "S_ago": float(ago["x"]) if ago else None, "S_open": float(first["x"]) if first else None}
 
 
 def _pts(x: float | None) -> str:
@@ -209,52 +209,53 @@ def _fmt_z(zn: dict | None, dp: int) -> str:
     return (lo if lo == hi else lo + "-" + hi) + (" (put-heavy)" if zn.get("put") else "")
 
 
-def where(S: float, z: dict) -> str:
-    for role in ("A", "B", "LID", "UP"):
-        zn = z.get(role)
-        if zn and zn["lo"] - 0.5 <= S <= zn["hi"] + 0.5:
-            return "inside " + role
-    a, lid = z.get("A"), z.get("LID")
-    if a and lid and a["hi"] < S < lid["lo"]:
-        return "between A and LID"
-    return "in open space"
-
-
-def story(T: str, S: float, v: dict, z: dict, agree: dict[str, int], long_gamma: bool | None,
-          vz_close: float | None, vix: float | None) -> list[str]:
-    """Plain lines, SPX first. Empty strings never returned."""
-    out = []
-    c30 = None if v.get("S_ago") is None else S - v["S_ago"]
-    cop = None if v.get("S_open") is None else S - v["S_open"]
+def head(T: str, S: float, v: dict, long_gamma: bool | None, prior_close: float | None) -> str:
+    """Price against YESTERDAY'S CLOSE, then the last 30 minutes (from 09:35 when 30 minutes ago was before the open:
+    the minute log repeats yesterday's price until 09:31 - the 12/21 and 12/22 10:00 posts read it as a move)."""
+    out = "%s ET · SPX %s" % (T, format(int(round(S)), ","))
+    if prior_close:
+        out += " · %+.0f vs yesterday's close" % (S - prior_close)
+    if v.get("S_ago") is not None:
+        out += " · %+.0f %s" % (S - v["S_ago"], span(T, v.get("t_ago")))
     g = "dealers long gamma (moves get damped)" if long_gamma else "dealers short gamma (moves can speed up)" \
         if long_gamma is not None else "gamma side unknown"
-    head = "%s ET · SPX %.0f" % (T, S)
-    if c30 is not None:
-        head += " (%+.0f in 30 min" % c30 + (", %+.0f today)" % cop if cop is not None else ")")
-    out.append(head + " · " + g)
-    if c30 is not None:
-        verb = "rose" if c30 > 2 else "fell" if c30 < -2 else "held"
-        out.append("What happened: price %s %.0f pts in 30 min and is %s." % (verb, abs(c30), where(S, z)))
+    return out + " · " + g
+
+
+def span(T: str, t_ago: str | None) -> str:
+    """'in 30 min', or 'since 9:35' when the window is shorter."""
+    if not t_ago:
+        return "in 30 min"
+    m = [int(x[:2]) * 60 + int(x[3:5]) for x in (T, t_ago)]
+    return "in 30 min" if m[0] - m[1] >= 28 else "since %d:%s" % (int(t_ago[:2]), t_ago[3:5])
+
+
+def story(T: str, S: float, v: dict, z: dict, agree: dict[str, int], long_gamma: bool | None, vz_close: float | None,
+          vix: float | None, prior_close: float | None = None, plan_lines: list[str] | None = None) -> list[str]:
+    """Plain lines, SPX first: header, the if / then lines (exposure_snap_plan), vol, what is behind it, why."""
+    out = [head(T, S, v, long_gamma, prior_close)] + list(plan_lines or [])
     a = v.get("atm")
-    iv = "Vol: 0DTE IV %.1f%% (%s pts in 30 min, %s since the open)" % (a * 100, _pts(v.get("atm_chg30")),
-                                                                         _pts(v.get("atm_chg_open"))) if a else "Vol: no ATM IV"
+    iv = "Vol: 0DTE IV %.1f%% (%s pts %s, %s since 9:35)" % (a * 100, _pts(v.get("atm_chg30")), span(T, v.get("t_ago")),
+                                                             _pts(v.get("atm_chg_open"))) if a else "Vol: no ATM IV"
     late = " Last hour: 0DTE IV jumps around as time runs out - read it with care." if T >= "15:00" else ""
     out.append(iv + ("; VIX %.1f" % vix if vix else "") + "." + late)
     out.append("Behind it: " + fixed_words(v.get("fixed") or []) + "; " + skew_words(v.get("calls_z"), v.get("puts_z")) + ".")
     if vz_close is not None and long_gamma is not None:
         if long_gamma and vz_close > S:
-            out.append("Why it matters: long gamma + vanna zero ABOVE price at %.0f = the cap into the close "
+            out.append("Vanna: long gamma + vanna zero ABOVE price at %.0f = the cap into the close "
                        "(your rule: long gamma, vanna works the top)." % vz_close)
         elif long_gamma:
-            out.append("Why it matters: the vanna zero (%.0f) is BELOW price - no vanna cap above right now (your rule "
+            out.append("Vanna: the vanna zero (%.0f) is BELOW price - no vanna cap above right now (your rule "
                        "reads it in long gamma only when it sits above price)." % vz_close)
         elif vz_close < S:
-            out.append("Why it matters: short gamma + vanna zero BELOW price at %.0f = the floor to watch "
+            out.append("Vanna: short gamma + vanna zero BELOW price at %.0f = the floor to watch "
                        "(your rule: short gamma, vanna works the bottom)." % vz_close)
         else:
-            out.append("Why it matters: short gamma and the vanna zero (%.0f) is ABOVE price - no vanna floor under "
+            out.append("Vanna: short gamma and the vanna zero (%.0f) is ABOVE price - no vanna floor under "
                        "us (your rule reads it in short gamma only when it sits below price)." % vz_close)
-    out.append("Watch: down A %s (%d/3 agree) then B %s · up LID %s (%d/3) then UP %s. A break counts when all 3 "
-               "move through together." % (_fmt_z(z.get("A"), 0), agree.get("A", 0), _fmt_z(z.get("B"), 0),
-                                           _fmt_z(z.get("LID"), 0), agree.get("LID", 0), _fmt_z(z.get("UP"), 0)))
+    if not plan_lines:                                             # no day plan this time: the vanna zones, as before
+        out.append("Watch (vanna zones, the day plan could not be read): down %s (%d/3 agree) then %s · up %s (%d/3) then "
+                   "%s. A break counts when all 3 move through together."
+                   % (_fmt_z(z.get("A"), 0), agree.get("A", 0), _fmt_z(z.get("B"), 0), _fmt_z(z.get("LID"), 0),
+                      agree.get("LID", 0), _fmt_z(z.get("UP"), 0)))
     return out
