@@ -31,6 +31,15 @@ def test_audit_names_owner_copy_and_the_unknown_table():
     assert "1 second copies disagree with their owner" in A.show(r)
 
 
+def test_an_index_lists_gamma_and_flip_by_book():
+    def q(sql):
+        return COLS if "information_schema" in sql else [("all", 7309.24), ("week", 7289.79)] if "sd_levels" in sql else []
+
+    r = A.audit(q, "SPX", date(2026, 12, 22), {"gamma flip"})
+    assert [x[0] for x in r[0]["rows"]] == ["sd_levels.gamma_flip [all]", "sd_levels.gamma_flip [week]"]
+    assert "0 second copies" in A.show(r)
+
+
 def test_only_tickers_reach_the_query():
     with pytest.raises(ValueError):
         A.audit(query, "X'; drop", date(2026, 12, 22))

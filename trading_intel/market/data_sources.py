@@ -36,7 +36,7 @@ _ROWS: tuple[tuple[str, int, str, str, str, str, bool, str, str, str], ...] = (
      "tas_prints", "cross-check", "large prints only (dollar floor), so never the full volume"),
     (LIVE_VOLUME, 5, "optionsdata NDX", "chain vendor_day_volume", "NDX to 7 days, +-6%", "minutes", False,
      "greeks_chain (od_min)", "in use", "Auction tab NDX book"),
-    (LIVE_VOLUME, 6, "cvforge", "chain day_volume", "about 1,550 stocks and ETFs", "hourly", False,
+    (LIVE_VOLUME, 6, "cvforge", "chain day_volume", "every optionable name", "at the close", False,
      "greeks_chain (cvforge_bank)", "in use", "stock pages; too slow for the index map"),
     (LIVE_VOLUME, 7, "schwab chain", "totalVolume", "SPY, QQQ full chain; SPX too large for one call", "on request", False,
      "not stored", "not wired", "probe 12/13 only"),

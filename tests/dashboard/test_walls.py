@@ -9,13 +9,15 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from trading_intel.dashboard.walls import build_wall_report, load_wall_history
-from trading_intel.memory.models import GreeksChain
+from trading_intel.memory.models import GreeksChain, GreeksSnapshot, OiChainEod
 
 
 @pytest.fixture
 def session() -> Session:
     engine = create_engine("sqlite://")
     GreeksChain.__table__.create(engine)
+    for t in (GreeksSnapshot, OiChainEod):
+        t.__table__.create(engine)
     with Session(engine) as s:
         yield s
 

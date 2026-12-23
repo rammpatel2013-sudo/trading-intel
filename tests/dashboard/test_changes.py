@@ -15,13 +15,15 @@ from trading_intel.dashboard.changes import (
     load_fixed_strike_changes,
     load_recent_chain_snapshots,
 )
-from trading_intel.memory.models import GreeksChain
+from trading_intel.memory.models import GreeksChain, GreeksSnapshot, OiChainEod
 
 
 @pytest.fixture
 def session() -> Session:
     engine = create_engine("sqlite://")
     GreeksChain.__table__.create(engine)  # only this table (avoids ARRAY cols)
+    for t in (GreeksSnapshot, OiChainEod):
+        t.__table__.create(engine)
     with Session(engine) as s:
         yield s
 

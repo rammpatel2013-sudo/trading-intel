@@ -9,7 +9,6 @@ import pandas as pd
 
 from trading_intel.chain_bank import atm_paired, vol_summary
 from trading_intel.greeks import roots as R
-from trading_intel.scheduler.jobs import chain_snapshot as snap
 from trading_intel.scheduler.jobs import oi_chain_eod as eod
 
 TS = datetime(2026, 12, 3, 0, 0)
@@ -58,14 +57,6 @@ def test_spx_set_tag_unchanged():
                       "opt_kind": ["call", "call"], "oi": [1, 2]})
     recs = eod._chain_to_records(f, symbol="SPX", ts=TS, window_days=60)
     assert sorted(r["source"] for r in recs) == ["convex_eod", "convex_eod_set"]
-
-
-def test_chain_snapshot_root_and_source():
-    recs = snap._chain_to_records(_mod_chain(), symbol="MOD", ts=TS)
-    adj = [r for r in recs if r["source"] == "adj_convex"]
-    assert len(adj) == 1 and adj[0]["root"] == "MOD1" and adj[0]["oi"] == 3
-    plain = [r for r in recs if r["source"] == "convex"]
-    assert {r["root"] for r in plain} == {""} and {r["oi"] for r in plain} == {502, 17731}
 
 
 def test_plain_only_single_and_multi():

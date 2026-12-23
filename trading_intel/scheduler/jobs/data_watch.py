@@ -263,6 +263,18 @@ def coverage_issues(session: Session, d: date) -> list[str]:
     return out
 
 
+def chain_homes_issues(session: Session, d: date) -> list[str]:
+    """2026-12-23: every option chain stored once, in its home (memory/chain_homes.py)."""
+    from trading_intel.memory import chain_homes
+
+    try:
+        return chain_homes.check(session, d)
+    except Exception as exc:  # noqa: BLE001 - the watch page must come out either way
+        session.rollback()
+        log.warning("data_watch.chain_homes_failed", error=str(exc)[:200])
+        return []
+
+
 def run(session: Session, *, day: date | None = None, now: datetime | None = None) -> dict:
     now = now or eastern_now()
     day = day or last_session(now)
@@ -275,7 +287,7 @@ def run(session: Session, *, day: date | None = None, now: datetime | None = Non
     tape["filled_by"] = "tape daemon (run_tas_daemon.sh) -> tas_daily_rollup 17:05"
     out["tables"].append(tape)
     out["failed_jobs"] = failed_runs(session, day)
-    out["coverage"] = coverage_issues(session, day)
+    out["coverage"] = coverage_issues(session, day) + chain_homes_issues(session, day)
     out["stale"] = [t["table"] for t in out["tables"] if t["status"] != "ok"]
     out["ok"] = not out["stale"]
     return out
@@ -327,7 +339,7 @@ def render_html(res: dict) -> str:
         f"<h1>Data watch · session {res['session']}</h1><p><b>{head}</b> (checked {res['checked_at']} ET)</p>"
         f"<table><tr><th>table</th><th>status</th><th>newest</th><th>filled by</th></tr>{rows}</table>"
         f"<h2>Failed job runs</h2><ul>{jobs or '<li>none</li>'}</ul>"
-        f"<h2>Full-chain coverage (SPX / SPY / QQQ)</h2><ul>"
+        f"<h2>Option chains: complete, and each stored once</h2><ul>"
         + ("".join(f"<li>{html.escape(c)}</li>" for c in res.get("coverage") or []) or "<li>all books complete</li>")
         + "</ul><h2>Do our sources agree?</h2><ul>"
         + ("".join(f"<li>{html.escape(_check_txt(c))}</li>" for c in res.get("source_checks") or []) or "<li>not run</li>")

@@ -32,7 +32,7 @@ from trading_intel.dashboard.ticker_data import (
     snapshot_spot_flip,
     volume_by_strike_side,
 )
-from trading_intel.memory.models import GreeksChain, GreeksSnapshot, QuoteDaily
+from trading_intel.memory.models import GreeksChain, GreeksSnapshot, OiChainEod, QuoteDaily
 
 # ── indicators ─────────────────────────────────────────────────────────
 
@@ -161,6 +161,8 @@ def test_normal_fit_centre_and_degenerate():
 def chain_session() -> Session:
     engine = create_engine("sqlite://")
     GreeksChain.__table__.create(engine)
+    for t in (GreeksSnapshot, OiChainEod):
+        t.__table__.create(engine)
     with Session(engine) as s:
         yield s
 

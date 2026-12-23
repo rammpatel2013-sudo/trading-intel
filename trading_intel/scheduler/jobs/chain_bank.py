@@ -1,8 +1,8 @@
 """Chain bank job (2026-11-20) - every option + 1-minute price/volume of ~1,550 names, hourly, into Postgres.
 
 NAS DSM task, Mon-Fri (user root):
-    "TI chain bank"   10:05, repeat every 60 min until 16:05   run_job.sh chain_bank
-(the 16:05 run is the day's closing book.) Universe: current S&P 1500 (equity_members) + QQQ holdings
+    "TI bank chain"   10:05, repeat every 60 min until 16:05   run_job.sh chain_bank
+2026-12-23: ONLY the start right after the close pulls (16:05; 13:05 on a half day), the others end at once. Universe: current S&P 1500 (equity_members) + QQQ holdings
 (FMP etf/holdings) + the ETF board list + MACRO_ETFS + SPX NDX RUT VIX XSP + the day's Focus picks.
 
 2026-11-30 option B ([stated] "monday1 ship already let sstart with option B"): the FIRST run at or after the
@@ -21,14 +21,13 @@ Each run (one timestamp ``ts`` = start minute, naive Eastern, via eastern_now):
            term / 25-delta skew / call-put OI / call-put $ premium.
   bars     FMP 1-minute bars via CVForge, today, every name -> bars_1m (source 'fmp', upsert: the same rows
            flow_bank writes, so one copy).
-2026-12-01 batch5 (audit fixes 1 + 2, [stated] "we want to bank option data and stock price bar at the end"):
+2026-12-01 batch5, history: replaced by the closing pull only (audit fixes 1 + 2, [stated] "we want to bank option data and stock price bar at the end"):
   * greeks_chain (every contract) is written only on the FIRST run of the day (10:05) and the closing pass;
     the hourly runs in between still pull every chain but keep only the per-name greeks_snapshots row
     (~1.9 GB a day less). Minute IV / bid-ask for the strikes that matter comes from optionsdata.ai instead.
   * 1-minute bars are pulled once, on the closing pass (the whole day in one call per name), not every hour
     (~10k FMP calls a day less). ``--bars-now`` / ``--full-chain`` force either on any run.
 Readers that want a chain must use a ts that has chain rows: ``trading_intel.chain_bank.chain_run_ts``.
-Hour-on-hour flow and the option-$ VWAP are read from consecutive greeks_snapshots rows (derived, not stored).
 Pace: at most PACE_PER_MIN CVForge calls a minute for this job (the key allows ~830; other jobs share it).
 Descriptors only (rule 4); no AI (rule 7).
 
@@ -45,7 +44,6 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
-from datetime import time as dtime
 
 import pandas as pd
 import structlog
@@ -170,15 +168,6 @@ def close_pass_due(now: datetime) -> bool:
     c = datetime.combine(now.date(), session_close(now.date()))
     n = now.replace(tzinfo=None)
     return c <= n < c + timedelta(minutes=60)
-
-
-FIRST_RUN = (dtime(10, 0), dtime(11, 0))   # the DSM's 10:05 run
-
-
-def full_chain_due(now: datetime) -> bool:
-    """True for the runs that file every contract: the first of the day (10:05) and the closing pass."""
-    t = now.replace(tzinfo=None).time()
-    return FIRST_RUN[0] <= t < FIRST_RUN[1] or close_pass_due(now)
 
 
 def load_extras(cv, have: list[str], pacer: Pacer) -> list[str]:  # noqa: ANN001
@@ -323,6 +312,12 @@ def run(
     if not force and not is_trading_session(day):
         bound.info("chain_bank.skipped_non_session", day=day.isoformat())
         return {"skipped": "not_a_trading_session"}
+    # 2026-12-23 Mithil "closing pull only": open interest is the same all day, volume at the close holds the whole day and
+    # nothing read the hour-to-hour change. The DSM task still starts this every hour; only the start right after the bell
+    # (13:05 on a half day) pulls. An explicit flag still runs it at any time.
+    if not close_pass_due(now) and not (eod_all or full_chain or bars_now):
+        bound.info("chain_bank.skipped_before_close")
+        return {"skipped": "closing_pull_only"}
     if cvforge is None:
         from trading_intel.clients.cvforge import CVForgeClient
 
@@ -335,7 +330,7 @@ def run(
     out: dict = {"day": day.isoformat(), "ts": ts.isoformat(), "universe": len(names)}
     errors: list[str] = []
     t0 = time.monotonic()
-    write_chain = full_chain if full_chain is not None else full_chain_due(now)
+    write_chain = full_chain if full_chain is not None else close_pass_due(now)
     out["full_chain"] = write_chain
     if "options" in steps:
         try:
@@ -386,7 +381,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--eod-all", action="store_true",
                     help="also bank every other optionable name now (normally only the first run after the close)")
     ap.add_argument("--full-chain", action="store_true",
-                    help="file every contract now (normally only the 10:05 run and the closing pass)")
+                    help="file every contract now (normally only the closing pull)")
     ap.add_argument("--bars-now", action="store_true",
                     help="pull today's 1-minute bars now (normally only on the closing pass)")
     a = ap.parse_args(argv)

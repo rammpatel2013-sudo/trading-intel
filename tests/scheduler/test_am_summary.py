@@ -12,7 +12,7 @@ from trading_intel.config import Settings
 from trading_intel.memory.models import (
     AmSummary,
     FlowSnapshot,
-    GreeksChain,
+    GreeksChain, OiChainEod,
     GreeksSnapshot,
     IndexSkewDaily,
     IntradayFlow,
@@ -22,7 +22,7 @@ from trading_intel.memory.models import (
 from trading_intel.scheduler.jobs import am_summary
 
 _TABLES = (
-    AmSummary, GreeksSnapshot, GreeksChain, WatchlistEntry,
+    AmSummary, GreeksSnapshot, GreeksChain, OiChainEod, WatchlistEntry,
     FlowSnapshot, IntradayFlow, IndexSkewDaily, SkewSnapshot,
 )
 

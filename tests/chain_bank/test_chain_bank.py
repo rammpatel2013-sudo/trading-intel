@@ -214,7 +214,7 @@ def test_close_run_banks_every_other_optionable_name():
         s.add(EquityMember(symbol="XYZ", index_code="SP500", start_date=date(2020, 1, 1), end_date=None, source="t"))
         s.commit()
         kw = dict(settings=object(), cvforge=FakeCVAll(chain), force=True, pacer=J.Pacer(10**9, sleep=lambda x: None))
-        mid = J.run(s, now=datetime(2026, 11, 20, 14, 5), **kw)            # hourly run: no extras
+        mid = J.run(s, now=datetime(2026, 11, 20, 14, 5), full_chain=True, **kw)   # asked for by hand midday: no extras
         assert "extras" not in mid and not mid["errors"]
         assert set(s.execute(select(GreeksSnapshot.symbol).distinct()).scalars()) == {"XYZ"}
         r = J.run(s, now=datetime(2026, 11, 20, 16, 5), **kw)              # closing run: everyone else too
@@ -284,11 +284,11 @@ def test_insert_fills_missing_keys(monkeypatch):
     assert all(c == ["gex_total", "symbol"] for c in seen["cols"])
 
 
-def test_full_chain_only_first_run_and_close_bars_only_close_20261201():
-    # batch5 fixes 1 + 2: the 10:05 run files every contract; 11:05-15:05 file the per-name row only;
-    # the closing pass files every contract again and pulls the day's 1-minute bars once.
-    assert J.full_chain_due(datetime(2026, 12, 1, 10, 5)) and J.full_chain_due(datetime(2026, 12, 1, 16, 5))
-    assert not J.full_chain_due(datetime(2026, 12, 1, 11, 5)) and not J.full_chain_due(datetime(2026, 12, 1, 15, 5))
+def test_only_the_closing_pull_runs_20261223():
+    # the DSM task starts the job every hour; everything before the bell ends at once and calls nobody
+    for at in (datetime(2026, 12, 23, 10, 5), datetime(2026, 12, 23, 15, 5), datetime(2026, 12, 24, 12, 5), datetime(2026, 12, 24, 14, 5)):
+        assert J.run(object(), settings=object(), cvforge=object(), now=at) == {"skipped": "closing_pull_only"}
+    assert J.close_pass_due(datetime(2026, 12, 23, 16, 5)) and J.close_pass_due(datetime(2026, 12, 24, 13, 5))    # half day
     chain = pd.concat([_raw("XYZ"), _raw("SPY", spot=600, lo=500, hi=700)], ignore_index=True)
     eng = _db()
     with Session(eng) as s:
@@ -296,19 +296,12 @@ def test_full_chain_only_first_run_and_close_bars_only_close_20261201():
         s.commit()
         kw = dict(settings=object(), cvforge=FakeCV(chain), force=True, pacer=J.Pacer(10**9, sleep=lambda x: None),
                   eod_all=False)
-        a = J.run(s, now=datetime(2026, 11, 20, 10, 5), **kw)
-        assert a["full_chain"] and a["options"]["chain_rows"] == len(chain) and "bars" not in a
-        b = J.run(s, now=datetime(2026, 11, 20, 12, 5), **kw)
-        assert not b["full_chain"] and b["options"]["chain_rows"] == 0 and b["options"]["snapshots"] == 2
-        assert s.execute(select(func.count()).select_from(GreeksChain)).scalar() == len(chain)
-        assert s.execute(select(func.count()).select_from(Bars1m)).scalar() == 0
         c = J.run(s, now=datetime(2026, 11, 20, 16, 5), **kw)
         assert c["full_chain"] and c["bars"]["with_bars"] >= 2 and not c["errors"]
-        assert s.execute(select(func.count()).select_from(GreeksChain)).scalar() == 2 * len(chain)
-        assert s.execute(select(func.count()).select_from(GreeksSnapshot)).scalar() == 6
-        # readers: only the 10:05 + 16:05 runs carry chains
+        assert s.execute(select(func.count()).select_from(GreeksChain)).scalar() == len(chain)
+        assert s.execute(select(func.count()).select_from(GreeksSnapshot)).scalar() == 2
         runs = cb.chain_run_ts(s, datetime(2026, 11, 20), datetime(2026, 11, 21))
-        assert runs == [datetime(2026, 11, 20, 10, 5), datetime(2026, 11, 20, 16, 5)]
+        assert runs == [datetime(2026, 11, 20, 16, 5)]
 
 
 def test_focus_card_uses_newest_run_with_a_chain_20261201():
@@ -321,8 +314,8 @@ def test_focus_card_uses_newest_run_with_a_chain_20261201():
         s.commit()
         kw = dict(settings=object(), cvforge=FakeCV(chain), force=True, pacer=J.Pacer(10**9, sleep=lambda x: None),
                   eod_all=False)
-        J.run(s, now=datetime(2026, 11, 20, 10, 5), **kw)
-        J.run(s, now=datetime(2026, 11, 20, 13, 5), **kw)
+        J.run(s, now=datetime(2026, 11, 20, 10, 5), full_chain=True, **kw)
+        J.run(s, now=datetime(2026, 11, 20, 13, 5), full_chain=False, bars_now=True, **kw)      # days before 12/23 have such runs
         out = C.build(s, "XYZ", datetime(2026, 11, 20, 13, 30))
     assert out["bank_ts"].endswith("13:05") and out["chain_ts"].endswith("10:05")
     assert out.get("walls_45d") is not None

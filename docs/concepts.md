@@ -95,6 +95,11 @@ the test cockpit (:8898) behind an Old/New toggle first.
   `trading_intel/memory/number_owners.py` lists, for every number shown per stock, its one owner column and every other
   column that holds it with the reason (stamp / raw / view / other / copy). `tests/test_number_owners.py` fails when a new
   column of that kind is not listed; the copies may only get fewer. `scripts/number_audit.py NVDA` shows them side by side.
+- **D18e one home per option chain** (2026-12-23, Mithil "one home per chain", "closing pull only") —
+  `trading_intel/memory/chain_homes.py` lists every place a chain may be stored: home (SPX / SPY / QQQ = `oi_chain_eod` cvx_full;
+  every other name = `greeks_chain` cvforge_bank at the close), backup (optionsdata.ai), morning, minute, extra (to remove).
+  Read a finished day with `chain_bank/closing.py`. A new table, writer or extra copy fails `tests/test_chain_homes.py`;
+  data_watch looks at six names every night.
 - **D18b one 1-minute bar** (2026-12-13) — `prices.minute_bars(session, symbol(s), start, end)` is THE reader of
   `bars_1m`: one bar per symbol-minute. Price from the first source in `BAR_PRICE_ORDER` (schwab → price_feed → od →
   fmp → cvforge_mas → schwab_quote; Mithil 12/13: "schwab first, optiondata second, fmp third and cvforge 4th"), volume

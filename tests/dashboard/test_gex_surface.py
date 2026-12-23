@@ -16,7 +16,7 @@ from trading_intel.dashboard.gex_surface import (
     load_gex_strike_series,
     spot_flip_overlay,
 )
-from trading_intel.memory.models import GreeksChain, GreeksSnapshot
+from trading_intel.memory.models import GreeksChain, GreeksSnapshot, OiChainEod
 
 _NEAR = date(2026, 6, 18)
 _FAR = date(2026, 12, 18)
@@ -27,6 +27,7 @@ def session() -> Session:
     engine = create_engine("sqlite://")
     # Only the tables these helpers touch (avoids the chunks ARRAY column).
     GreeksChain.__table__.create(engine)
+    OiChainEod.__table__.create(engine)
     GreeksSnapshot.__table__.create(engine)
     with Session(engine) as s:
         yield s

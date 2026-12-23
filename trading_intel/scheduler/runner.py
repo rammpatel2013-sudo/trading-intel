@@ -13,7 +13,6 @@ from trading_intel.config import get_settings
 from trading_intel.memory.db import make_session_factory
 from trading_intel.scheduler.jobs import (
     am_summary,
-    chain_snapshot,
     delta_flow,
     earnings_calendar,
     em_break_reentry,
@@ -72,10 +71,6 @@ def main() -> None:
     def run_gex_rolling() -> None:
         with session_factory() as session:
             gex_rolling.run(session, source, settings=settings)
-
-    def run_chain_snapshot() -> None:
-        with session_factory() as session:
-            chain_snapshot.run(session, source, settings=settings)
 
     def run_intraday_flow() -> None:
         with session_factory() as session:
@@ -215,7 +210,6 @@ def main() -> None:
     # Greeks snapshot — 06:45 ET pre-market (see MEMORY.md schedule).
     scheduler.add_job(run_greeks_snapshot, "cron", hour=6, minute=45, name="greeks_snapshot")
     # Per-strike chain snapshot — 06:45 ET pre-market (feeds day-over-day change panels).
-    scheduler.add_job(run_chain_snapshot, "cron", hour=6, minute=45, name="chain_snapshot")
     # Long-dated rolling GEX — 16:30 ET EOD (heavier ~6-month pull, once daily).
     scheduler.add_job(run_gex_rolling, "cron", hour=16, minute=30, name="gex_rolling")
     # Intraday 0DTE/1DTE volume flow — every 5 min during RTH (ET); the job

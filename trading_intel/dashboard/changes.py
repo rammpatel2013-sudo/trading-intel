@@ -2,8 +2,8 @@
 
 Reads the most recent ``greeks_chain`` snapshots for a symbol and produces the
 markdown "vol changes" / "fixed-strike vol changes" sections (the diff-vs-prior
-columns of the ^SPX Volatility Surface reference). These light up once the
-``chain_snapshot`` collector has accumulated >= 2 daily snapshots.
+columns of the ^SPX Volatility Surface reference). Reads the
+closing chain of the last two days (chain_bank/closing.py).
 
 Read-through / regime descriptor only — no signals (FlashAlpha rule 4).
 """
@@ -13,10 +13,9 @@ from __future__ import annotations
 from datetime import datetime
 
 import pandas as pd
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from trading_intel.chain_bank import SIDE_SOURCES  # 2026-11-20: bank + focus rows stay out of this reader (rule 9)
+from trading_intel.chain_bank import closing
 from trading_intel.errors import ComputationError
 from trading_intel.greeks.surface_changes import (
     atm_term_changes,
@@ -51,25 +50,12 @@ def load_recent_chain_snapshots(
     Each item is ``(ts, chain_df)`` where ``chain_df`` carries the columns the
     surface builders expect (expiration/opt_kind/strike/delta/iv).
     """
-    ts_list = list(
-        session.execute(
-            select(GreeksChain.ts)
-            .where(GreeksChain.symbol == symbol, GreeksChain.source.notin_(SIDE_SOURCES))
-            .distinct()
-            .order_by(GreeksChain.ts.desc())
-            .limit(n)
-        ).scalars()
-    )
     snaps: list[tuple[datetime, pd.DataFrame]] = []
-    for ts in ts_list:
-        rows = list(
-            session.execute(
-                select(GreeksChain).where(
-                    GreeksChain.symbol == symbol, GreeksChain.source.notin_(SIDE_SOURCES), GreeksChain.ts == ts
-                )
-            ).scalars()
-        )
-        snaps.append((ts, _rows_to_chain(rows)))
+    for run in closing.runs(session, symbol, n):
+        df = _rows_to_chain(closing.rows(session, symbol, run))
+        if len(df):                      # an SPX expiry can list the same strike for the open and the close: keep the close
+            df = df.drop_duplicates(["expiration", "strike", "opt_kind"])
+        snaps.append((run.ts, df))
     return snaps
 
 
@@ -80,7 +66,7 @@ def build_change_report(session: Session, symbol: str, *, n_expiries: int = 3) -
         return (
             "## Day-over-day vol changes\n"
             f"Not enough history yet — need >= 2 daily snapshots (have {len(snaps)}). "
-            "The chain_snapshot collector populates these each session."
+            "The closing chain is stored after each session."
         )
 
     (ts_curr, curr), (ts_prev, prev) = snaps[0], snaps[1]

@@ -23,7 +23,7 @@ from trading_intel.dashboard.watchlist_metrics import (
     load_watchlist_metrics,
     vol_oi_ratio,
 )
-from trading_intel.memory.models import GreeksChain, GreeksSnapshot
+from trading_intel.memory.models import GreeksChain, GreeksSnapshot, OiChainEod
 
 
 def _chain() -> pd.DataFrame:
@@ -99,6 +99,7 @@ def session() -> Session:
     engine = create_engine("sqlite://")
     GreeksSnapshot.__table__.create(engine)
     GreeksChain.__table__.create(engine)
+    OiChainEod.__table__.create(engine)
     with Session(engine) as s:
         yield s
 

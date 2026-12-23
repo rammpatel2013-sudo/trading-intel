@@ -1,4 +1,4 @@
-"""Chain bank (2026-11-20): every option of ~1,550 names, hourly, into the foundational database.
+"""Chain bank (2026-11-20): every option of every optionable name, once a day after the close (hourly until 2026-12-23).
 
 Mithil 2026-11-20: "pull 1500 stock or all SPX n QQQ symbol and key etf ... all option and price, volume
 data" -> "remember our foundational database. everything has to go through this" -> "u can build with
@@ -10,7 +10,6 @@ Owner tables (schema contract, one owner per concept; nothing written outside Po
                     CVForge sector rows: compute_exposures + gex_flip + positioning_extras) + IV30/IV90,
                     term, 25-delta skew, call/put OI, call/put $ premium
   bars_1m           1-minute OHLCV, source 'fmp' (the same rows flow_bank writes -> one truth, upsert)
-Hour-on-hour flow and the option-$ VWAP are DERIVED from consecutive greeks_snapshots rows (not stored).
 Readers that never filtered source keep today's behaviour by excluding BANK_SOURCE (rule 9).
 This module = the pure parts. Descriptors only (rule 4); no AI (rule 7).
 """
@@ -368,8 +367,8 @@ def snapshot_record(g: pd.DataFrame, symbol: str, day: date, ts: datetime, stamp
     return rec
 
 
-# 2026-12-01 batch5: the job files every contract only on the 10:05 run and the closing pass; the hourly runs in
-# between write greeks_snapshots rows only. Readers that join a snapshot ts to greeks_chain use this list.
+# Days before 2026-12-23 also have a 10:05 chain and hourly greeks_snapshots rows without one. Readers that join a snapshot
+# ts to greeks_chain use this list.
 CHAIN_REF = ("SPY", "QQQ", "SPX")
 
 

@@ -12,16 +12,15 @@ import structlog
 from sqlalchemy.orm import Session
 
 from trading_intel.config import Settings
-from trading_intel.scheduler.jobs import chain_snapshot, greeks_snapshot, oi_chain_eod
+from trading_intel.scheduler.jobs import greeks_snapshot, oi_chain_eod
 
 log = structlog.get_logger(__name__)
 
-# greeks_snapshots (GEX/DEX/ATM IV) + oi_chain_eod (surface/gamma/IV-HV) +
-# greeks_chain (per-strike). Flow is pulled separately by the report's live toggle.
+# greeks_snapshots (GEX/DEX/ATM IV) + oi_chain_eod (surface/gamma/IV-HV). The
+# per-strike pages show the last closing chain (chain_bank/closing.py). Flow is pulled separately by the report's live toggle.
 _JOBS = (
     ("greeks", greeks_snapshot),
     ("oi_chain", oi_chain_eod),
-    ("chain", chain_snapshot),
 )
 
 

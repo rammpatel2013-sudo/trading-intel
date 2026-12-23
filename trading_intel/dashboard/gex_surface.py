@@ -5,7 +5,7 @@ project's GEX convention — MEMORY Formulas) across stored ``greeks_chain``
 snapshots into a strike x time matrix for a Convex-style heatmap, plus a
 spot/flip overlay read from ``greeks_snapshots``.
 
-Cadence note: ``chain_snapshot`` runs once daily, so this yields a
+Cadence note: one closing chain a day is stored, so this yields a
 daily-resolution series (one column per trading day). Intraday resolution would
 need a heavier intraday chain collector — a deliberate follow-up, not this.
 
@@ -20,40 +20,27 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 
 import pandas as pd
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from trading_intel.chain_bank import SIDE_SOURCES  # 2026-11-20: bank + focus rows stay out of this reader (rule 9)
+from trading_intel.chain_bank import closing
 from trading_intel.dashboard.ticker_data import (
     _chain_rows_to_frame,
     gex_by_strike,
     load_snapshot_history,
 )
-from trading_intel.memory.models import GreeksChain
 
 _LONG_COLS = ["ts", "strike", "net_gex"]
 _OVERLAY_COLS = ["ts", "spot", "gex_flip"]
 
 
-def _recent_chain_ts(session: Session, symbol: str, *, days: int) -> list[datetime]:
-    """Distinct ``greeks_chain`` timestamps for ``symbol`` within ``days``, oldest first.
+def _recent_runs(session: Session, symbol: str, *, days: int) -> list[closing.Run]:
+    """One stored closing chain per day for ``symbol`` within ``days``, oldest first.
 
     Bounds the scan by both a row count (``days`` distinct snapshots, daily
     cadence) and an absolute cutoff so a stale gap can't drag in old columns.
     """
-    rows = list(
-        session.execute(
-            select(GreeksChain.ts)
-            .where(GreeksChain.symbol == symbol, GreeksChain.source.notin_(SIDE_SOURCES))
-            .distinct()
-            .order_by(GreeksChain.ts.desc())
-            .limit(days)
-        ).scalars()
-    )
-    if not rows:
-        return []
-    cutoff = max(rows) - timedelta(days=days)
-    return sorted(ts for ts in rows if ts >= cutoff)
+    got = closing.runs(session, symbol, days)
+    return sorted((r for r in got if r.day >= got[0].day - timedelta(days=days)), key=lambda r: r.day)
 
 
 def _expiry_within(chain: pd.DataFrame, ts: datetime, expiry_within_days: int) -> pd.DataFrame:
@@ -107,27 +94,16 @@ def load_gex_strike_series(
     comes from ``greeks_snapshots``; days with no stored spot keep all strikes.
     Empty frame when no chain snapshots are stored for ``symbol``.
     """
-    ts_list = _recent_chain_ts(session, symbol, days=days)
-    if not ts_list:
-        return pd.DataFrame(columns=_LONG_COLS)
-
-    rows = list(
-        session.execute(
-            select(GreeksChain).where(
-                GreeksChain.symbol == symbol, GreeksChain.source.notin_(SIDE_SOURCES), GreeksChain.ts.in_(ts_list)
-            )
-        ).scalars()
-    )
-    frame = _chain_rows_to_frame(rows)
-    if frame.empty:
-        return pd.DataFrame(columns=_LONG_COLS)
-    frame = frame.assign(ts=[r.ts for r in rows])
+    chosen = _recent_runs(session, symbol, days=days)
 
     spot_by_date = _spot_by_date(session, symbol, days=days) if pct_range else {}
 
     parts: list[pd.DataFrame] = []
-    for ts in ts_list:
-        chain = frame[frame["ts"] == ts]
+    for run in chosen:
+        ts = run.ts
+        chain = _chain_rows_to_frame(closing.rows(session, symbol, run))
+        if chain.empty:
+            continue
         if expiry_within_days is not None:
             chain = _expiry_within(chain, ts, expiry_within_days)
         by_strike = gex_by_strike(chain)
@@ -186,21 +162,12 @@ def load_latest_chain_rich(
     4-profile panel needs: ``strike, opt_kind, expiry, oi, gxoi, dxoi, vanna,
     delta``. Returns ``(ts, frame)`` — ``(None, empty)`` when nothing is stored.
     """
-    ts = session.execute(
-        select(GreeksChain.ts)
-        .where(GreeksChain.symbol == symbol, GreeksChain.source.notin_(SIDE_SOURCES))
-        .order_by(GreeksChain.ts.desc())
-        .limit(1)
-    ).scalar_one_or_none()
-    if ts is None:
+    got = closing.runs(session, symbol, 1)
+    if not got:
         return None, pd.DataFrame(
             columns=["strike", "opt_kind", "expiry", "oi", "gxoi", "dxoi", "vxoi", "delta"]
         )
-    rows = list(
-        session.execute(
-            select(GreeksChain).where(GreeksChain.symbol == symbol, GreeksChain.source.notin_(SIDE_SOURCES), GreeksChain.ts == ts)
-        ).scalars()
-    )
+    ts, rows = got[0].ts, closing.rows(session, symbol, got[0])
     frame = pd.DataFrame(
         [
             {

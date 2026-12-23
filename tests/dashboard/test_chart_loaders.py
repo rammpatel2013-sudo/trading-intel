@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from trading_intel.dashboard.changes import load_fixed_strike_changes
 from trading_intel.dashboard.walls import wall_history_frame
-from trading_intel.memory.models import GreeksChain
+from trading_intel.memory.models import GreeksChain, GreeksSnapshot, OiChainEod
 
 D21 = datetime(2026, 5, 21, 20, tzinfo=UTC)
 D22 = datetime(2026, 5, 22, 20, tzinfo=UTC)
@@ -20,6 +20,8 @@ D22 = datetime(2026, 5, 22, 20, tzinfo=UTC)
 def session() -> Session:
     engine = create_engine("sqlite://")
     GreeksChain.__table__.create(engine)
+    for t in (GreeksSnapshot, OiChainEod):
+        t.__table__.create(engine)
     with Session(engine) as s:
         yield s
 

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from trading_intel.config import Settings
 from trading_intel.memory.models import (
     FlowSnapshot,
-    GreeksChain,
+    GreeksChain, OiChainEod,
     GreeksSnapshot,
     IndexSkewDaily,
     IntradayFlow,
@@ -34,7 +34,7 @@ from trading_intel.synthesis.am_summary import (
 )
 
 _TABLES = (
-    GreeksSnapshot, GreeksChain, WatchlistEntry, FlowSnapshot,
+    GreeksSnapshot, GreeksChain, OiChainEod, WatchlistEntry, FlowSnapshot,
     IntradayFlow, IndexSkewDaily, SkewSnapshot,
 )
 

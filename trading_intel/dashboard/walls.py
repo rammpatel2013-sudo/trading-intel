@@ -2,19 +2,15 @@
 
 Reads the per-strike ``greeks_chain`` snapshots for a symbol, computes the
 call/put wall for the latest snapshot of each day, and renders the current
-walls plus how they moved day over day. Lights up once the ``chain_snapshot``
-collector has accumulated >= 2 days. Regime descriptor only (FlashAlpha rule 4).
+walls plus how they moved day over day. Reads the closing chain (chain_bank/closing.py). Regime descriptor only (FlashAlpha rule 4).
 """
 
 from __future__ import annotations
 
-from datetime import date, datetime
-
 import pandas as pd
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from trading_intel.chain_bank import SIDE_SOURCES  # 2026-11-20: bank + focus rows stay out of this reader (rule 9)
+from trading_intel.chain_bank import closing
 from trading_intel.greeks import wall_def
 from trading_intel.greeks.walls import compute_walls
 from trading_intel.memory.models import GreeksChain
@@ -44,36 +40,11 @@ def load_wall_history(
     Returns newest-first dicts: ``{date, ts, call_wall, put_wall,
     call_wall_gxoi, put_wall_gxoi}``.
     """
-    ts_list = list(
-        session.execute(
-            select(GreeksChain.ts)
-            .where(GreeksChain.symbol == symbol, GreeksChain.source.notin_(SIDE_SOURCES))
-            .distinct()
-            .order_by(GreeksChain.ts.desc())
-        ).scalars()
-    )
-    # Keep the latest snapshot per calendar day, newest first.
-    chosen: list[datetime] = []
-    seen: set[date] = set()
-    for ts in ts_list:
-        d = ts.date()
-        if d in seen:
-            continue
-        seen.add(d)
-        chosen.append(ts)
-        if len(chosen) >= days:
-            break
-
     history: list[dict] = []
-    for ts in chosen:
-        rows = list(
-            session.execute(
-                select(GreeksChain).where(
-                    GreeksChain.symbol == symbol, GreeksChain.source.notin_(SIDE_SOURCES), GreeksChain.ts == ts
-                )
-            ).scalars()
-        )
-        spot = next((r.spot for r in rows if r.spot), None)  # 2026-12-11: one wall definition (greeks/wall_def.py)
+    for run in closing.runs(session, symbol, days):         # one per day, newest first
+        ts = run.ts
+        rows = closing.rows(session, symbol, run)
+        spot = next((r.spot for r in rows if getattr(r, "spot", None)), None)  # 2026-12-11: one wall definition (greeks/wall_def.py)
         walls = compute_walls(_rows_to_chain(rows), spot=spot, dte_max=wall_def.DEFAULT_DTE_MAX, as_of=ts.date())
         history.append({"date": ts.date(), "ts": ts, **walls})
     return history

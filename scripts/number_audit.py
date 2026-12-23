@@ -73,12 +73,28 @@ def verdict(kind: str, v: Any, own: Any) -> str:  # noqa: ANN401
     return f"{kind}, same" if same else f"{kind}, DIFFERS"
 
 
+# 2026-12-23: an index has one flip and one gamma PER BOOK (today, week, month, all expiries). Comparing them across books
+# says nothing, so SPX / SPY / QQQ list the house levels by book instead.
+INDEX3 = ("SPX", "SPY", "QQQ")
+BY_BOOK = {"net gamma": "gex_at_spot_bn", "gamma flip": "gamma_flip"}
+
+
+def by_book(query: Callable[[str], list], n: Number, sym: str, day: date) -> dict:
+    col = BY_BOOK[n.label]
+    got = query(f"select distinct on (book) book, \"{col}\" from sd_levels where symbol = '{sym}' and ts >= '{day}' "  # noqa: S608
+                f"and ts < date '{day}' + 1 and \"{col}\" is not null order by book, ts desc")
+    return {"number": f"{n.label}, by book", "rows": [(f"sd_levels.{col} [{b}]", v, "THE OWNER of this book") for b, v in got]}
+
+
 def audit(query: Callable[[str], list], sym: str, day: date, only: set[str] | None = None) -> list[dict]:
     if not re.fullmatch(r"[A-Z0-9.\-]{1,12}", sym):
         raise ValueError(f"not a ticker: {sym!r}")
     cols, out = schema(query), []
     for n in NUMBERS:
         if only and n.label not in only:
+            continue
+        if sym in INDEX3 and n.label in BY_BOOK:
+            out.append(by_book(query, n, sym, day))
             continue
         rows = [(k, kind, newest(query, cols[k.split(".")[0]], *k.split("."), sym, day)) for k, kind in places(cols, n)]
         own = next((v for _, kind, v in rows if kind == "owner"), None)
