@@ -11,6 +11,7 @@ import pandas as pd
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from trading_intel.market.house_gamma import gamma_source
 from trading_intel.memory.models import GreeksSnapshot, QuoteDaily
 from trading_intel.prices.technicals import rsi
 from trading_intel.chain_bank import SIDE_SOURCES  # 2026-11-20: the hourly chain bank rows stay out of this reader
@@ -63,7 +64,7 @@ def chart_frame(session: Session, symbol: str, *, rsi_period: int = 14) -> pd.Da
             GreeksSnapshot.ts, GreeksSnapshot.gex_total, GreeksSnapshot.dex_total,
             GreeksSnapshot.atm_iv, GreeksSnapshot.gex_rvol_ratio,
         )
-        .where(GreeksSnapshot.symbol == symbol, GreeksSnapshot.source == "convex")
+        .where(GreeksSnapshot.symbol == symbol, GreeksSnapshot.source == gamma_source(session, symbol))
         .order_by(GreeksSnapshot.ts)
     ).all()
     greeks = pd.DataFrame(grows, columns=["ts", "gex", "dex", "atm_iv", "gex_rvol"])

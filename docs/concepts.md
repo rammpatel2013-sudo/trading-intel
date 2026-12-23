@@ -12,6 +12,9 @@ the test cockpit (:8898) behind an Old/New toggle first.
 
 ## Definitions
 
+- **Stock gamma row and unit** (2026-12-23) — `market/house_gamma.py`: `gamma_source` / `latest_row` pick the stored row
+  (stocks and funds = the full chain bank, indexes = Convex), `gex_usd` is the only step from stored gamma to $ per 1% move.
+  A closing pull leaves out what expired that day (`chain_bank.expiry_floor`).
 - **D1 time to settlement** — `years_to_settlement(expiry, asof, family)`: calendar minutes to the contract's own
   settlement / 525,600. PM = that day's close (16:00, 13:00 on a half day), AM = 09:30. Settled = no greek.
   Calendar: `trading_intel/timeutils.py` (`EARLY_CLOSE`, `session_close`, holidays);

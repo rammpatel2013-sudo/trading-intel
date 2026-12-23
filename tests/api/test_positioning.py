@@ -46,7 +46,7 @@ def test_regime_follows_the_snapshot_sign_not_the_stale_label():
     out = _c(extras=_EX)
     assert out["regime"]["label"] == "short gamma"
     assert out["regime"]["amplifying"] is True
-    assert out["gex"]["total"] == -18.2
+    assert out["gex"]["total"] == -18.2 * out["spot"] ** 2      # shown in $ per 1% move (2026-12-23)
 
 
 def test_falls_back_to_the_daily_row_without_a_snapshot():

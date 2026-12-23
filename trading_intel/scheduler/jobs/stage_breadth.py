@@ -46,7 +46,7 @@ REDO_DAYS = 10
 
 
 def run(session: Session, settings: Settings | None = None, *, src: Any = None, day: date | None = None,  # noqa: ANN401
-        rewrite_all: bool = False, out_dir: Path | None = None, refresh: bool = True) -> dict:
+        rewrite_all: bool = False, redo_days: int = REDO_DAYS, out_dir: Path | None = None, refresh: bool = True) -> dict:
     settings = settings or get_settings()
     day = day or eastern_now().date()
     bound = log.bind(correlation_id=uuid.uuid4().hex, job="stage_breadth")
@@ -84,7 +84,7 @@ def run(session: Session, settings: Settings | None = None, *, src: Any = None, 
     sp500 = {iv.symbol for iv in ivs if iv.index_code == "SP500" and iv.contains(last_day)}
     o["below_high"] = sb.below_high_ladder(p.dates, syms, close, sp500)    # McElligott gap G6 (2026-11-25)
     have = session.execute(select(func.count()).select_from(EquityStage)).scalar() or 0
-    since = None if (rewrite_all or have == 0) else p.dates[max(0, len(p.dates) - REDO_DAYS)]
+    since = None if (rewrite_all or have == 0) else p.dates[max(0, len(p.dates) - redo_days)]
     ws, mrs = daily_weekly(p.dates, close, extra.get("SPY"))
     rows = sb.stage_rows(p.dates, syms, code, xatr, member, since=since, wstage=ws, mrs=mrs)
     n = store.upsert(session, EquityStage, rows, ["date", "symbol"], chunk=2000)
@@ -104,10 +104,11 @@ def main() -> None:
 
     ap = argparse.ArgumentParser(description="stage breadth (Candle Stage rules on the S&P 1500)")
     ap.add_argument("--all", action="store_true", help="rewrite equity_stages for every day")
+    ap.add_argument("--redo", type=int, default=REDO_DAYS, help="rewrite the newest N sessions")
     a = ap.parse_args()
     s = get_settings()
     with make_session_factory(s)() as session:
-        print(run(session, s, rewrite_all=a.all))
+        print(run(session, s, rewrite_all=a.all, redo_days=a.redo))
 
 
 if __name__ == "__main__":

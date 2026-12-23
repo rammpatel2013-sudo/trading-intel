@@ -318,7 +318,7 @@ def test_get_gamma_history_days_counts_sessions_not_rows(session: Session) -> No
 
 
 def test_regime_text_uses_the_sign_and_flags_mixed() -> None:
-    assert tools.regime_text(52.7, 7594.68, 7601.0).startswith("long gamma (net +52.7; spot below")
+    assert tools.regime_text(3.04e9, 7594.68, 7601.0).startswith("long gamma (net +$3.0B per 1%; spot below")
     assert "mixed" in tools.regime_text(52.7, 7594.68, 7601.0)
     assert "mixed" not in tools.regime_text(-163.0, 7521.26, 7579.9)
     assert tools.regime_text(None, 230.0, 210.0).startswith("long gamma")

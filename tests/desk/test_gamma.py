@@ -35,7 +35,7 @@ def _pull(s, ts, rows, sym="SPY", spot=700.0, total=None):
 def test_closing_pull_same_total_and_short_window(s):
     _pull(s, datetime(2026, 12, 18, 11, 5), [(DAY, "C", 999.0, 0.2, "SPY")], total=999.0)  # midday pull ignored
     _pull(s, datetime(2026, 12, 18, 16, 5), [
-        (DAY, "C", 10.0, 0.2, "SPY"),              # expires today: counts, as in the main total
+        (DAY, "C", 10.0, 0.2, "SPY"),              # expired at this close: out since 2026-12-23
         (date(2027, 1, 1), "P", 4.0, 0.2, "SPY"),  # day 14: still short-dated
         (date(2027, 1, 2), "P", 3.0, 0.2, "SPY"),  # day 15: total only
         (DAY, "C", 50.0, 0.0, "SPY"),              # no live IV
@@ -44,7 +44,7 @@ def test_closing_pull_same_total_and_short_window(s):
     (r,) = gamma.closing_rows(s, DAY, 14)
     assert r["spot"] == 700.0
     assert r["total_gex"] == pytest.approx(3.0 * 700**2)
-    assert r["st_gex"] == pytest.approx(6.0 * 700**2)
+    assert r["st_gex"] == pytest.approx(-4.0 * 700**2)
 
 
 def test_no_closing_pull_keeps_old_rows(s):

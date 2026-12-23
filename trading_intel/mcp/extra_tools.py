@@ -63,6 +63,7 @@ from trading_intel.memory.models import (
 )
 from trading_intel.prices.realized_vol import rv_rolloff_projection
 from trading_intel.market.clean_iv import book_fix
+from trading_intel.market.house_gamma import gex_usd
 from trading_intel.greeks import wall_def
 
 log = structlog.get_logger(__name__)
@@ -503,7 +504,8 @@ def get_gex_term(session: Session, symbol: str) -> dict[str, Any]:
         .order_by(GexTerm.dte.asc())
     ).all()
     term = [
-        {"expiration": _iso_day(r.expiration), "dte": r.dte, "gex": _num(r.gex)} for r in term_rows
+        {"expiration": _iso_day(r.expiration), "dte": r.dte, "gex": _num(r.gex), "gex_usd": gex_usd(r.gex, roll.spot)}
+        for r in term_rows
     ]
     return {
         "symbol": sym,
@@ -511,6 +513,8 @@ def get_gex_term(session: Session, symbol: str) -> dict[str, Any]:
         "spot": _num(roll.spot),
         "window_days": roll.window_days,
         "gex_total": _num(roll.gex_total),
+        "gex_usd": gex_usd(roll.gex_total, roll.spot),
+        "units": "gex_usd = $ per 1% move; strikes within about 20% of price only - for the total use get_gamma_history",
         "n_expirations": roll.n_expirations,
         "term": term,
         "count": len(term),

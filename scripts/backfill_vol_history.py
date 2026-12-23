@@ -37,6 +37,7 @@ from trading_intel.config import get_settings
 from trading_intel.memory.db import make_session_factory
 from trading_intel.memory.models import IndexSkewDaily, QuoteDaily, Ticker, VixData
 from trading_intel.memory.models_equity import EquityBar
+from trading_intel.timeutils import is_trading_session
 
 log = structlog.get_logger(__name__)
 
@@ -164,7 +165,7 @@ def main() -> None:
                     select(QuoteDaily.date).where(QuoteDaily.symbol == "SPX")
                 )
             }
-            new_q = [{"symbol": "SPX", "date": d, **v} for d, v in spx.items() if d not in have]
+            new_q = [{"symbol": "SPX", "date": d, **v} for d, v in spx.items() if d not in have and is_trading_session(d)]
             log.info("backfill.quotes_daily_spx", fetched=len(spx), inserts=len(new_q))
             if new_q and not args.dry_run:
                 session.execute(

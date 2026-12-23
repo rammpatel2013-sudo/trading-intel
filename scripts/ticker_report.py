@@ -35,8 +35,10 @@ import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
 
 from trading_intel.config import get_settings
+from trading_intel.market.house_gamma import gamma_source, gex_usd, money
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _OUT = _REPO_ROOT / "reports"
@@ -119,6 +121,8 @@ def build(sym: str, *, days: int = 180) -> str:
         return r[0] if r else None
 
     P = {"s": sym}
+    with Session(eng) as db:
+        src = gamma_source(db, sym)          # stocks and funds: the full chain (house_gamma, 2026-12-23)
 
     ohlc = pd.DataFrame(
         rows("SELECT date,open,high,low,close,volume,rv20,rv60 FROM quotes_daily "
@@ -130,7 +134,7 @@ def build(sym: str, *, days: int = 180) -> str:
     ohlc["date"] = pd.to_datetime(ohlc["date"])
     gam = pd.DataFrame(
         rows("SELECT ts,spot,gex_total,dex_total,vex_total,chex_total,gex_flip,atm_iv "
-             "FROM greeks_snapshots WHERE symbol=:s AND source not in ('cvforge_bank', 'convex_focus') ORDER BY ts DESC LIMIT :n", s=sym, n=days),
+             "FROM greeks_snapshots WHERE symbol=:s AND source=:src ORDER BY ts DESC LIMIT :n", s=sym, n=days * 7, src=src),
         columns=["ts", "spot", "gex_total", "dex_total", "vex_total", "chex_total", "gex_flip", "atm_iv"],
     ).iloc[::-1].reset_index(drop=True)
     gam["ts"] = pd.to_datetime(gam["ts"]).dt.tz_localize(None)
@@ -213,7 +217,7 @@ def build(sym: str, *, days: int = 180) -> str:
 
     spot = float(gam.spot.dropna().iloc[-1])
     flip = float(gam.gex_flip.dropna().iloc[-1])
-    gexL = float(gam.gex_total.dropna().iloc[-1])
+    gexL = gex_usd(gam.gex_total.dropna().iloc[-1], spot)          # $ per 1% move
     ivL = float(gam.atm_iv.dropna().iloc[-1])
     cwL = wh.call_wall.dropna().iloc[-1] if not wh.call_wall.dropna().empty else None
     pwL = wh.put_wall.dropna().iloc[-1] if not wh.put_wall.dropna().empty else None
@@ -283,7 +287,7 @@ def build(sym: str, *, days: int = 180) -> str:
     cards = (card(_num(spot), "spot", "#58a6ff") + card(_num(closeL), "last close", "#58a6ff")
              + card(regime.split()[0] + " γ", "gamma regime", reg_c, reg_c)
              + card(_num(flip, 1), "gamma flip", "#9aa4b2") + card(_num(cwL, 0), "call wall", GRN, GRN)
-             + card(_num(pwL, 0), "put wall", RED, RED) + card(_money(gexL), "net GEX", gx_c, gx_c)
+             + card(_num(pwL, 0), "put wall", RED, RED) + card(money(gexL), "net GEX per 1%", gx_c, gx_c)
              + card(_pct(ivL), "ATM IV", "#58a6ff") + card(_pct(hvL), "HV 20d", "#db6d28")
              + card(_num(rsiL, 0), "RSI-14", rsi_c, rsi_c) + card((fl[3] if fl else "—"), "flow tilt", tilt_c, tilt_c)
              + card(((sk[5] or "—") if sk else "—"), "skew read", sk_c, sk_c))
@@ -291,11 +295,11 @@ def build(sym: str, *, days: int = 180) -> str:
     def trow(k: str, vv: str) -> str:
         return f"<tr><th>{k}</th><td>{vv}</td></tr>"
 
-    gamma_tbl = "".join([trow("Net GEX", f"<span style='color:{gx_c}'>{_num(gexL, 0)}</span>"),
+    gamma_tbl = "".join([trow("Net GEX per 1%", f"<span style='color:{gx_c}'>{money(gexL)}</span>"),
                          trow("Gamma flip", _num(flip, 1)), trow("Regime", f"<span style='color:{reg_c}'>{regime}</span>"),
                          trow("Call wall", f"<span style='color:{GRN}'>{_num(cwL, 0)}</span>"),
                          trow("Put wall", f"<span style='color:{RED}'>{_num(pwL, 0)}</span>"),
-                         trow("Rolling GEX", (_num(roll[0], 0) + f" / {roll[1]} exp") if roll else "—")])
+                         trow("Rolling GEX", (money(gex_usd(roll[0], spot)) + f" / {roll[1]} exp") if roll else "—")])
     vrp = vr[2] if vr else None
     vrp_cell = f"<span style='color:{GRN if (vrp or 0) < 0 else RED}'>{_num(vrp, 2)} pts</span>" if vrp is not None else "—"
     rr_cell = f"<span style='color:{sk_c}'>{_num(sk[0], 3)} / {_num(sk[1], 3)}</span>" if sk else "—"

@@ -22,7 +22,7 @@ import pandas as pd
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from trading_intel.chain_bank import BANK_SOURCE
+from trading_intel.chain_bank import BANK_SOURCE, expiry_floor
 from trading_intel.greeks.roots import plain_only
 
 RTH = (time(9, 30), time(16, 0))
@@ -177,7 +177,8 @@ def build(session: Session, sym: str, asof: datetime) -> dict:
     rows = session.execute(
         select(GreeksChain.expiry, GreeksChain.strike, GreeksChain.cp, GreeksChain.oi, GreeksChain.gxoi,
                GreeksChain.root, GreeksChain.volume)
-        .where(GreeksChain.symbol == sym, GreeksChain.source == BANK_SOURCE, GreeksChain.ts == cts)
+        .where(GreeksChain.symbol == sym, GreeksChain.source == BANK_SOURCE, GreeksChain.ts == cts,
+               GreeksChain.expiry >= expiry_floor(cts))
     ).all() if cts else []
     if rows:
         # 2026-12-10: plain root only (MOD, not MOD1 - an adjusted contract is a different deliverable)

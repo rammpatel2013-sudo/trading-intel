@@ -4,7 +4,8 @@ Before: ``desk_gamma_daily`` came from its own CVForge call at 19:00 - after-hou
 gone - so SPY / SMH disagreed with the main table (greeks_snapshots -> compass_daily) in size and sometimes in sign.
 Now both read the chain bank's closing pull (source ``cvforge_bank``), so for every name
     total_gex = greeks_snapshots.gex_total x S^2      ($ per 1% move: gamma x OI x 100 x S^2 x 0.01, calls +, puts -)
-    st_gex    = the same sum over expiries up to ``st_days`` ahead (contracts expiring that day count, as in the total)
+    st_gex    = the same sum over expiries up to ``st_days`` ahead (contracts that expired that day are out of both since
+                2026-12-23)
 A name without a closing row is left out (blank beats a number made another way). Descriptor only (rule 4).
 """
 
@@ -18,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from trading_intel.chain_bank import BANK_SOURCE
 from trading_intel.greeks.roots import INDEX_SYMBOLS, base_root
+from trading_intel.market.house_gamma import gex_usd
 from trading_intel.memory.models import GreeksChain, GreeksSnapshot
 from trading_intel.timeutils import session_close
 
@@ -39,7 +41,7 @@ def closing_ts(session: Session, day: date) -> datetime | None:
     return ts if ts and ts.time() >= session_close(day) else None
 
 
-def _short_dated(session: Session, syms: list[str], ts: datetime, last: date) -> dict[str, float]:
+def _short_dated(session: Session, syms: list[str], ts: datetime, day: date, last: date) -> dict[str, float]:
     """Net gamma x OI up to ``last``, with the same rows as the total: 0 < IV < 5, plain option root only."""
     c = GreeksChain
     near = func.sum(case((c.expiry <= last, case((c.cp == "C", 1.0), else_=-1.0) * func.coalesce(c.gxoi, 0.0)), else_=0.0))
@@ -47,7 +49,8 @@ def _short_dated(session: Session, syms: list[str], ts: datetime, last: date) ->
     for i in range(0, len(syms), CHUNK):
         q = (
             select(c.symbol, c.root, near)
-            .where(c.symbol.in_(syms[i : i + CHUNK]), c.ts == ts, c.source == BANK_SOURCE, c.iv > 0, c.iv < 5)
+            .where(c.symbol.in_(syms[i : i + CHUNK]), c.ts == ts, c.source == BANK_SOURCE, c.iv > 0, c.iv < 5,
+                   c.expiry > day)
             .group_by(c.symbol, c.root)
         )
         for s, root, v in session.execute(q).all():
@@ -75,13 +78,13 @@ def closing_rows(session: Session, day: date, st_days: int) -> list[dict]:
             )
         ).all()
     }
-    near = _short_dated(session, sorted(snap), ts, day + timedelta(days=st_days))
+    near = _short_dated(session, sorted(snap), ts, day, day + timedelta(days=st_days))
     return [
         {
             "symbol": s,
             "spot": sp,
-            "st_gex": near[s] * sp * sp if s in near else None,
-            "total_gex": gx * sp * sp,
+            "st_gex": gex_usd(near[s], sp) if s in near else None,
+            "total_gex": gex_usd(gx, sp),
         }
         for s, (sp, gx) in snap.items()
     ]

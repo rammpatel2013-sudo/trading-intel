@@ -26,8 +26,10 @@ import structlog
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from trading_intel.chain_bank import BANK_SOURCE
 from trading_intel.config import Settings, get_settings
 from trading_intel.flows import CallStrikeChange, overwriter_call_supply
+from trading_intel.market.house_gamma import latest_row
 from trading_intel.mcp.em_tools import get_em_break, get_gamma_burnoff, get_systematic_flow
 from trading_intel.mcp.extra_tools import get_straddle, get_vol_richness
 from trading_intel.memory.models import GexRolling, OiChainEod
@@ -47,8 +49,11 @@ def _walls(session: Session, sym: str, *, dte_max: int = 60) -> tuple[float | No
 
 
 def _dealer_sign(session: Session, sym: str) -> float | None:
-    """Sign of latest net GEX (gex_total): +1 long gamma (damping), -1 short."""
-    total = session.execute(
+    """Sign of latest net GEX: +1 long gamma (damping), -1 short. The full chain first (2026-12-23), the narrow
+    ``gex_rolling`` pull only for a name the bank does not have."""
+    row = latest_row(session, sym)
+    total = row.gex_total if row is not None and row.source == BANK_SOURCE else None
+    total = total if total is not None else session.execute(
         select(GexRolling.gex_total)
         .where(GexRolling.symbol == sym)
         .order_by(GexRolling.ts.desc())

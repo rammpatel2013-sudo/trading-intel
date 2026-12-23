@@ -17,7 +17,8 @@ TABLES = re.compile(r"\b(?:EquityBar|QuoteDaily|DeskBar)\b(?!WeekOld)|\b(?:FROM|
 VENDOR = re.compile(r"historical-price-eod|\.daily_history\(|fmp\(\s*[\"']quote[\"']")
 OWNERS = {"trading_intel/market/prices.py", "trading_intel/scheduler/jobs/index_close.py",
           "trading_intel/scheduler/jobs/quotes_daily.py", "trading_intel/clients/fmp_prices.py", "trading_intel/clients/prices.py",
-          "trading_intel/clients/__init__.py", "scripts/cvxmap/price_feed.py"}
+          "trading_intel/clients/__init__.py", "scripts/cvxmap/price_feed.py",
+          "trading_intel/scheduler/jobs/foundation_heal.py"}      # repairs the table itself, picks no price
 
 
 def _files() -> list[str]:

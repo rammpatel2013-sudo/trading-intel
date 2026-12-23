@@ -34,6 +34,7 @@ from trading_intel.greeks.surface import DeltaSurface, build_delta_surface
 from trading_intel.memory.models import (
     IndexSkewDaily,
     SkewSnapshot,
+    Ticker,
     VixData,
 )
 from trading_intel.timeutils import eastern_now
@@ -298,7 +299,10 @@ def _upsert(session: Session, records: list[dict]) -> None:
     """Idempotent upsert into ``skew_snapshots`` (refresh on the natural key)."""
     if not records:
         return
-    # 2026-12-22: in chunks - one statement for 700+ names went over Postgres' parameter limit and the job failed
+    # 2026-12-23: the 12/22 failures were this: CRDO and LEN joined the watchlist but were not in ``tickers`` (the price
+    # job that adds them had crashed), and one missing parent row refused the save of every name.
+    session.execute(pg_insert(Ticker).values([{"symbol": s, "is_active": True} for s in sorted({r["symbol"] for r in records})])
+                    .on_conflict_do_nothing(index_elements=["symbol"]))
     for i in range(0, len(records), 500):
         stmt = pg_insert(SkewSnapshot).values(records[i:i + 500])
         stmt = stmt.on_conflict_do_update(

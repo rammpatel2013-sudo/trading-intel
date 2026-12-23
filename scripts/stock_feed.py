@@ -201,6 +201,8 @@ def record(moves: Iterable[tuple[float | None, float | None]]) -> dict:
 
 def ai_facts(sym: str, scr: dict, det: dict) -> list[tuple[str, str]]:
     """Facts for the local model, each with the ledger key it must carry. Plain English, numbers only from our data."""
+    from trading_intel.market.house_gamma import money
+
     f: list[tuple[str, str]] = []
     px, r1, r5 = scr.get("px"), scr.get("r1"), scr.get("r5")
     f.append(("value", f"{sym} closed at {px} ({r1:+.1f}% on the day, {r5:+.1f}% over 5 days)."
@@ -218,7 +220,7 @@ def ai_facts(sym: str, scr: dict, det: dict) -> list[tuple[str, str]]:
     rows = det.get("rows") or []
     if rows:
         r = rows[-1]
-        f.append(("walls", f"Call wall {r[2]}, put wall {r[3]}, gamma flip {r[4]}; dealer gamma {scr.get('gx')}."))
+        f.append(("walls", f"Call wall {r[2]}, put wall {r[3]}, gamma flip {r[4]}; dealer gamma {money(scr.get('gx'))} per 1% move."))
         if r[5] is not None and r[6] is not None:
             f.append(("calls", f"Open interest change last session: calls {r[5]:+,.0f}, puts {r[6]:+,.0f}."))
     if scr.get("iv") is not None:
@@ -511,6 +513,8 @@ def one_symbol(sym: str, liq: bool, G: dict, H4: dict, day: date):  # noqa: ANN2
     or None when the name has no compass row on the day."""
     import pandas as pd
 
+    from trading_intel.market.house_gamma import gex_usd
+
     dts = pd.Timestamp(day)
     cs = G["comp"].get(sym)
     last = G["last"].get(sym)
@@ -639,7 +643,7 @@ def one_symbol(sym: str, liq: bool, G: dict, H4: dict, day: date):  # noqa: ANN2
            "iv": fnum(last.iv30 * 100, 0) if last.iv30 is not None and not pd.isna(last.iv30) else None,
            "sk": pct(last.skew25), "dk": fnum(last.dark_ratio, 2), "dkz": fnum(last.dark_z, 1),
            "cs": fnum(last.call_share * 100, 0) if last.call_share is not None and not pd.isna(last.call_share) else None,
-           "gx": fnum(last.gex, 0), "fp": fnum(last.gex_flip), "st": last.get("sa_stage"),
+           "gx": fnum(gex_usd(last.gex, spot), 0), "fp": fnum(last.gex_flip), "st": last.get("sa_stage"),
            "set": last.get("tc_setup"),
            "ed": (date.fromisoformat(nxt[0]) - day).days if nxt else None,
            "un": int(len(utoday)) if utoday is not None else 0,

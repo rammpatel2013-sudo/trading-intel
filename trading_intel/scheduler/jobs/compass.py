@@ -35,7 +35,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from trading_intel import compass as C
-from trading_intel.chain_bank import BANK_SOURCE
+from trading_intel.chain_bank import BANK_SOURCE, expiry_floor
 from trading_intel.greeks.roots import plain_only_multi
 from trading_intel.config import Settings, get_settings
 from trading_intel.timeutils import eastern_now, is_trading_session
@@ -327,7 +327,8 @@ def _bank_walls(session: Session, day: date, syms: list[str] | None = None) -> d
     q = (select(GreeksChain.symbol, GreeksChain.root, GreeksChain.cp, GreeksChain.strike, GreeksChain.expiry,
                 func.sum(GreeksChain.gxoi), func.sum(GreeksChain.oi), func.max(GreeksChain.spot),
                 func.sum(GreeksChain.volume))
-         .where(GreeksChain.source == BANK_SOURCE, GreeksChain.ts == last, GreeksChain.expiry <= day + timedelta(days=60))
+         .where(GreeksChain.source == BANK_SOURCE, GreeksChain.ts == last, GreeksChain.expiry >= expiry_floor(last),
+                GreeksChain.expiry <= day + timedelta(days=60))
          .group_by(GreeksChain.symbol, GreeksChain.root, GreeksChain.cp, GreeksChain.strike, GreeksChain.expiry))
     if syms:
         q = q.where(GreeksChain.symbol.in_(syms))
@@ -512,7 +513,7 @@ def _term_gamma(session: Session, sym: str, day: date, spot: float | None) -> tu
         return pd.DataFrame(session.execute(select(GreeksChain.expiry, GreeksChain.strike, GreeksChain.cp,
                                                    GreeksChain.iv, GreeksChain.gxoi, GreeksChain.spot)
                                             .where(GreeksChain.symbol == sym, GreeksChain.source == BANK_SOURCE,
-                                                   GreeksChain.ts == ts)).all(),
+                                                   GreeksChain.ts == ts, GreeksChain.expiry >= expiry_floor(ts))).all(),
                             columns=["expiry", "strike", "cp", "iv", "gxoi", "spot"])
 
     term, gamma = [], None

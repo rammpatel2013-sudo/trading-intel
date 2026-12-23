@@ -17,6 +17,7 @@ from the DB calls in `build_positioning`. Descriptor only — FlashAlpha rule 4.
 """
 from __future__ import annotations
 
+from trading_intel.market.house_gamma import UNIT, gex_usd
 from trading_intel.timeutils import eastern_now
 
 # Cockpit GEX-by-DTE bands (calendar days, inclusive). Buckets sum to the term total.
@@ -30,12 +31,12 @@ def _num(x):
         return None
 
 
-def _bucket_gex(term):
-    """Bucket a gex_term ``term`` list ([{dte, gex}, ...]) into the cockpit bands."""
+def _bucket_gex(term, spot=None):
+    """Bucket a gex_term ``term`` list ([{dte, gex}, ...]) into the cockpit bands, in $ per 1% move."""
     out = []
     for label, lo, hi in _DTE_BUCKETS:
         s = sum(
-            _num(r.get("gex")) or 0.0
+            gex_usd(r.get("gex"), spot) or 0.0
             for r in (term or [])
             if r.get("dte") is not None and lo <= r["dte"] <= hi
         )
@@ -123,8 +124,9 @@ def assemble_cockpit(symbol, *, gamma_hist, gex_term, straddle, skew30, skew0, e
             "dist_to_flip": ((spot - gflip) / spot) if (gflip and spot) else None,
         },
         "expected_move": em,
-        "gex": {"total": (snap_gt if snap_gt is not None else _num((gex_term or {}).get("gex_total"))), "near_tenor": _num(summ.get("current_gex")),
-                "by_dte": _bucket_gex((gex_term or {}).get("term"))},
+        "gex": {"total": gex_usd(snap_gt if snap_gt is not None else (gex_term or {}).get("gex_total"), spot),
+                "near_tenor": gex_usd(summ.get("current_gex"), spot), "unit": UNIT,
+                "by_dte": _bucket_gex((gex_term or {}).get("term"), spot)},
         "dex": {
             "total": dex_total, "flip": dflip, "lean": lean,
             "side": None if (dflip is None or not spot) else ("above delta flip" if spot >= dflip else "below delta flip"),
@@ -143,16 +145,9 @@ def assemble_cockpit(symbol, *, gamma_hist, gex_term, straddle, skew30, skew0, e
 
 def _latest_extras(session, symbol: str) -> dict:
     """Delta-flip + flow off the newest greeks_snapshots row (nullable until enriched)."""
-    from sqlalchemy import select
+    from trading_intel.market.house_gamma import latest_row
 
-    from trading_intel.memory.models import GreeksSnapshot
-
-    row = session.execute(
-        select(GreeksSnapshot)
-        .where(GreeksSnapshot.symbol == symbol, GreeksSnapshot.source == "convex")
-        .order_by(GreeksSnapshot.ts.desc())
-        .limit(1)
-    ).scalar_one_or_none()
+    row = latest_row(session, symbol)
     if row is None:
         return {}
     return {

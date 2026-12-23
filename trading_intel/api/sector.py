@@ -14,6 +14,7 @@ Descriptor only — FlashAlpha rule 4. The ranking + flags live in the pure
 """
 from __future__ import annotations
 
+from trading_intel.market.house_gamma import gamma_source, gex_usd, latest_row
 from trading_intel.timeutils import eastern_now
 
 _SPY = "SPY"
@@ -36,23 +37,14 @@ def _pctile(values: list[float], latest: float) -> float | None:
 
 
 def _latest_greeks(session, symbol: str) -> dict:
-    """Newest greeks_snapshots row for ``symbol`` (any source; prefers most recent ts)."""
-    from sqlalchemy import select
-
-    from trading_intel.memory.models import GreeksSnapshot
-
-    row = session.execute(
-        select(GreeksSnapshot)
-        .where(GreeksSnapshot.symbol == symbol, GreeksSnapshot.source == "convex")
-        .order_by(GreeksSnapshot.ts.desc())
-        .limit(1)
-    ).scalar_one_or_none()
+    """Newest greeks_snapshots row for ``symbol`` (source: ``house_gamma``); gamma in $ per 1% move."""
+    row = latest_row(session, symbol)
     if row is None:
         return {}
     return {
         "symbol": symbol,
         "spot": _num(getattr(row, "spot", None)),
-        "gex_total": _num(getattr(row, "gex_total", None)),
+        "gex_total": gex_usd(getattr(row, "gex_total", None), getattr(row, "spot", None)),
         "dex_total": _num(getattr(row, "dex_total", None)),
         "gex_flip": _num(getattr(row, "gex_flip", None)),
         "dex_flip": _num(getattr(row, "dex_flip", None)),
@@ -69,16 +61,17 @@ def _gex_history(session, symbol: str, *, n: int = 10) -> list[tuple]:
     from trading_intel.memory.models import GreeksSnapshot
 
     rows = session.execute(
-        select(GreeksSnapshot.ts, GreeksSnapshot.gex_total)
-        .where(GreeksSnapshot.symbol == symbol, GreeksSnapshot.source == "convex",
+        select(GreeksSnapshot.ts, GreeksSnapshot.gex_total, GreeksSnapshot.spot)
+        .where(GreeksSnapshot.symbol == symbol, GreeksSnapshot.source == gamma_source(session, symbol),
                GreeksSnapshot.gex_total.is_not(None))
         .order_by(GreeksSnapshot.ts.desc())
-        .limit(n * 4)
+        .limit(n * 8)
     ).all()
     by_day: dict = {}
-    for ts, g in rows:
+    for ts, g, sp in rows:
         d = ts.date() if hasattr(ts, "date") else ts
-        by_day.setdefault(d, float(g))  # desc order → first seen = newest for that day
+        if gex_usd(g, sp) is not None:
+            by_day.setdefault(d, gex_usd(g, sp))  # desc order → first seen = newest for that day
     days = sorted(by_day)[-n:]
     return [(d.isoformat(), by_day[d]) for d in days]
 
@@ -91,7 +84,7 @@ def _iv_percentile(session, symbol: str, *, lookback: int = 252) -> float | None
 
     rows = session.execute(
         select(GreeksSnapshot.atm_iv)
-        .where(GreeksSnapshot.symbol == symbol, GreeksSnapshot.source == "convex",
+        .where(GreeksSnapshot.symbol == symbol, GreeksSnapshot.source == gamma_source(session, symbol),
                GreeksSnapshot.atm_iv.is_not(None))
         .order_by(GreeksSnapshot.ts.desc())
         .limit(lookback)

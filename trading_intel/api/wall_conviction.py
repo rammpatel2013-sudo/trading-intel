@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from trading_intel.greeks import wall_def
 from trading_intel.market import wall_conviction as wc
+from trading_intel.market.house_gamma import gamma_source, gex_usd
 from trading_intel.memory.models import EarningsEvent, GreeksSnapshot, OiChainEod
 from trading_intel.timeutils import eastern_today, same_front_basis
 
@@ -138,7 +139,7 @@ def net_gex_series(session: Session, sym: str, *, days: int = 180,
     """Last greeks_snapshot per day: net GEX + a stale flag (bad IV / frozen value)."""
     rows = session.execute(
         select(GreeksSnapshot.ts, GreeksSnapshot.gex_total, GreeksSnapshot.atm_iv, GreeksSnapshot.spot)
-        .where(GreeksSnapshot.symbol == sym, GreeksSnapshot.source == "convex").order_by(GreeksSnapshot.ts)
+        .where(GreeksSnapshot.symbol == sym, GreeksSnapshot.source == gamma_source(session, sym)).order_by(GreeksSnapshot.ts)
     ).all()
     per_day: dict[date, tuple] = {}
     for ts, g, iv, sp in rows:
@@ -148,7 +149,7 @@ def net_gex_series(session: Session, sym: str, *, days: int = 180,
     for d in sorted(per_day)[-days:]:
         g, iv, sp = per_day[d]
         stale = g is None or (iv is not None and iv > iv_max) or (prev is not None and g == prev)
-        out.append({"date": d, "gex": g, "spot": sp, "stale": bool(stale)})
+        out.append({"date": d, "gex": gex_usd(g, sp), "spot": sp, "stale": bool(stale)})
         prev = g
     return out
 
@@ -272,6 +273,6 @@ def render_section(d: dict[str, Any]) -> str:
         '<p class="note">HOLD = stable wall + spot at it + fixed-strike vol calm/offered (dealers defend). '
         'BREAK = same but vol BID at the strike (dealers paying up, not defending). WAIT = earnings '
         'contaminates the vol read. Says hold-vs-break, never direction (rule 4).</p>'
-        f'<h2 class="sec">Rolling net GEX ($mm) <span class="muted">{span} · zero line = long/short '
+        f'<h2 class="sec">Rolling net GEX ($M per 1% move) <span class="muted">{span} · zero line = long/short '
         'gamma flip · dashed amber = stale / bad-IV day</span></h2>' + gsvg
     )

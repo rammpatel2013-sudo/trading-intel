@@ -20,12 +20,13 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import numpy as np
 import pandas as pd
 
 from trading_intel.greeks.roots import plain_only
+from trading_intel.timeutils import session_close
 
 BANK_SOURCE = "cvforge_bank"
 # 2026-11-20 focus names: Mithil's up-to-4 picks a day, live from ConvexValue (0-7 DTE), every 5 minutes
@@ -314,6 +315,19 @@ def vol_summary(g: pd.DataFrame, spot: float, day: date) -> dict:
     return r
 
 
+def expiry_floor(ts: datetime) -> date:
+    """First expiry still alive in a bank pull taken at ``ts``: that day, or the next one once the session has closed."""
+    ts = ts.replace(tzinfo=None)
+    return ts.date() + timedelta(days=1) if ts >= datetime.combine(ts.date(), session_close(ts.date())) else ts.date()
+
+
+def surviving(ch: pd.DataFrame, ts: datetime, col: str = "expiration") -> pd.DataFrame:
+    """Contracts that still exist at ``ts``: after that day's close the ones that expired that day are gone.
+
+    2026-12-23: the 16:05 pull still lists them, so SPY on 12/22 read -$993M per 1% with them and +$1,195M without."""
+    return ch[pd.to_datetime(ch[col]).dt.normalize() >= pd.Timestamp(expiry_floor(ts))]
+
+
 def snapshot_record(g: pd.DataFrame, symbol: str, day: date, ts: datetime, stamp: datetime,
                     source: str = BANK_SOURCE) -> dict | None:
     """greeks_snapshots row for one name: the house totals (exactly what CVForgeClient.exposures returns for the
@@ -330,20 +344,23 @@ def snapshot_record(g: pd.DataFrame, symbol: str, day: date, ts: datetime, stamp
     ch["opt_kind"] = ch["opt_kind"].map({"C": "call", "P": "put"})
     ch["underlying_price"] = spot
     live = ch[(ch["iv"] > 0) & (ch["iv"] < 5)]
+    alive = surviving(live, ts)      # the totals; volumes below keep the whole day (2026-12-23)
     rec: dict = {"symbol": symbol, "ts": ts, "spot": spot, "source": source, "ingested_at": stamp,
                  "n_contracts": int(len(g))}
     # same columns for every name, live IV or not (a name with no live IV used to miss these keys)
     rec.update(dict.fromkeys(("gex_total", "dex_total", "vex_total", "chex_total", "atm_iv", "gex_flip", "dex_flip",
                               "call_volume", "put_volume", "call_notional", "put_notional")))
-    if len(live):
-        ex = compute_exposures(live, spot) or {}
+    if len(alive):
+        ex = compute_exposures(alive, spot) or {}
         rec.update({k: ex.get(k) for k in ("gex_total", "dex_total", "vex_total", "chex_total", "atm_iv")})
         try:
-            rec["gex_flip"] = gex_flip(live, spot)
+            rec["gex_flip"] = gex_flip(alive, spot)
         except Exception:  # noqa: BLE001 - a flip that cannot be found stays empty
             rec["gex_flip"] = None
+        rec["dex_flip"] = positioning_extras(alive, spot).get("dex_flip")
+    if len(live):
         extra = positioning_extras(live, spot)
-        rec.update({k: extra.get(k) for k in ("dex_flip", "call_volume", "put_volume", "call_notional", "put_notional")})
+        rec.update({k: extra.get(k) for k in ("call_volume", "put_volume", "call_notional", "put_notional")})
     rec.update(vol_summary(g, spot, day))
     for k, v in list(rec.items()):
         if isinstance(v, float) and not math.isfinite(v):

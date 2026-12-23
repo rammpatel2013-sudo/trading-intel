@@ -15,7 +15,8 @@ import pandas as pd
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from trading_intel.memory.models import GreeksSnapshot, SurfaceSnapshot
+from trading_intel.market.house_gamma import latest_row
+from trading_intel.memory.models import SurfaceSnapshot
 
 
 def available_symbols(session: Session) -> list[str]:
@@ -203,15 +204,7 @@ def load_footprint_panel(
 
 def latest_net_gex(session: Session, symbol: str) -> float | None:
     """Latest aggregate net GEX (``GreeksSnapshot.gex_total``) for the symbol, or None."""
-    snap = (
-        session.execute(
-            select(GreeksSnapshot)
-            .where(GreeksSnapshot.symbol == symbol, GreeksSnapshot.source == "convex")
-            .order_by(GreeksSnapshot.ts.desc())
-            .limit(1)
-        )
-        .scalar_one_or_none()
-    )
+    snap = latest_row(session, symbol)
     if snap is None or snap.gex_total is None:
         return None
     return float(snap.gex_total)

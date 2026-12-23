@@ -34,6 +34,7 @@ from trading_intel.errors import TradingIntelError
 from trading_intel.memory.models import Ticker
 from trading_intel.memory.models_equity import EquityBar
 from trading_intel.prices.realized_vol import add_realized_vol
+from trading_intel.timeutils import is_bar_day
 from trading_intel.watchlist import effective_symbols
 
 log = structlog.get_logger(__name__)
@@ -99,6 +100,9 @@ def _ensure_tickers(session: Session, symbols: list[str]) -> None:
 
 def _write_bars(session: Session, eq: list[dict]) -> None:
     """Settled bars are never overwritten; the newest ``REFRESH_DAYS`` are."""
+    eq = [r for r in eq if is_bar_day(r["symbol"], r["date"])]      # no weekend / holiday bars (2026-12-23)
+    if not eq:
+        return
     old_rows, recent = eq[:-REFRESH_DAYS], eq[-REFRESH_DAYS:]
     if old_rows:
         session.execute(

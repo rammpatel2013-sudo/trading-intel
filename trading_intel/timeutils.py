@@ -179,3 +179,15 @@ def is_trading_session(d=None) -> bool:
     if d.weekday() >= 5:
         return False
     return d.isoformat() not in _US_MARKET_HOLIDAYS
+
+
+def is_bar_day(symbol: str, d: date) -> bool:
+    """May ``symbol`` have a daily bar dated ``d``? Never on a weekend; on a US holiday only for Toronto names (TSX, *.TO).
+
+    2026-12-23: FMP sent a Sunday 12/06 bar for 31 stocks, weekend bars for a money fund (AGPXX) and a crypto coin
+    (USDE). One stray day blanked every 50-day average for 50 rows and froze ``equity_stages`` at 11/27.
+    """
+    if d.weekday() >= 5:
+        return False
+    s = symbol.upper()
+    return is_trading_session(d) or s == "TSX" or s.endswith(".TO")

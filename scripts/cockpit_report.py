@@ -531,6 +531,7 @@ def _intraday_rows(session, sym: str) -> list[dict]:
     """Today's (ET) greeks_snapshots rows for one index, oldest first, one per ts."""
     from sqlalchemy import select
 
+    from trading_intel.market.house_gamma import gamma_source, gex_usd
     from trading_intel.memory.models import GreeksSnapshot as G
     from trading_intel.timeutils import EASTERN, eastern_now
 
@@ -538,7 +539,7 @@ def _intraday_rows(session, sym: str) -> list[dict]:
     cols = ("spot", "gex_total", "dex_total", "gex_flip", "dex_flip", "call_volume", "put_volume")
     try:
         rs = session.execute(
-            select(G).where(G.symbol == sym, G.ts >= start).order_by(G.ts)
+            select(G).where(G.symbol == sym, G.source == gamma_source(session, sym), G.ts >= start).order_by(G.ts)
         ).scalars().all()
     except Exception as exc:  # noqa: BLE001 — the strip is additive; never kill the report
         log.warning("cockpit.intraday_failed", symbol=sym, error=str(exc))
@@ -551,7 +552,8 @@ def _intraday_rows(session, sym: str) -> list[dict]:
         # "can't subtract offset-naive and offset-aware datetimes".
         if ts is not None and getattr(ts, "tzinfo", None) is not None:
             ts = ts.astimezone(EASTERN).replace(tzinfo=None)
-        by_ts[ts] = {"ts": ts, **{c: getattr(r, c, None) for c in cols}}
+        by_ts[ts] = {"ts": ts, **{c: getattr(r, c, None) for c in cols},
+                     "gex_total": gex_usd(r.gex_total, r.spot)}       # $ per 1% move, as on the other cards
     return list(by_ts.values())
 
 

@@ -34,7 +34,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from trading_intel.config import Settings, get_settings
-from trading_intel.memory.models import QuoteDaily, VixData, VolRichness
+from trading_intel.memory.models import QuoteDaily, Ticker, VixData, VolRichness
 from trading_intel.memory.models_compass import CompassDaily
 from trading_intel.prices.forecast_vol import forecast_vol
 from trading_intel.timeutils import eastern_now
@@ -180,6 +180,8 @@ def _upsert(session: Session, records: list[dict]) -> None:
     """Idempotent upsert into ``vol_richness`` (refresh on the natural key)."""
     if not records:
         return
+    session.execute(pg_insert(Ticker).values([{"symbol": s, "is_active": True} for s in sorted({r["symbol"] for r in records})])
+                    .on_conflict_do_nothing(index_elements=["symbol"]))      # a new watchlist name never stops the rest
     stmt = pg_insert(VolRichness).values(records)
     stmt = stmt.on_conflict_do_update(
         index_elements=_UQ_COLS,

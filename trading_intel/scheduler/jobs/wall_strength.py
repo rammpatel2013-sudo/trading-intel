@@ -21,7 +21,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from trading_intel.greeks import wall_strength as w
-from trading_intel.memory.models import OiChainEod, QuoteDaily
+from trading_intel.market.prices import closes
+from trading_intel.memory.models import OiChainEod
 from trading_intel.report_pages import fear_kit
 from trading_intel.report_pages import wall_strength_card as card
 from trading_intel.timeutils import eastern_now
@@ -83,8 +84,7 @@ def nightly(session: Session, *, force: bool = False) -> bool:
 def test(session: Session, days: int = 200) -> dict[str, Any]:
     """Past books of the liquid ETFs through the same rule, stored nowhere; then what came next against SPY."""
     since = eastern_now().date() - timedelta(days=days)
-    spy = {d: float(c) for d, c in session.execute(select(QuoteDaily.date, QuoteDaily.close).where(
-        QuoteDaily.symbol == "SPY", QuoteDaily.date >= since, QuoteDaily.close.isnot(None)))}
+    spy = {d: c for d, c in closes(session, "SPY", days)["rows"] if d >= since}      # the one price source (2026-12-23)
     hist = {}
     for s in TEST_ETFS:
         if reads := w.history(load(session, s, days, keep=None)):

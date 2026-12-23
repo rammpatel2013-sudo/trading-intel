@@ -13,6 +13,7 @@ from datetime import date, timedelta
 import numpy as np
 
 from trading_intel.equity.universe import Interval
+from trading_intel.timeutils import is_trading_session
 
 FUND_FIELDS = (
     "ttm_revenue",
@@ -70,6 +71,18 @@ def build_panel(
     return _assemble(dates, symbols, rows, intervals, profiles, funds, codes)
 
 
+def session_dates(counts: Iterable[tuple[date, int]]) -> list[date]:
+    """The real market days among (day, names with a bar): US sessions that at least a tenth of the usual names traded.
+
+    2026-12-23: a day only a crypto coin, a money fund or Toronto had used to become a row of blanks, and every moving
+    average touching it went blank with it. The holiday list starts in 2025; the count catches the older holidays."""
+    rows = [(d, int(n)) for d, n in counts if is_trading_session(d)]
+    if not rows:
+        return []
+    usual = float(np.median([n for _, n in rows]))
+    return [d for d, n in rows if n >= 0.1 * usual]
+
+
 def load_panel(
     session: object,
     start: date,
@@ -81,20 +94,19 @@ def load_panel(
     extra_symbols: Iterable[str] = (),
 ) -> Panel:
     """Stream ``equity_bars`` straight into arrays (no 1M-tuple list on the 3.8 GB NAS)."""
-    from sqlalchemy import select
+    from sqlalchemy import func, select
 
     from trading_intel.memory.models_equity import EquityBar
 
     keep = _universe(intervals, codes) | set(extra_symbols)
-    dates = [
-        d
-        for (d,) in session.execute(  # type: ignore[attr-defined]
-            select(EquityBar.date)
+    dates = session_dates(
+        session.execute(  # type: ignore[attr-defined]
+            select(EquityBar.date, func.count())
             .where(EquityBar.date >= start)
-            .distinct()
+            .group_by(EquityBar.date)
             .order_by(EquityBar.date)
-        )
-    ]
+        ).all()
+    )
     have = {
         s
         for (s,) in session.execute(  # type: ignore[attr-defined]

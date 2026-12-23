@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from trading_intel.config import Settings
 from trading_intel.memory.models import QuoteDaily, Ticker
 from trading_intel.scheduler.jobs import quotes_daily
+from trading_intel.timeutils import is_trading_session
 
 
 class FakePriceSource:
@@ -23,7 +24,8 @@ class FakePriceSource:
         self._with_volume = with_volume
 
     def daily_history(self, symbol: str, *, period: str = "5y") -> pd.DataFrame:
-        dates = pd.bdate_range("2026-01-01", periods=self._n)
+        dates = pd.DatetimeIndex([d for d in pd.bdate_range("2026-01-01", periods=self._n + 20)
+                                  if is_trading_session(d.date())][: self._n])
         close = 100 * np.exp(np.cumsum(np.full(self._n, 0.002)))
         df = pd.DataFrame(
             {

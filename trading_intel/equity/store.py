@@ -22,6 +22,7 @@ from trading_intel.memory.models_equity import (
     EquityMember,
     EquityProfile,
 )
+from trading_intel.timeutils import is_bar_day
 
 
 def _ins(session: Session):  # noqa: ANN202
@@ -39,6 +40,8 @@ def upsert(
     commit: bool = True,
 ) -> int:
     """INSERT ... ON CONFLICT (keys) DO UPDATE every other column. Returns rows written."""
+    if model is EquityBar:      # every daily-bar writer that uses this door: no weekend / holiday bars (2026-12-23)
+        rows = [r for r in rows if is_bar_day(str(r["symbol"]), r["date"])]
     if not rows:
         return 0
     ins = _ins(session)

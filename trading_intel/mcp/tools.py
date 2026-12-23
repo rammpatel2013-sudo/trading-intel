@@ -19,6 +19,7 @@ import pandas as pd
 import structlog
 from sqlalchemy.orm import Session
 
+from trading_intel.chain_bank import BANK_SOURCE
 from trading_intel.clients import OptionsDataSource
 from trading_intel.config import Settings
 from trading_intel.dashboard.am_report_data import (
@@ -38,6 +39,7 @@ from trading_intel.dashboard.watchlist_metrics import (
 from trading_intel.errors import ComputationError
 from trading_intel.flow.symbol_tape import load_symbol_tape, session_of
 from trading_intel.greeks.walls import compute_walls
+from trading_intel.market.house_gamma import gamma_source, gex_usd, money
 from trading_intel.mcp.report_html import render_html_report
 from trading_intel.memory.retrieval import retrieve_chunks
 from trading_intel.prices import technicals as technicals_mod
@@ -285,11 +287,12 @@ def get_gamma_history(session: Session, symbol: str, *, days: int = 30) -> dict[
                 "spot_src": "official close" if close is not None else "last pull of the day",
                 "spot_last_pull": spot_snap,
                 "gex_total": _num(r.get("gex_total")),
+                "gex_usd": gex_usd(r.get("gex_total"), spot_snap),
                 "dex_total": _num(r.get("dex_total")),
                 "vex_total": _num(r.get("vex_total")),
                 "chex_total": _num(r.get("chex_total")),
                 "gex_flip": flip,
-                "regime": regime_text(_num(r.get("gex_total")), spot, flip),
+                "regime": regime_text(gex_usd(r.get("gex_total"), spot_snap), spot, flip),
                 "flip_dist": flip_distance(spot, flip),
                 "atm_iv": _num(r.get("atm_iv")),
             }
@@ -302,12 +305,15 @@ def get_gamma_history(session: Session, symbol: str, *, days: int = 30) -> dict[
         change = last - first
         summary = {
             "current_gex": last,
+            "current_gex_usd": rows[-1]["gex_usd"],
             "start_gex": first,
             "change": change,
             "direction": "up" if change > 0 else "down" if change < 0 else "flat",
             "current_regime": rows[-1]["regime"],
         }
     return {"symbol": sym, "rows": rows, "count": len(rows), "summary": summary, "found": True,
+            "units": "gex_usd = $ per 1% move (the number to quote); gex_total = the stored net gamma x open interest",
+            "source": "full option chain (chain bank)" if gamma_source(session, sym) == BANK_SOURCE else "Convex, near strikes",
             "flip_def": ("gex_flip = that day's stored flip (greeks_snapshots, last pull of the day, every "
                          "expiry, naive sign): the house engine since 2026-12-13, an older method before. "
                          "The flip to quote for the next session is get_house_levels"),
@@ -326,9 +332,9 @@ def regime_text(gex: float | None, spot: float | None, flip: float | None) -> st
         return gamma_regime(spot, flip)
     sign = "long gamma" if gex > 0 else "short gamma" if gex < 0 else "flat gamma"
     if spot is None or flip is None:
-        return f"{sign} (net {gex:+,.1f})"
+        return f"{sign} (net {money(gex)} per 1%)"
     side = "above" if spot > flip else "below" if spot < flip else "at"
-    txt = f"{sign} (net {gex:+,.1f}; spot {side} the flip {flip:,.1f})"
+    txt = f"{sign} (net {money(gex)} per 1%; spot {side} the flip {flip:,.1f})"
     agree = (gex > 0 and side != "below") or (gex < 0 and side != "above") or gex == 0
     return txt if agree else txt + " - mixed: the net sign and the flip side disagree"
 

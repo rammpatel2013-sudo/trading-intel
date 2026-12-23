@@ -45,7 +45,7 @@ def _last_chains(session: Session, start: datetime, end: datetime, syms: list[st
     from trading_intel.memory.models import GreeksChain as G
     from trading_intel.memory.models import GreeksSnapshot as S
 
-    from trading_intel.chain_bank import chain_run_ts
+    from trading_intel.chain_bank import chain_run_ts, expiry_floor
 
     runs = chain_run_ts(session, start, end, syms or ())    # 2026-12-01 batch5: only runs that filed chains (10:05 + close)
     if not runs:
@@ -55,9 +55,12 @@ def _last_chains(session: Session, start: datetime, end: datetime, syms: list[st
         q = q.where(S.symbol.in_(syms))
     pairs = [(s, t) for s, t in session.execute(q.group_by(S.symbol)).all() if t is not None]
     parts = []
-    for i in range(0, len(pairs), 400):
+    by_floor: dict[date, list] = defaultdict(list)          # 2026-12-23: a closing pull drops what expired that day
+    for p in pairs:
+        by_floor[expiry_floor(p[1])].append(p)
+    for floor, part in [(f, ps[i:i + 400]) for f, ps in by_floor.items() for i in range(0, len(ps), 400)]:
         cq = (select(G.symbol, G.expiry, G.strike, G.cp, G.oi, G.iv, G.gxoi, G.spot, G.root)
-              .where(G.source == BANK, tuple_(G.symbol, G.ts).in_(pairs[i:i + 400]),
+              .where(G.source == BANK, tuple_(G.symbol, G.ts).in_(part), G.expiry >= floor,
                      G.expiry <= end.date() + timedelta(days=MAX_DTE)))
         parts += session.execute(cq).all()
     # 2026-12-10: plain root only (MOD1 next to MOD is a different deliverable)
@@ -201,7 +204,7 @@ def history(session: Session, sym: str, day: date, spot: float) -> dict | None:
     end = datetime.combine(day + timedelta(days=1), time(0))
     from trading_intel.memory.models import GreeksSnapshot as S
 
-    from trading_intel.chain_bank import chain_run_ts
+    from trading_intel.chain_bank import chain_run_ts, expiry_floor
 
     with_chain = set(chain_run_ts(session, start, end, [sym]))   # 2026-12-01 batch5: 10:05 + close runs only
     runs = [t for t in session.execute(select(S.ts).where(S.symbol == sym, S.source == BANK, S.ts >= start,
@@ -224,7 +227,7 @@ def history(session: Session, sym: str, day: date, spot: float) -> dict | None:
     for t, g in df.groupby("ts"):
         d0 = t.date()
         g = g.assign(expiry=pd.to_datetime(g["expiry"]).dt.date)
-        near = g[(g["expiry"] >= d0) & (g["expiry"] <= d0 + timedelta(days=MAX_DTE))]
+        near = g[(g["expiry"] >= expiry_floor(t)) & (g["expiry"] <= d0 + timedelta(days=MAX_DTE))]
         sign = np.where(near["cp"] == "C", 1.0, -1.0)
         idx = np.round((near["strike"].to_numpy(float) - lv[0]) / step).astype(int)
         col = np.zeros(HM_LEVELS)

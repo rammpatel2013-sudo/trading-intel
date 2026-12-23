@@ -28,6 +28,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from trading_intel.chain_bank import SIDE_SOURCES  # 2026-11-20: bank + focus rows stay out of this reader (rule 9)
+from trading_intel.market.house_gamma import gamma_source, latest_row
 from trading_intel.memory.models import (
     GreeksChain,
     GreeksSnapshot,
@@ -291,12 +292,13 @@ def load_snapshot_history(session: Session, symbol: str, *, days: int = 180) -> 
     """Aggregate ``greeks_snapshots`` time series, oldest first.
 
     Columns: ``ts, spot, gex_total, dex_total, vex_total, chex_total, gex_flip,
-    atm_iv``. ``days`` caps how many of the most recent rows are returned.
+    atm_iv``. ``days`` caps how many of the most recent rows are returned. Source: ``house_gamma`` (2026-12-23).
     """
+    src = gamma_source(session, symbol)
     rows = list(
         session.execute(
             select(GreeksSnapshot)
-            .where(GreeksSnapshot.symbol == symbol, GreeksSnapshot.source == "convex")
+            .where(GreeksSnapshot.symbol == symbol, GreeksSnapshot.source == src)
             .order_by(GreeksSnapshot.ts.desc())
             .limit(days)
         ).scalars()
@@ -323,12 +325,7 @@ def load_snapshot_history(session: Session, symbol: str, *, days: int = 180) -> 
 
 def latest_snapshot(session: Session, symbol: str) -> GreeksSnapshot | None:
     """Most recent aggregate ``greeks_snapshots`` row for ``symbol`` (or None)."""
-    return session.execute(
-        select(GreeksSnapshot)
-        .where(GreeksSnapshot.symbol == symbol, GreeksSnapshot.source == "convex")
-        .order_by(GreeksSnapshot.ts.desc())
-        .limit(1)
-    ).scalar_one_or_none()
+    return latest_row(session, symbol)
 
 
 def load_quotes(session: Session, symbol: str, *, days: int = 250) -> pd.DataFrame:
