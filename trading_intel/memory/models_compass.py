@@ -33,7 +33,9 @@ COMPASS_FLOATS = (
     "tas_prem_usd tas_buy_pct tas_net_delta_usd tas_net_cp_usd "
     # 2026-12-02 (0088, skew board): 60-day skew + its 1-year rank, IV60, 30-day skew as a share of IV30, option
     # liquidity (20-session average contracts a day, today's open interest)
-    "skew25_60 skew_rank60 iv60 skew_pct opt_vol20 opt_oi"
+    "skew25_60 skew_rank60 iv60 skew_pct opt_vol20 opt_oi "
+    # 2026-12-22 (0121, one IV / skew owner): IV90 and the two 30-day 25-delta wings behind skew25
+    "iv90 put25_30 call25_30"
 ).split()
 
 
@@ -70,7 +72,10 @@ class CompassDaily(Base):
     impl_corr_cover: Mapped[float | None] = mapped_column(Float)     # fund weight behind it (0..1)
     # where skew25 / skew25_60 / iv30 / iv60 came from (0088): 'bank' = the nightly chain bank,
     # 'hist' = the one-time history pull (CVForge daily option closes, jobs/skew_history.py)
+    # 2026-12-22 (0121): 'own' = our IV from the closing chain's PRICES (jobs/house_vol.py; iv_src own_od / own_cvx says
+    # whose prices), which wins over 'bank'; vol_why = why a vol number is blank
     skew_src: Mapped[str | None] = mapped_column(String(8))
+    vol_why: Mapped[str | None] = mapped_column(String(120))
     computed_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 

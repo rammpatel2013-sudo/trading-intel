@@ -90,6 +90,43 @@ def _expiry_floor(ts: datetime) -> date:
     return live_expiry_floor(ts.date())
 
 
+def book_rows(session: Session, sym: str, ts: datetime, dte_max: int = 365) -> tuple[list[_Raw], bool]:
+    """One stored book as (expiry, strike, side) rows for ``wall_def``, gamma-OI on our own IVs where the 08:35 book
+    needs it (second value True). Split out of get_walls 2026-12-22 so jobs/wall_strength reads the same rows."""
+    raw = session.execute(
+        select(
+            OiChainEod.expiry,
+            OiChainEod.strike,
+            OiChainEod.cp,
+            func.sum(OiChainEod.gxoi).label("gxoi"),
+            func.sum(OiChainEod.oi).label("oi"),
+            func.avg(OiChainEod.iv).label("iv"),
+            func.sum(OiChainEod.volume).label("volume"),
+            func.avg(OiChainEod.gamma).label("gamma"),
+        )
+        .where(
+            OiChainEod.symbol == sym,
+            OiChainEod.source.like("convex%"),
+            OiChainEod.ts == ts,
+            OiChainEod.dte <= dte_max,
+            OiChainEod.expiry >= _expiry_floor(ts),
+        )
+        .group_by(OiChainEod.expiry, OiChainEod.strike, OiChainEod.cp)
+    ).all()
+    if not raw:
+        return [], False
+    # 2026-11-21: the 08:35 book's vendor IV is broken on some expiries (11/13 fake 7,860 call wall from a 0.23%
+    # IV) -> rescale gamma-OI to our own IVs from the quote mids. End-of-day books are unchanged.
+    fix = book_fix(session, sym, ts)
+    if fix is not None:
+        raw = [_Raw(r.expiry, r.strike, r.cp, fix.gxoi(r.expiry, r.strike, r.cp, r.oi, r.gxoi), r.oi,
+                    getattr(r, "volume", 0.0), getattr(r, "gamma", None)) for r in raw]
+    else:
+        raw = [_Raw(r.expiry, r.strike, r.cp, r.gxoi, r.oi, getattr(r, "volume", 0.0), getattr(r, "gamma", None))
+               for r in raw]
+    return raw, fix is not None
+
+
 def get_walls(
     session: Session,
     symbol: str,
@@ -116,43 +153,15 @@ def get_walls(
     if ts is None:
         return {"symbol": sym, "found": False, "call_wall": None, "put_wall": None}
 
-    raw = session.execute(
-        select(
-            OiChainEod.expiry,
-            OiChainEod.strike,
-            OiChainEod.cp,
-            func.sum(OiChainEod.gxoi).label("gxoi"),
-            func.sum(OiChainEod.oi).label("oi"),
-            func.avg(OiChainEod.iv).label("iv"),
-            func.sum(OiChainEod.volume).label("volume"),
-            func.avg(OiChainEod.gamma).label("gamma"),
-        )
-        .where(
-            OiChainEod.symbol == sym,
-            OiChainEod.source.like("convex%"),
-            OiChainEod.ts == ts,
-            OiChainEod.dte <= dte_c,
-            OiChainEod.expiry >= _expiry_floor(ts),
-        )
-        .group_by(OiChainEod.expiry, OiChainEod.strike, OiChainEod.cp)
-    ).all()
+    raw, own_iv = book_rows(session, sym, ts, dte_c)
     if not raw:
         return {"symbol": sym, "found": False, "call_wall": None, "put_wall": None}
-    # 2026-11-21: the 08:35 book's vendor IV is broken on some expiries (11/13 fake 7,860 call wall from a 0.23%
-    # IV) -> rescale gamma-OI to our own IVs from the quote mids. End-of-day books are unchanged.
-    fix = book_fix(session, sym, ts)
-    if fix is not None:
-        raw = [_Raw(r.expiry, r.strike, r.cp, fix.gxoi(r.expiry, r.strike, r.cp, r.oi, r.gxoi), r.oi,
-                    getattr(r, "volume", 0.0), getattr(r, "gamma", None)) for r in raw]
-    else:
-        raw = [_Raw(r.expiry, r.strike, r.cp, r.gxoi, r.oi, getattr(r, "volume", 0.0), getattr(r, "gamma", None))
-               for r in raw]
     full = wall_def.walls_from_rows(raw, spot=None, drop_matched=drop_matched)   # spot added below
     rows, matched_oi = _walls_rows(raw, drop_matched=full["matched_removed"])
 
     out: dict[str, Any] = {"symbol": sym, "as_of": _iso_day(ts), "dte_max": dte_c, "basis": full["basis"],
                            "matched_removed": full["matched_removed"], "matched_oi_removed": matched_oi}
-    if fix is not None:
+    if own_iv:
         out["iv_source"] = "own IVs from the 08:35 quote mids (gamma-OI rescaled)"
     if full["matched_removed"]:
         out["matched_note"] = ("open interest held on both the call and the put at the same strike "

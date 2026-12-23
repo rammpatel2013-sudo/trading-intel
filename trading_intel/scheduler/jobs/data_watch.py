@@ -69,7 +69,13 @@ WATCH: tuple[tuple[str, str, str, int, str], ...] = (
      "index_walls_am 08:35 - SPX morning book (pos_book needs it)"),
     ("greeks_snapshots", "ts", "source = 'convex'", 0, "trading-intel daily (greeks_snapshot)"),
     ("gex_rolling", "ts", "", 0, "trading-intel daily (gex_rolling)"),
+    ("equity_bars", "date", "symbol = 'SPX'", 0, "index closes (price owner 16:05, daily prices 16:45)"),
+    ("equity_bars", "date", "symbol = 'IXIC'", 0, "index closes (price owner 16:05, daily prices 16:45)"),
+    ("equity_bars", "date", "symbol = 'NYA'", 0, "index closes (price owner 16:05, daily prices 16:45)"),
+    ("equity_bars", "date", "symbol = 'NDX'", 0, "index closes (daily prices 16:45, else house_vol ~19:10)"),
+    ("equity_bars", "date", "symbol = 'VIX'", 0, "index closes (daily prices 16:45, else house_vol ~19:10)"),
     ("vol_richness", "ts", "", 0, "vol richness 18:40"),
+    ("compass_daily", "date", "symbol = 'SPX' AND skew_src = 'own'", 0, "house_vol (end of od_nightly 16:20): IV / skew owner"),
     ("vix_signal_snapshots", "date", "", 0, "vol_tab 22:50"),
     ("desk_und_daily", "date", "", 0, "TI desk snapshot 17:15"),
     ("desk_gamma_daily", "date", "", 0, "TI desk brief 19:00"),
@@ -279,6 +285,30 @@ def _rows_txt(t: dict) -> str:
     return f" · {t['rows']:,} rows" + (f" (normal {t['rows_normal']:,})" if "rows_normal" in t else "")
 
 
+def _source_checks(session: Session, settings: object) -> list[dict]:
+    from trading_intel.scheduler.jobs import source_check
+
+    day = eastern_now().date()
+    if not is_trading_session(day):
+        return []
+    try:
+        rows = source_check.nightly(session, settings, day)
+    except Exception as exc:  # noqa: BLE001 - the watch page must come out either way
+        session.rollback()
+        log.warning("data_watch.source_check_failed", error=str(exc)[:200])
+        return []
+    return [{k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in r.items()} for r in rows]
+
+
+def _off(res: dict) -> list[dict]:
+    return [c for c in res.get("source_checks") or [] if c["status"] == "off"]
+
+
+def _check_txt(c: dict) -> str:
+    v = "no number" if c["value"] is None else f"{c['value']:.2f} (limit {c['limit_value']:g})"
+    return f"{c['source']}, {c['check_name'].replace('_', ' ')}: {c['status']}, {v}" + (f" - {c['note']}" if c.get("note") else "")
+
+
 def render_html(res: dict) -> str:
     rows = "".join(
         f"<tr class='{t['status']}'><td>{html.escape(t['table'])}</td><td>{t['status']}</td>"
@@ -297,6 +327,8 @@ def render_html(res: dict) -> str:
         f"<h2>Failed job runs</h2><ul>{jobs or '<li>none</li>'}</ul>"
         f"<h2>Full-chain coverage (SPX / SPY / QQQ)</h2><ul>"
         + ("".join(f"<li>{html.escape(c)}</li>" for c in res.get("coverage") or []) or "<li>all books complete</li>")
+        + "</ul><h2>Do our sources agree?</h2><ul>"
+        + ("".join(f"<li>{html.escape(_check_txt(c))}</li>" for c in res.get("source_checks") or []) or "<li>not run</li>")
         + "</ul></body></html>"
     )
 
@@ -312,11 +344,13 @@ def main(argv: list[str] | None = None) -> int:
     s = get_settings()
     with make_session_factory(s)() as session:
         res = run(session, day=date.fromisoformat(a.day) if a.day else None)
+        if not a.day:   # 2026-12-22: do our sources still agree (optionsdata / Convex / bank / FMP / Schwab)?
+            res["source_checks"] = _source_checks(session, s)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     (OUT_DIR / "data_watch.json").write_text(json.dumps(res, indent=1), encoding="utf-8", newline="\n")
     (OUT_DIR / "data_watch.html").write_text(render_html(res), encoding="utf-8", newline="\n")
     (log.info if res["ok"] else log.warning)("data_watch.done", stale=res["stale"], failed_jobs=len(res["failed_jobs"]))
-    if a.telegram and (res["stale"] or res["failed_jobs"] or res.get("coverage")):
+    if a.telegram and (res["stale"] or res["failed_jobs"] or res.get("coverage") or _off(res)):
         from trading_intel.clients.telegram import TelegramClient
 
         msg = [f"DATA WATCH {res['session']}"]
@@ -325,6 +359,7 @@ def main(argv: list[str] | None = None) -> int:
                 for t in res["tables"] if t["status"] != "ok"]
         msg += [f"failed job: {j['job']}" for j in res["failed_jobs"]]
         msg += [f"coverage: {c}" for c in res.get("coverage") or []]
+        msg += [f"sources disagree: {_check_txt(c)}" for c in _off(res)]
         TelegramClient(s).send_message("\n".join(msg))
     print(json.dumps({"session": res["session"], "stale": res["stale"],
                       "failed_jobs": [j["job"] for j in res["failed_jobs"]]}))

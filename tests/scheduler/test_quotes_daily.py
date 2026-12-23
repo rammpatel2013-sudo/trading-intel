@@ -146,3 +146,21 @@ def test_newest_bars_are_corrected_older_bars_kept(session: Session):
     assert len(after) == 40
     assert after[:-k] == first[:-k]                                   # settled bars untouched
     assert after[-k:] == pytest.approx([c + 9.0 for c in first[-k:]])  # newest bars rewritten
+
+
+def test_one_broken_name_costs_only_itself_and_indexes_go_first(session: Session) -> None:
+    """12/21 + 12/22: the run died on one name and NDX, VIX, NYA... had no close for two sessions."""
+    seen = []
+
+    class Bad(FakePriceSource):
+        def daily_history(self, symbol: str, *, period: str = "5y") -> pd.DataFrame:
+            seen.append(symbol)
+            if symbol == "AAA":
+                raise TypeError("vendor answered something odd")
+            df = super().daily_history(symbol, period=period)
+            return pd.concat([df, df.tail(1)], ignore_index=True)      # today's row served twice
+
+    quotes_daily.run(session, Bad(), settings=_settings(), symbols=["AAA", "SPY", "NDX"])
+    assert seen == ["NDX", "AAA", "SPY"]
+    got = dict(session.execute(select(EquityBar.symbol, func.count()).group_by(EquityBar.symbol)).all())
+    assert got == {"NDX": 80, "SPY": 80}

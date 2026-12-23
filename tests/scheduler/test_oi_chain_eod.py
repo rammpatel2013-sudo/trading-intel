@@ -217,10 +217,10 @@ def test_spx_closing_book_written_at_1600(monkeypatch):
         book = session.scalars(select(OiChainEod).where(OiChainEod.source.like("convex%"))).all()
         full = session.scalars(select(OiChainEod).where(OiChainEod.source.like("cvx_full%"))).all()
     assert len(full) == 6                                   # SPX + SPY + QQQ, 2 contracts each
-    assert len(book) == 1                                   # SPX only; the 5-year LEAPS stays out of the 180 d book
+    assert len(book) == 3                                   # one each; the 5-year LEAPS stays out of the 180 d book
     assert {f.symbol for f in full} == {"SPX", "SPY", "QQQ"}
-    assert book[0].symbol == "SPX"                          # SPY / QQQ get no closing book (reader books unchanged)
-    b = book[0]
+    assert {x.symbol for x in book} == {"SPX", "SPY", "QQQ"}   # 2026-12-22: SPY / QQQ too (was their 08:35 book all evening)
+    b = next(x for x in book if x.symbol == "SPX")
     assert b.source == "convex_eod" and b.strike == 6200.0 and b.oi == 500
     assert (b.ts.hour, b.ts.minute) == (16, 0)
     assert all(f.ts.hour == 0 for f in full)                # the bank keeps the 00:00 stamp

@@ -74,7 +74,7 @@ def scan(session: Session, cv: Any, day: date) -> dict[str, Any]:  # noqa: ANN40
         dark = m.dark_windows(finra.get(s, [])) if cov["finra"] else {}
         u = und.get(s)
         bull = m.bullish_pct(*(getattr(u, k, None) for k in ("call_buy", "call_sell", "put_buy", "put_sell"))) if u else None
-        vol = getattr(u, "option_volume", None) if u else None
+        vol = m.option_contracts(u)
         miss = setups.shortlist_misses(dark, bull, vol)
         row = {"symbol": s, "segment": SEGMENT_OF[s], "w1": dark.get("w1"), "base": dark.get("base"),
                "streak": dark.get("streak"), "bull": bull, "opt_volume": vol}

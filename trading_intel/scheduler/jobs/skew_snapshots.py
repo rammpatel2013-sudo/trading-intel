@@ -33,11 +33,10 @@ from trading_intel.errors import ComputationError
 from trading_intel.greeks.surface import DeltaSurface, build_delta_surface
 from trading_intel.memory.models import (
     IndexSkewDaily,
-    OiChainEod,
     SkewSnapshot,
     VixData,
 )
-from trading_intel.timeutils import eastern_now, is_trading_session
+from trading_intel.timeutils import eastern_now
 from trading_intel.vol.skew import (
     butterfly,
     compose_label,
@@ -57,7 +56,11 @@ HORIZONS: tuple[int, ...] = (30, 60, 90, 180, 365)
 
 #: Expiries to span when building the delta surface. Must reach the longest
 #: entry in HORIZONS or those tenors cannot be represented at all.
-_SURFACE_EXPIRIES = 14
+_SURFACE_EXPIRIES = 80   # 2026-12-22: 14 daily expiries end before 30 days on the names that list one every day
+#: 2026-12-22: rows before this day were built from the vendor's IV column (wrong sign on 36% of names) on the PRIOR
+#: day's chain - never used as history for a percentile again. 30 / 60 days use the owner's history (compass_daily).
+CLEAN_SINCE = date(2026, 12, 22)
+OWNER_COLS = {30: ("iv30", "skew25"), 60: ("iv60", "skew25_60")}
 
 _UQ_COLS = ["symbol", "ts", "horizon_dte"]
 _UPDATE_COLS = (
@@ -75,51 +78,30 @@ _UPDATE_COLS = (
 # ── Stored-data readers (mirrors vol_richness.py patterns) ─────────────
 
 
-def _latest_chain(session: Session, symbol: str) -> pd.DataFrame | None:
-    """Latest ``oi_chain_eod`` chain for ``symbol``, shaped for the delta surface."""
-    ts = session.execute(
-        select(OiChainEod.ts)
-        .where(OiChainEod.symbol == symbol, OiChainEod.source.like("convex%"))
-        .order_by(OiChainEod.ts.desc())
-        .limit(1)
-    ).scalar_one_or_none()
-    if ts is None:
-        return None
-    rows = session.execute(
-        select(OiChainEod.cp, OiChainEod.iv, OiChainEod.delta, OiChainEod.expiry).where(
-            OiChainEod.symbol == symbol,
-            OiChainEod.source.like("convex%"),
-            OiChainEod.ts == ts,
-            OiChainEod.iv.is_not(None),
-        )
-    ).all()
-    if not rows:
-        return None
-    df = pd.DataFrame(rows, columns=["cp", "iv", "delta", "expiry"]).dropna(
-        subset=["iv", "expiry"]
-    )
-    if df.empty:
-        return None
-    df["opt_kind"] = df["cp"]
-    df["expiration"] = pd.to_datetime(df["expiry"])
-    return df
+def _day_chain(session: Session, symbol: str, day: date) -> pd.DataFrame | None:
+    """``day``'s closing chain with OUR IV and delta (vol/house_chain.py). None when that day's chain is not stored or
+    can't be solved - never an older day's chain."""
+    from trading_intel.vol.house_chain import solved_chain
+
+    return solved_chain(session, symbol, day)
 
 
-def _atm_iv_history(session: Session, symbol: str, horizon: int) -> pd.Series:
-    """Trailing daily ATM-IV series for the name at one horizon (oldest first)."""
-    rows = session.execute(
-        select(SkewSnapshot.ts, SkewSnapshot.atm_iv)
-        .where(
-            SkewSnapshot.symbol == symbol,
-            SkewSnapshot.horizon_dte == horizon,
-            SkewSnapshot.atm_iv.is_not(None),
-        )
-        .order_by(SkewSnapshot.ts.asc())
-    ).all()
-    if not rows:
-        return pd.Series(dtype=float)
-    idx = pd.to_datetime([r[0] for r in rows])
-    return pd.Series([float(r[1]) for r in rows], index=idx, dtype=float)
+def _owner(session: Session, symbol: str, *, upto: date) -> pd.DataFrame:
+    """The owner's IV / skew series of the name (compass_daily), oldest first, last ~13 months."""
+    from datetime import timedelta
+
+    from trading_intel.memory.models_compass import CompassDaily as CD
+
+    cols = ["date", "iv30", "iv60", "skew25", "skew25_60", "put25_30", "call25_30"]
+    rows = session.execute(select(*[getattr(CD, c) for c in cols]).where(
+        CD.symbol == symbol, CD.date <= upto, CD.date >= upto - timedelta(days=400)).order_by(CD.date)).all()
+    return pd.DataFrame(rows, columns=cols)
+
+
+def _atm_iv_history(own: pd.DataFrame) -> pd.Series:
+    """Trailing daily 30-day IV of the name (the owner's series)."""
+    x = own.dropna(subset=["iv30"])
+    return pd.Series(x["iv30"].astype(float).to_numpy(), index=pd.to_datetime(x["date"]), dtype=float)
 
 
 def _vix_close_history(session: Session) -> pd.Series:
@@ -165,6 +147,7 @@ def _rr_history(
             SkewSnapshot.symbol == symbol,
             SkewSnapshot.horizon_dte == horizon,
             SkewSnapshot.ts < before,
+            SkewSnapshot.ts >= CLEAN_SINCE,
         )
         .order_by(SkewSnapshot.ts.asc())
     ).all()
@@ -183,6 +166,7 @@ def _prior_row(
             SkewSnapshot.symbol == symbol,
             SkewSnapshot.horizon_dte == horizon,
             SkewSnapshot.ts < before,
+            SkewSnapshot.ts >= CLEAN_SINCE,
         )
         .order_by(SkewSnapshot.ts.desc())
         .limit(1)
@@ -195,6 +179,11 @@ def _prior_row(
 
 
 # ── Row assembly ───────────────────────────────────────────────────────
+
+
+def _num(row: pd.DataFrame, col: str) -> float | None:
+    v = row[col].iloc[-1] if len(row) else None
+    return float(v) if v is not None and np.isfinite(float(v)) else None
 
 
 def _surface_atm_at_horizon(surface: DeltaSurface, horizon: int) -> float | None:
@@ -223,37 +212,43 @@ def build_rows(
 
     records: list[dict] = []
     for symbol in symbols:
-        chain = _latest_chain(session, symbol)
-        if chain is None:
-            continue
-        try:
-            # n_expiries defaults to 3 (the nearest liquid expiries). This job asks
-            # for HORIZONS up to 365d, so the default ladder tops out weeks away and
-            # every horizon snaps onto the same near-dated column -> five identical
-            # rows per symbol-day. Span the listed ladder instead; horizons that are
-            # still not covered now come back NULL via the tolerance guard.
-            surface = build_delta_surface(chain, n_expiries=_SURFACE_EXPIRIES, ref=as_of)
-        except ComputationError:
-            continue
-        if surface.n_expiries == 0:
-            continue
+        own = _owner(session, symbol, upto=as_of)
+        today = own[own["date"] == as_of]
+        chain = _day_chain(session, symbol, as_of)
+        surface = None
+        if chain is not None:
+            try:
+                surface = build_delta_surface(chain, n_expiries=_SURFACE_EXPIRIES, ref=as_of)
+            except ComputationError:
+                surface = None
+        if surface is None and today.empty:
+            continue                                        # nothing for today: no row rather than an old one
 
-        # VIX-beta is per-name, horizon-agnostic for the 30d ATM-IV proxy.
-        iv30_history = _atm_iv_history(session, symbol, 30)
-        beta = vix_beta(iv30_history, vix_series)
-        # Per-name slope across (30d, 180d) for the term-structure column.
-        slope = front_back_slope(surface, delta=25.0, near_dte=30, far_dte=180)
+        beta = vix_beta(_atm_iv_history(own), vix_series)
+        slope = front_back_slope(surface, delta=25.0, near_dte=30, far_dte=180) if surface is not None else None
 
         for h in HORIZONS:
-            rr25 = risk_reversal(surface, delta=25.0, horizon_dte=h)
-            rr10 = risk_reversal(surface, delta=10.0, horizon_dte=h)
-            bf25 = butterfly(surface, delta=25.0, horizon_dte=h)
-            bf10 = butterfly(surface, delta=10.0, horizon_dte=h)
-            atm = _surface_atm_at_horizon(surface, h)
+            rr25 = rr10 = bf25 = bf10 = atm = None
+            if surface is not None:
+                rr25 = risk_reversal(surface, delta=25.0, horizon_dte=h)
+                rr10 = risk_reversal(surface, delta=10.0, horizon_dte=h)
+                bf25 = butterfly(surface, delta=25.0, horizon_dte=h)
+                bf10 = butterfly(surface, delta=10.0, horizon_dte=h)
+                atm = _surface_atm_at_horizon(surface, h)
+            own_rr_hist: list[float] | None = None
+            if h in OWNER_COLS:                             # 30 / 60 days: the owner's number, not a second one
+                c_iv, c_rr = OWNER_COLS[h]
+                atm = _num(today, c_iv)
+                rr25 = _num(today, c_rr)
+                own_rr_hist = [float(x) for x in own.loc[own["date"] < as_of, c_rr].dropna()]
+                if h == 30:
+                    p, c = _num(today, "put25_30"), _num(today, "call25_30")
+                    bf25 = (p + c) / 2 - atm if None not in (p, c, atm) else None
             if rr25 is None and bf25 is None and atm is None:
                 continue  # nothing usable at this horizon — skip the row entirely
 
             rr_hist, bf_hist = _rr_history(session, symbol, h, before=as_of)
+            rr_hist = own_rr_hist if own_rr_hist is not None else rr_hist
             pct_63 = skew_percentile(rr_hist[-63:], rr25) if rr25 is not None else None
             pct_252 = skew_percentile(rr_hist[-252:], rr25) if rr25 is not None else None
             bf_pct_252 = (
@@ -303,12 +298,14 @@ def _upsert(session: Session, records: list[dict]) -> None:
     """Idempotent upsert into ``skew_snapshots`` (refresh on the natural key)."""
     if not records:
         return
-    stmt = pg_insert(SkewSnapshot).values(records)
-    stmt = stmt.on_conflict_do_update(
-        index_elements=_UQ_COLS,
-        set_={c: stmt.excluded[c] for c in _UPDATE_COLS},
-    )
-    session.execute(stmt)
+    # 2026-12-22: in chunks - one statement for 700+ names went over Postgres' parameter limit and the job failed
+    for i in range(0, len(records), 500):
+        stmt = pg_insert(SkewSnapshot).values(records[i:i + 500])
+        stmt = stmt.on_conflict_do_update(
+            index_elements=_UQ_COLS,
+            set_={c: stmt.excluded[c] for c in _UPDATE_COLS},
+        )
+        session.execute(stmt)
 
 
 def run(
@@ -316,13 +313,14 @@ def run(
     *,
     settings: Settings | None = None,
     symbols: list[str] | None = None,
+    as_of: date | None = None,
 ) -> None:
     """Build today's skew rows and upsert them into ``skew_snapshots``."""
     settings = settings or get_settings()
     correlation_id = uuid.uuid4().hex
     bound = log.bind(correlation_id=correlation_id, job="skew_snapshots")
 
-    as_of = eastern_now().date()
+    as_of = as_of or eastern_now().date()
     records = build_rows(session, settings, as_of=as_of, symbols=symbols)
     _upsert(session, records)
     session.commit()

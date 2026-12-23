@@ -57,6 +57,19 @@ def dark_windows(newest_first: Sequence[tuple[float, float]]) -> dict:
     return out
 
 
+def option_contracts(u: object | None) -> float | None:
+    """Option contracts traded today for one ``desk_und_daily`` row = bought + sold, calls and puts.
+
+    2026-12-22: the vendor's headline ``option_volume`` is not the day's volume (SPY 12/18: 3.1M; the full chain and
+    buy + sell both 16.2M; 12/21: 20.8M against 14.2M), while buy + sell is within a few % of the chain on 476 names.
+    The headline is used only when there is no split (counters already reset)."""
+    if u is None:
+        return None
+    x = [getattr(u, k, None) for k in ("call_buy", "call_sell", "put_buy", "put_sell")]
+    total = sum(float(v) for v in x if v is not None)
+    return total if total > 0 else getattr(u, "option_volume", None)
+
+
 def bullish_pct(
     call_buy: float | None, call_sell: float | None, put_buy: float | None, put_sell: float | None
 ) -> float | None:

@@ -834,7 +834,7 @@ def main() -> int:
         try:                               # 2026-12-22: the flip-through charts page, every stock + every scan
             import charts_feed
 
-            charts_feed.build(sf, date.fromisoformat(idx["asof"]))
+            charts_feed.build(sf, date.fromisoformat(idx["asof"]), settings=get_settings())
         except Exception as exc:  # noqa: BLE001 - the Stock tab files are already written
             print(f"stock_feed.charts_failed {type(exc).__name__}: {str(exc)[:200]}", flush=True)
     if a.ai:

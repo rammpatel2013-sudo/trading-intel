@@ -99,6 +99,8 @@ class EquityBar(Base):
     close: Mapped[float] = mapped_column(Float)
     volume: Mapped[int | None] = mapped_column(BigInteger)
     market_cap: Mapped[float | None] = mapped_column(Float)
+    # 2026-12-22 (0122): NULL = official daily bar; 'schwab' / 'fmp_quote' = index close saved minutes after the bell
+    close_src: Mapped[str | None] = mapped_column(String(12))
 
 
 class EquityFundamental(Base):

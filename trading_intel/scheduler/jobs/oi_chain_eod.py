@@ -63,7 +63,9 @@ FULL_SOURCE = "cvx_full"
 # 16:00 closing book (BOOK_SYMBOLS): SPY / QQQ stay out of the per-strike reader books (CHAIN_EXCLUDE_ROOTS), and
 # every reader filters source LIKE 'convex%', so the SPY / QQQ cvx_full rows are for the ledger / research only.
 FULL_SYMBOLS = ("SPX", "SPY", "QQQ")
-BOOK_SYMBOLS = ("SPX",)
+# 2026-12-22: SPY + QQQ get the 16:00 closing book too. Without it every "newest book" reader used their 08:35 pull all
+# evening: oi_chain_daily stored SPY volume 68k (14.2M traded) and net gamma with the wrong sign (12/18).
+BOOK_SYMBOLS = ("SPX", "SPY", "QQQ")
 FULL_WINDOW_DAYS = 4000   # every listed expiry (SPX LEAPS run ~5 years)
 # SPX closing book written from the same pull (see module doc): cvx_full -> convex_eod, stamped 16:00.
 EOD_BOOK_HOUR = 16
@@ -252,6 +254,21 @@ def _spx_full(session: Session, source: OptionsDataSource, ts: datetime, bound) 
     return written
 
 
+def rebook(session: Session, since: datetime) -> int:
+    """SPY / QQQ closing books for past sessions, from their stored full pull (2026-12-22). Adds rows, changes none."""
+    from sqlalchemy import text
+
+    skip = {"id", "ts", "source", *_SIGNED_COLS.values()}
+    cols = ", ".join(c.name for c in OiChainEod.__table__.columns if c.name not in skip)
+    res = session.execute(text(
+        f"INSERT INTO oi_chain_eod (ts, source, {cols}) "  # noqa: S608 - column names from the model
+        f"SELECT date_trunc('day', ts) + interval '{EOD_BOOK_HOUR} hours', 'convex_eod', {cols} FROM oi_chain_eod "
+        "WHERE source = 'cvx_full' AND symbol IN ('SPY', 'QQQ') AND ts >= :since AND dte BETWEEN 1 AND :w "
+        "ON CONFLICT DO NOTHING"), {"since": since, "w": DEFAULT_WINDOW_DAYS})
+    session.commit()
+    return res.rowcount or 0
+
+
 def run(
     session: Session,
     source: OptionsDataSource,
@@ -348,7 +365,12 @@ def main() -> None:
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--full-only", action="store_true", help="only the SPX full-chain step")
+    ap.add_argument("--rebook", help="only: SPY / QQQ closing books from their stored full pull since this day")
     args = ap.parse_args()
+    if args.rebook:
+        with make_session_factory(settings)() as session:
+            print("oi_chain_eod.rebook", rebook(session, datetime.fromisoformat(args.rebook)))
+        return
     # batch5 fix 3 (2026-12-01): after the close, one Convex pull per name shared by the four evening jobs
     from trading_intel.clients.shared_chain import SharedChainSource
 
@@ -356,6 +378,10 @@ def main() -> None:
     session_factory = make_session_factory(settings)
     with session_factory() as session:
         run(session, source, settings=settings, full_only=args.full_only)
+    if not args.full_only:
+        from trading_intel.scheduler.jobs.house_vol import hook   # 2026-12-22: IV / skew owner, once the chains are in
+
+        hook("late")
     structlog.get_logger("shared_chain").info("shared_chain.stats", job="oi_chain_eod", **source.stats)
 
 

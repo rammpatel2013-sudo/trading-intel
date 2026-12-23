@@ -55,6 +55,7 @@ def run(
         window_days=window_days,
     )
     from trading_intel.clients.shared_chain import prefetch as _prefetch_spots
+    from trading_intel.market.book_spot import close_price
 
     _prefetch_spots(source, symbols)   # 2026-12-02: one price call per 50 names
 
@@ -63,7 +64,10 @@ def run(
     for symbol in symbols:
         try:
             chain_df = source.chain_long(symbol)  # type: ignore[attr-defined]
-            spot = source._spot(symbol)  # type: ignore[attr-defined]
+            # 2026-12-22: option quotes stop at the close, so the price beside them is the close (this runs ~19:25 and
+            # the vendor call gives the after-hours price: 15-28% of rows were over 0.5% off)
+            got = close_price(session, symbol, ts.date())
+            spot = got[0] if got else source._spot(symbol)  # type: ignore[attr-defined]
         except (TradingIntelError, AttributeError) as exc:
             failed += 1
             bound.warning("gex_rolling.symbol_failed", symbol=symbol, error=str(exc))

@@ -37,6 +37,9 @@ def _random_market(n: int = 160, t: int = 280) -> tuple[Bars, dict]:
     f["RWB"], f["GL"] = (g.random(n) > 0.4).astype(float), c[-2] * g.uniform(0.98, 1.03, n)
     f["ATH"] = np.nanmax(h, axis=0) * np.where(g.random(n) > 0.5, 1, 1.2)
     f["FLOAT"][::9] = np.nan
+    for z in "WDH":
+        f["STAGE" + z] = np.where(g.random(n) > 0.6, g.integers(0, 5, n), 2).astype(float)
+        f["AGE" + z] = g.integers(1, 5, n).astype(float)
     return Bars(o, h, lo, c, v), f
 
 

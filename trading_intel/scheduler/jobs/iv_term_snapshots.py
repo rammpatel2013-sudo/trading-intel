@@ -25,7 +25,6 @@ import uuid
 from datetime import date
 
 import numpy as np
-import pandas as pd
 import structlog
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -34,7 +33,7 @@ from sqlalchemy.orm import Session
 from trading_intel.config import Settings, get_settings
 from trading_intel.errors import ComputationError
 from trading_intel.greeks.surface import build_delta_surface
-from trading_intel.memory.models import IvTenorSnapshot, OiChainEod, Ticker
+from trading_intel.memory.models import IvTenorSnapshot, Ticker
 from trading_intel.scheduler.jobs.iv_tenor_snapshots import cm_interp
 from trading_intel.timeutils import eastern_now
 from trading_intel.watchlist import effective_symbols
@@ -58,37 +57,16 @@ def _delta_col(deltas: np.ndarray, target: float) -> int:
     return int(np.argmin(np.abs(deltas - float(target))))
 
 
-def _latest_chain(session: Session, symbol: str) -> pd.DataFrame | None:
-    """Latest ``oi_chain_eod`` chain for ``symbol``, shaped for the delta surface.
+def _owner_rows(session: Session, symbol: str, day: date, tenors: list[int]) -> list[dict]:
+    """Rows for a name we can't solve from prices: the owner's IV (and 30-day wings), same numbers as everywhere else."""
+    from trading_intel.memory.models_compass import CompassDaily as CD
 
-    Mirrors ``skew_snapshots._latest_chain`` — stored data only, no vendor call.
-    """
-    ts = session.execute(
-        select(OiChainEod.ts)
-        .where(OiChainEod.symbol == symbol, OiChainEod.source.like("convex%"))
-        .order_by(OiChainEod.ts.desc())
-        .limit(1)
-    ).scalar_one_or_none()
-    if ts is None:
-        return None
-    rows = session.execute(
-        select(OiChainEod.cp, OiChainEod.iv, OiChainEod.delta, OiChainEod.expiry).where(
-            OiChainEod.symbol == symbol,
-            OiChainEod.source.like("convex%"),
-            OiChainEod.ts == ts,
-            OiChainEod.iv.is_not(None),
-        )
-    ).all()
-    if not rows:
-        return None
-    df = pd.DataFrame(rows, columns=["cp", "iv", "delta", "expiry"]).dropna(
-        subset=["iv", "expiry"]
-    )
-    if df.empty:
-        return None
-    df["opt_kind"] = df["cp"]
-    df["expiration"] = pd.to_datetime(df["expiry"])
-    return df
+    r = session.execute(select(CD.iv30, CD.iv60, CD.iv90, CD.put25_30, CD.call25_30).where(
+        CD.symbol == symbol, CD.date == day)).first()
+    iv = {30: r[0], 60: r[1], 90: r[2]} if r is not None else {}
+    return [{"symbol": symbol, "ts": day, "tenor_dte": int(t), "iv_atm": iv[t], "iv_call_15d": None, "iv_put_15d": None,
+             "iv_call_25d": r[4] if t == 30 else None, "iv_put_25d": r[3] if t == 30 else None, "spot": None,
+             "n_expiries": None} for t in tenors if iv.get(t) is not None]
 
 
 def build_rows(
@@ -106,17 +84,23 @@ def build_rows(
     d15 = min(deltas, key=lambda x: abs(x - 15.0))
     d25 = min(deltas, key=lambda x: abs(x - 25.0))
 
+    from trading_intel.vol.house_chain import solved_chain
+
+    skip = {s.upper() for s in settings.iv_tenor_symbols}
     records: list[dict] = []
     for symbol in symbols:
-        chain = _latest_chain(session, symbol)
-        if chain is None:
+        if symbol in skip:
+            continue                                        # iv_tenor_snapshots writes those: one writer per row
+        chain = solved_chain(session, symbol, as_of)        # today's closing prices, our IV; never an older chain
+        surface = None
+        if chain is not None:
+            try:
+                surface = build_delta_surface(chain, n_expiries=80, ref=as_of)
+            except ComputationError:
+                surface = None
+        if surface is None or surface.n_expiries < 2:
+            records.extend(_owner_rows(session, symbol, as_of, [int(t) for t in tenors]))
             continue
-        try:
-            surface = build_delta_surface(chain, ref=as_of)
-        except ComputationError:
-            continue
-        if surface.n_expiries < 2:
-            continue  # need a bracketing pair for the constant-maturity interp
 
         c15 = _delta_col(surface.deltas, d15)
         c25 = _delta_col(surface.deltas, d25)
@@ -163,12 +147,13 @@ def _upsert(session: Session, records: list[dict]) -> None:
     """Idempotent upsert into ``iv_tenor_snapshots`` (refresh on the natural key)."""
     if not records:
         return
-    stmt = pg_insert(IvTenorSnapshot).values(records)
-    stmt = stmt.on_conflict_do_update(
-        index_elements=_UQ_COLS,
-        set_={c: stmt.excluded[c] for c in _UPDATE_COLS},
-    )
-    session.execute(stmt)
+    for i in range(0, len(records), 1000):
+        stmt = pg_insert(IvTenorSnapshot).values(records[i:i + 1000])
+        stmt = stmt.on_conflict_do_update(
+            index_elements=_UQ_COLS,
+            set_={c: stmt.excluded[c] for c in _UPDATE_COLS},
+        )
+        session.execute(stmt)
 
 
 def run(
@@ -176,11 +161,12 @@ def run(
     *,
     settings: Settings | None = None,
     symbols: list[str] | None = None,
+    as_of: date | None = None,
 ) -> int:
     """Build today's per-name constant-maturity IV-term rows and upsert them."""
     settings = settings or get_settings()
     bound = log.bind(correlation_id=uuid.uuid4().hex, job="iv_term_snapshots")
-    as_of = eastern_now().date()
+    as_of = as_of or eastern_now().date()
     records = build_rows(session, settings, as_of=as_of, symbols=symbols)
     _ensure_tickers(session, {r["symbol"] for r in records})
     _upsert(session, records)

@@ -52,7 +52,14 @@ def load_closes(session: Any, upto: date, n: int = 260) -> dict[date, float]:  #
     rows = session.execute(select(EquityBar.date, EquityBar.close).where(EquityBar.symbol == "SPX",
                                                                          EquityBar.date <= upto)
                            .order_by(EquityBar.date.desc()).limit(n)).all()
-    return {r.date: float(r.close) for r in reversed(rows) if r.close is not None and r.date.weekday() < 5}
+    out = {r.date: float(r.close) for r in reversed(rows) if r.close is not None and r.date.weekday() < 5}
+    # 2026-12-22: tonight's row reaches equity_bars after this 19:03 run -> the house close order, or today was skipped
+    from trading_intel.positions.book_data import close_on
+    from trading_intel.timeutils import is_trading_session
+
+    if out and upto not in out and is_trading_session(upto) and (c := close_on(session, upto)):
+        out[upto] = c
+    return out
 
 
 def load_vix(session: Any, since: date, upto: date) -> tuple[dict[date, float], dict[date, float]]:  # noqa: ANN401

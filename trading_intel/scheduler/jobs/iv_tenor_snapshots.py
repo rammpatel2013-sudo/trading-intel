@@ -144,6 +144,21 @@ def _delta_col(deltas: np.ndarray, target: float) -> int:
     return int(np.argmin(np.abs(deltas - float(target))))
 
 
+def stored_chain(session: Session | None, symbol: str, day: date):  # noqa: ANN201
+    """The day's stored closing chain with our own IV and delta; None without a session or a stored chain."""
+    from trading_intel.vol.house_chain import solved_chain
+
+    return solved_chain(session, symbol, day) if session is not None else None
+
+
+def stored_close(session: Session | None, symbol: str, day: date) -> float | None:
+    """The close those quotes belong to (not the after-hours price a vendor call returns at 17:05)."""
+    from trading_intel.market.book_spot import close_price
+
+    got = close_price(session, symbol, day) if session is not None else None
+    return got[0] if got else None
+
+
 # ── Row assembly ───────────────────────────────────────────────────────
 
 
@@ -153,6 +168,7 @@ def build_rows(
     *,
     as_of: date | None = None,
     symbols: list[str] | None = None,
+    session: Session | None = None,
 ) -> list[dict]:
     """Compute the day's ``iv_tenor_snapshots`` rows from a live chain (no upsert)."""
     as_of = as_of or eastern_now().date()
@@ -166,13 +182,18 @@ def build_rows(
 
     records: list[dict] = []
     for symbol in symbols:
-        try:
-            chain = source.chain_long(
-                symbol, max_exps=_MAX_EXPS, strike_range=_STRIKE_RANGE
-            )
-        except TradingIntelError as exc:
-            log.warning("iv_tenor.chain_failed", symbol=symbol, error=str(exc))
-            continue
+        # 2026-12-22: our own IVs from the stored closing chain (optionsdata, then Convex prices); the live vendor
+        # chain with the vendor's IV column is only the backup when that chain is not stored
+        chain = stored_chain(session, symbol, as_of)
+        if chain is None:
+            log.warning("iv_tenor.vendor_iv_used", symbol=symbol)
+            try:
+                chain = source.chain_long(
+                    symbol, max_exps=_MAX_EXPS, strike_range=_STRIKE_RANGE
+                )
+            except TradingIntelError as exc:
+                log.warning("iv_tenor.chain_failed", symbol=symbol, error=str(exc))
+                continue
         if chain is None or chain.empty:
             log.warning("iv_tenor.chain_empty", symbol=symbol)
             continue
@@ -187,7 +208,7 @@ def build_rows(
 
         spot: float | None
         try:
-            spot = float(source.spot(symbol))
+            spot = stored_close(session, symbol, as_of) or float(source.spot(symbol))
         except TradingIntelError:
             spot = None  # spot is diagnostic only — never fail the row for it
 
@@ -287,7 +308,7 @@ def run(
         # 10/24, 10/25 before 2026-10-29). Skip.
         bound.info("iv_tenor_snapshots.skipped_non_session", as_of=as_of.isoformat())
         return
-    records = build_rows(source, settings, as_of=as_of, symbols=symbols)
+    records = build_rows(source, settings, as_of=as_of, symbols=symbols, session=session)
     _ensure_tickers(session, {r["symbol"] for r in records})
     _upsert(session, records)
     session.commit()

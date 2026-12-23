@@ -152,7 +152,11 @@ class _RecordingSession:
         self.commits += 1
 
 
-def test_run_seeds_tickers_upserts_and_commits():
+def test_run_seeds_tickers_upserts_and_commits(monkeypatch):
+    from trading_intel.scheduler.jobs import iv_tenor_snapshots as job
+
+    monkeypatch.setattr(job, "stored_chain", lambda *a: None)      # nothing stored -> the live vendor chain is the backup
+    monkeypatch.setattr(job, "stored_close", lambda *a: None)
     source = _FakeSource({"QQQ": _chain()})
     session = _RecordingSession()
     run(session, source, settings=_Settings(), as_of=_AS_OF)

@@ -65,7 +65,7 @@ def gather(session: Session, day: date, *, universe: Sequence[str] | None = None
             "dvol": c * (v or 0),
             "dvol20": dv20,
             "dark": dark,
-            "opt_volume": getattr(u, "option_volume", None),
+            "opt_volume": m.option_contracts(u),
             "bull": (
                 m.bullish_pct(
                     *(getattr(u, k, None) for k in ("call_buy", "call_sell", "put_buy", "put_sell"))

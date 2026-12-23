@@ -195,3 +195,22 @@ def test_probe_waits_and_judges() -> None:
     assert not P.verdict([ok, {**ok, "answers": {"200": 5, "429": 1}}], 5100, 3)["pass"]
     assert not P.verdict([{**ok, "feed_age": 90}], 5100, 3)["pass"]
     assert not P.verdict([], 5100, 3)["pass"]
+
+
+def test_stages_in_the_feed(sf, tmp_path: Path, monkeypatch) -> None:  # noqa: ANN001
+    C = _script("charts_feed")
+    monkeypatch.setattr(C, "DATA", tmp_path)
+    (tmp_path / "stock").mkdir()
+    days = [date(2026, 12, 21) - timedelta(days=k) for k in range(120) if (date(2026, 12, 21) - timedelta(days=k)).weekday() < 5]
+    for sym, step in (("SPY", 0.0), ("AAA", 0.01)):
+        bars = [[f"{d} {t}", 0, 0, 0, 0, 1000 + k] for k, (d, t) in enumerate((d, t) for d in reversed(days) for t in ("09:30", "13:30"))]
+        for k, b in enumerate(bars):
+            b[1:5] = [100 * (1 + step) ** k] * 4
+        (tmp_path / "stock" / f"{sym}.json").write_text(json.dumps({"h4": bars}))
+    C.build(sf)
+    ix = json.loads((tmp_path / "charts/index.json").read_text())
+    j = ix["s"].index("AAA")
+    assert ix["t"]["sth"][j] == 2 and ix["lab"]["H"][j].startswith("2") and ix["nxt"]["H"][j] < 1e6
+    assert ix["t"]["sth"][ix["s"].index("BRK-B")] is None                       # no 4-hour bars: no stage, no error
+    st = json.loads((tmp_path / "charts/s/AAA.json").read_text())["st"]
+    assert st["H"][-1][1] == 2 and st["H"][0][0] % 86400 == 9.5 * 3600 and st["D"][-1][1] == 2

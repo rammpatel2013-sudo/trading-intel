@@ -211,6 +211,38 @@ def per_expiry(g: pd.DataFrame, spot: float) -> dict:
     return {"atm": atm, "p25": p25, "c25": c25}
 
 
+# 2026-12-22 (audit claude/iv-rv-skew-audit-20261222.md): the vendor solves IV against the wrong forward, which pushes
+# every put IV of an expiry up and every call IV down (or the reverse) by about the same amount - straight into
+# put-minus-call skew. So each wing is moved by half the call / put gap measured at the money, only out-of-the-money
+# contracts are read, and an expiry whose gap is over WING_GAP_MAX of its IV gives no skew. Gate set on 12/21, checked on
+# 12/17 untouched against IVs solved from prices: big names' median error 0.73 -> 0.37 pt, wrong sign 10% -> 3%, bias 0.
+WING_GAP_MAX = 0.10
+WING_MIN_STRIKES = 3
+
+
+def wings_paired(g: pd.DataFrame, spot: float) -> tuple[float | None, float | None]:
+    """(25-delta put IV, 25-delta call IV) of one expiry with the call / put gap taken out; (None, None) if unusable."""
+    is_c = (g["cp"] == "C").to_numpy()
+    k, iv, dl = (g[c].to_numpy(float) for c in ("strike", "iv", "delta"))
+    if is_c.sum() < WING_MIN_STRIKES or (~is_c).sum() < WING_MIN_STRIKES:
+        return None, None
+    near = np.abs(k - spot) < 0.12 * spot
+    ck, ci = np.unique(k[is_c & near], return_index=True)       # one contract per strike and side (plain root only)
+    pk, pi = np.unique(k[~is_c & near], return_index=True)
+    both, a, b = np.intersect1d(ck, pk, assume_unique=True, return_indices=True)
+    if len(both) < 2:
+        return None, None
+    cv, pv = iv[is_c & near][ci][a], iv[~is_c & near][pi][b]
+    mid, half = _interp(both, (cv + pv) / 2, spot), _interp(both, (cv - pv) / 2, spot)
+    if not mid or half is None or abs(2 * half) / mid > WING_GAP_MAX:
+        return None, None
+    po, co = ~is_c & (k <= spot * 1.02), is_c & (k >= spot * 0.98)
+    if po.sum() < WING_MIN_STRIKES or co.sum() < WING_MIN_STRIKES:
+        return None, None
+    p, c = _interp(dl[po], iv[po], -0.25), _interp(dl[co], iv[co], 0.25)
+    return (p + half, c - half) if p is not None and c is not None else (None, None)
+
+
 def const_maturity(dtes: Sequence[float], ivs: Sequence[float | None], target: float) -> float | None:
     """IV at a constant maturity: linear in total variance (iv^2 * t) between the expiries around it.
     Outside the listed range: the nearest expiry's IV, but only within 1.5x of its maturity."""
@@ -266,8 +298,9 @@ def vol_summary(g: pd.DataFrame, spot: float, day: date) -> dict:
         # ATM_PAIR_SINCE: call / put PAIR average at each strike (as the cross-asset board), on the expiry's whole
         # chain - the old strike average let a stale one-sided IV through on thin names (FXI 16 vs ~22).
         atm.append(atm_paired(whole[exp], spot) if exp in whole else pe["atm"])
-        p25.append(pe["p25"])
-        c25.append(pe["c25"])
+        pw, cw = wings_paired(ge, spot)
+        p25.append(pw)
+        c25.append(cw)
     r["iv30"] = const_maturity(dtes, atm, 30)
     r["iv90"] = const_maturity(dtes, atm, 90)
     r["ts_30_90"] = r["iv30"] / r["iv90"] if r["iv30"] and r["iv90"] else None

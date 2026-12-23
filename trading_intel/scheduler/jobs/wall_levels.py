@@ -94,3 +94,6 @@ if __name__ == "__main__":  # pragma: no cover
     s = get_settings()
     with make_session_factory(s)() as sess:
         run(sess)
+        from trading_intel.scheduler.jobs import wall_strength   # 2026-12-22: ETFs getting stronger / weaker
+
+        wall_strength.nightly(sess)      # never raises

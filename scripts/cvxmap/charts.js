@@ -53,7 +53,7 @@ function chart(j) {
 }
 const bars = a => a.t.map((t, k) => [t * 86400, a.o[k], a.h[k], a.l[k], a.c[k], a.v[k] || 0]);
 function month(w) { const o = []; let k = ""; for (const q of w) { const m = new Date(q[0] * 1000).toISOString().slice(0, 7), z = o.at(-1); if (m === k) { z[2] = Math.max(z[2], q[2]); z[3] = Math.min(z[3], q[3]); z[4] = q[4]; z[5] += q[5]; } else { o.push(q.slice()); k = m; } } return o; }
-async function hour4(x) { if (!x.H) { x.H = []; try { const r = await fetch("stock/" + encodeURIComponent(x.s) + ".json"); if (r.ok) x.H = ((await r.json()).h4 || []).map(q => [Date.parse(q[0].replace(" ", "T") + ":00Z") / 1000, +q[1], +q[2], +q[3], +q[4], +q[5]]); } catch { /* no 4-hour file for this stock */ } } return x.H; }
+async function hour4(x) { if (!x.H) { x.H = []; try { let r = await fetch("stock/" + encodeURIComponent(x.s) + ".json"), h = r.ok ? (await r.json()).h4 : null; if (!h || !h.length) { r = await fetch("charts/h4/" + encodeURIComponent(x.s) + ".json"); h = r.ok ? await r.json() : []; } x.H = h.map(q => [Date.parse(q[0].replace(" ", "T") + ":00Z") / 1000, +q[1], +q[2], +q[3], +q[4], +q[5]]); } catch { /* no 4-hour file for this stock */ } } return x.H; }
 
 const ch = L.createChart($("c"), {autoSize: true, layout: {background: {color: "#0B1220"}, textColor: "#C9D6EA", fontSize: 14, attributionLogo: true}, grid: {vertLines: {color: "#121C30"}, horzLines: {color: "#121C30"}}, crosshair: {mode: 0}, rightPriceScale: {borderColor: "#34486A"}, timeScale: {borderColor: "#34486A", rightOffset: 3}, handleScroll: {horzTouchDrag: true, vertTouchDrag: false}});
 const k = ch.addSeries(L.CandlestickSeries, {upColor: UP, wickUpColor: UP, downColor: DN, wickDownColor: DN, borderVisible: false, priceLineVisible: false}), v = ch.addSeries(L.HistogramSeries, {priceScaleId: "v", lastValueVisible: false, priceLineVisible: false, priceFormat: {type: "volume"}});
@@ -62,6 +62,8 @@ const SM = [[10, "#8FD0FF"], [20, "#F2B84B"], [50, "#59C9A5"], [200, "#C9A6FF"]]
 VA.applyOptions({priceScaleId: "v"});
 ch.priceScale("right").applyOptions({scaleMargins: {top: .05, bottom: .2}}); ch.priceScale("v").applyOptions({scaleMargins: {top: .85, bottom: 0}});
 const O = [["sma", "Averages"], ["vwap", "Anchored VWAP"], ["vp", "Volume profile"], ["sr", "Support / resistance"], ["atr", "Stretch lines"], ["fib", "Fib"], ["opt", "Option walls"], ["gl", "Green line"]], ON = new Set(mem.get("on", ["sma", "vwap", "vp", "sr"]));
+O.unshift(["st", "Stages"]); if (!mem.get("st1", 0)) { ON.add("st"); mem.set("st1", 1); mem.set("on", [...ON]); }     // new 12/22: on for everyone once
+const SC = {1: "#9FB0C8", 2: "#5BA8F5", 3: "#F2B84B", 4: "#F0705A"}, SN = {1: "base", 2: "up", 3: "topping", 4: "down", 5: "base, not clear yet"};
 const TF = {H: "4-hour", D: "Daily", W: "Weekly", M: "Monthly"}, SP = {H: [["1M", 42], ["3M", 126], ["All", 1e4]], D: [["3M", 63], ["6M", 126], ["1Y", 252], ["All", 1e4]], W: [["1Y", 52], ["2Y", 104], ["5Y", 260], ["All", 1e4]], M: [["3Y", 36], ["5Y", 60], ["10Y", 120], ["All", 1e4]]}, spn = () => Math.min(sp, SP[tf].length - 1);
 function chips() {
   const c = (a, on, t) => `<button class="c" ${a} aria-pressed="${!!on}">${t}</button>`;
@@ -72,6 +74,7 @@ $("chips").onclick = e => { const d = e.target.dataset;
   if (d.in) return inside(); if (d.t) { tf = d.t; mem.set("tf", tf); anch = rng = null; } else if (d.s) { sp = +d.s; mem.set("span", sp); } else if (d.o) { ON.has(d.o) ? ON.delete(d.o) : ON.add(d.o); mem.set("on", [...ON]); }
   else if (d.a === "v") { if (anch != null) { anch = null; pick = ""; } else pick = pick === "v" ? "" : "v"; } else if (d.a === "p") { if (rng) { rng = null; pick = ""; } else { pick = pick === "p" ? "" : "p"; first = null; ON.add("vp"); } } else return;
   paint(!!(d.o || d.a)); };
+$("sg").onclick = e => { const b = e.target.closest("[data-t]"); if (b) { tf = b.dataset.t; mem.set("tf", tf); anch = rng = null; paint(); } };
 const T = q => q[0];
 const sma = n => { let s = 0; return B.map((q, j) => { s += q[4]; if (j >= n) s -= B[j - n][4]; return j >= n - 1 ? {time: T(q), value: s / n} : {time: T(q)}; }); };
 const av = a => { let p = 0, w = 0; return B.map((q, j) => { if (j < a) return {time: T(q)}; p += (q[2] + q[3] + q[4]) / 3 * q[5]; w += q[5]; return w ? {time: T(q), value: p / w} : {time: T(q)}; }); };
@@ -100,6 +103,14 @@ function draw() {
   if (ON.has("fib")) { const a = V.findIndex(q => q[2] === hi), b = V.findIndex(q => q[3] === lo), up = a > b; [.382, .5, .618].forEach(f => { const p = up ? hi - (hi - lo) * f : lo + (hi - lo) * f; tag(p, "fib " + (f * 100).toFixed(1) + "%  " + fp(p), "#7FE3C0", W * .2); }); }
   if (ON.has("opt")) { const w = D.wall || [], f = D.flip || []; [["call wall", w[0], "#59C9A5"], ["put wall", w[1], "#F2B84B"], ["gamma flip", f[0], "#C9A6FF"]].forEach(z => z[1] != null && tag(z[1], z[0] + " " + fp(z[1]), z[2], W * .62)); }
   if (ON.has("gl") && val("gl", cur) != null) tag(val("gl", cur), "green line " + fp(val("gl", cur)), "#6BE38B", W * .3);
+  if (ON.has("st") && D.st && D.st[tf] && (tf === "D") === (B === D.D)) {
+    const R0 = D.st[tf], X = t => ch.timeScale().timeToCoordinate(t), n0 = B.length - 1, gap = n0 > 0 ? X(T(B[n0])) - X(T(B[n0 - 1])) : 8; g.save(); g.globalCompositeOperation = "destination-over";
+    const at = t => { let a = 0, b = B.length; while (a < b) { const m = (a + b) >> 1; T(B[m]) < t ? a = m + 1 : b = m; } return a; }, LX = n => ch.timeScale().logicalToCoordinate(n), segs = [];
+    R0.forEach((z, n) => { const a = LX(at(z[0])), b = n + 1 < R0.length ? LX(at(R0[n + 1][0])) : LX(B.length); if (a == null || b == null || b < 0 || a > W || !SC[z[1]] && z[1] !== 5) return; const x0 = Math.max(0, a - gap / 2), x1 = Math.min(W, b - gap / 2); if (x1 > x0) segs.push([x0, x1, z[1]]); });
+    segs.forEach(([x0, x1, s]) => { g.fillStyle = (SC[s] || "#54657F") + "22"; g.fillRect(x0, 0, x1 - x0, R.height * .84); }); g.restore();
+    segs.forEach(([x0, x1, s]) => { g.fillStyle = SC[s] || "#54657F"; g.fillRect(x0, 0, Math.max(1, x1 - x0 - 1), 5); if (x1 - x0 > 24) g.fillText(s === 5 ? "?" : s, (x0 + x1) / 2 - 4, 20); });
+    const nx = J.nxt[tf] && J.nxt[tf][cur], s = val("st" + tf.toLowerCase(), cur); if (nx) tag(nx, (s === 2 || s === 3 ? "Stage 4 below " : "Stage 2 above ") + fp(nx), s === 2 || s === 3 ? SC[4] : SC[2], W * .5);
+  }
   tags.forEach(z => { g.strokeStyle = z[2]; g.lineWidth = 1.5; g.setLineDash([6, 5]); g.beginPath(); g.moveTo(0, z[0]); g.lineTo(W, z[0]); g.stroke(); }); g.setLineDash([]);   // lines first, so no line crosses a label
   tags.sort((a, b) => a[0] - b[0]).forEach(([y, t, col, x0]) => { const w = g.measureText(t).width + 10, x = Math.max(4, Math.min(x0, W - w - 4)); let yy = y - 9; while (used.some(u => Math.abs(u[1] - yy) < 18 && x < u[0] + u[2] && u[0] < x + w)) yy += 1; used.push([x, yy, w]); g.fillStyle = "#0B1220C8"; g.fillRect(x, yy, w, 18); g.fillStyle = col; g.fillText(t, x + 5, yy + 14); });
 }
@@ -117,7 +128,7 @@ function facts() {
 }
 let turn = 0;
 async function show() {
-  const me = ++turn; if (!Q.length) { cur = null; B = []; k.setData([]); v.setData([]); [...SM, ...AL].forEach(x => x[1].setData([])); [...VW, VA].forEach(x => x.setData([])); $("s").textContent = $("p").textContent = $("nm").textContent = $("facts").innerHTML = ""; $("n").textContent = "0 stocks"; draw(); return; }
+  const me = ++turn; if (!Q.length) { cur = null; B = []; k.setData([]); v.setData([]); [...SM, ...AL].forEach(x => x[1].setData([])); [...VW, VA].forEach(x => x.setData([])); $("s").textContent = $("sg").innerHTML = ""; $("p").textContent = $("nm").textContent = $("facts").innerHTML = ""; $("n").textContent = "0 stocks"; draw(); return; }
   const j = Q[i]; let x; const wait = setTimeout(() => me === turn && say("Loading " + J.s[j]), 250);
   try { x = await chart(j); if (tf === "H") await hour4(x); } catch { if (me === turn) say("No chart stored for " + J.s[j]); return; } finally { clearTimeout(wait); }
   if (me !== turn) return; say(""); cur = j; D = x; paint(); for (let n = 1; n <= 20; n++) if (Q[i + n] != null) chart(Q[i + n]); for (let n = 1; n <= 3; n++) if (Q[i - n] != null) chart(Q[i - n]);
@@ -132,7 +143,8 @@ function paint(keep) {
   const n = Math.min(B.length, {W: 52, M: 24, H: 400}[tf] || 252), o = B.length - n, X = B.slice(o), hh = Math.max(...X.map(q => q[2])), ll = Math.min(...X.map(q => q[3])), jan = Date.parse(J.day.slice(0, 4) + "-01-01") / 1000, A = [B.findIndex(q => q[0] >= jan), o + X.findIndex(q => q[2] === hh), o + X.findIndex(q => q[3] === ll)];
   VW.forEach((z, j) => { const a = j < 3 ? A[j] : anch; z.setData((j === 3 || ON.has("vwap")) && a != null && a >= 0 && a < B.length - 1 ? av(a) : []); }); SR = levels();
   const per = SP[tf][spn()][1] * (innerWidth < 821 && SP[tf][spn()][1] < 1e4 ? .6 : 1); ch.priceScale("right").applyOptions({autoScale: true}); ch.timeScale().setVisibleLogicalRange(r || {from: Math.max(-1, B.length - per), to: B.length + 3});
-  $("s").textContent = D.s; $("p").textContent = fp(val("px", cur)) + "  " + num("chg", cur); $("p").style.color = (val("chg", cur) || 0) >= 0 ? UP : DN; $("nm").textContent = [J.name[cur], J.ind[cur]].filter(Boolean).join(" · "); $("n").textContent = (i + 1) + " of " + Q.length + " · close " + J.day.slice(5).replace("-", "/");
+  $("s").textContent = D.s; $("p").textContent = fp(val("px", cur)) + "  " + num("chg", cur); $("p").style.color = (val("chg", cur) || 0) >= 0 ? UP : DN; $("nm").textContent = [J.name[cur], J.ind[cur]].filter(Boolean).join(" · "); $("sg").innerHTML = ["W", "D", "H"].filter(z => J.lab && J.lab[z]).map(z => { const l = J.lab[z][cur], s = +l[0]; return `<button data-t="${z}" title="${l ? "Stage " + l + ", " + (SN[l === "1/3" ? 5 : s] || "") : "not enough history"}" style="--k:${l === "1/3" || !l ? "#54657F" : SC[s]}">${z === "H" ? "4H" : z} <b>${l === "1/3" ? "?" : l || "–"}</b></button>`; }).join("");
+  $("n").textContent = (i + 1) + " of " + Q.length + " · close " + J.day.slice(5).replace("-", "/");
   $("f").setAttribute("aria-pressed", flags.has(D.s)); $("f").textContent = flags.has(D.s) ? "Flagged" : "Flag"; facts(); chips(); rows(); requestAnimationFrame(() => requestAnimationFrame(draw));
 }
 const go = d => { if (!Q.length) return; i = (i + d + Q.length) % Q.length; anch = rng = null; pick = ""; const h = RH(), el = $("list"), y = i * h; if (y < el.scrollTop || y > el.scrollTop + el.clientHeight - h * 3) el.scrollTop = Math.max(0, y - el.clientHeight / 2); show(); };
@@ -141,7 +153,7 @@ const inside = () => { if (key === "groups" && cur != null) open("g:" + J.s[cur]
 function jump(s) { s = s.trim().toUpperCase(); const j = AT.get(s); if (j == null) { say(s + " is not in the list of stocks"); return; } const r = Q.indexOf(j); if (r >= 0) { i = r; go(0); } else { Q.splice(i, 0, j); go(0); } }
 
 /* ---- formula box ---- */
-const COLOF = {CAP: "cap", FLOAT: "float", SHORT: "short", SALESG: "salesg", EPSG: "epsg", GL: "gl", ATH: "ath", RWB: "rwb", RS: "rs", THRUST: "thrust", X50: "x50"};
+const COLOF = {STAGEW: "stw", STAGED: "std", STAGEH: "sth", AGEW: "agw", AGED: "agd", AGEH: "agh", CAP: "cap", FLOAT: "float", SHORT: "short", SALESG: "salesg", EPSG: "epsg", GL: "gl", ATH: "ath", RWB: "rwb", RS: "rs", THRUST: "thrust", X50: "x50"};
 let tryText = "", pack = null; const done = new Map();
 async function loadPack() { if (!pack) pack = (async () => { const r = await fetch("charts/pack.bin.gz"); if (!r.ok) throw new Error("The price file is missing."); const b = await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer(); return new Float32Array(b); })().catch(e => { pack = null; throw e; }); return pack; }
 async function runFormula(t) {

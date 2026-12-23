@@ -69,19 +69,24 @@ class FmpPriceSource:
         today = now.date()
         if now.time() < _CLOSE_DONE or (not out.empty and out["date"].iloc[-1].date() >= today):
             return out
-        try:
-            data = self._cv.fmp("quote", {"symbol": self.vendor_symbol(symbol)})  # type: ignore[attr-defined]
-        except Exception as exc:  # noqa: BLE001 - the history still stands without today's bar
-            log.warning("fmp_prices.quote_failed", symbol=symbol, error=str(exc)[:120])
-            return out
-        q = data[0] if isinstance(data, list) and data else (data if isinstance(data, dict) else {})
-        bar = quote_bar(q, today)
+        bar = self.today_bar(symbol, today)
         if bar is None:
             return out
         add = pd.DataFrame([bar])
         add["date"] = pd.to_datetime(add["date"]).dt.normalize()
         log.info("fmp_prices.today_from_quote", symbol=symbol, date=today.isoformat(), close=bar["close"])
         return pd.concat([out, add[list(_COLUMNS)]], ignore_index=True) if not out.empty else add[list(_COLUMNS)]
+
+
+    def today_bar(self, symbol: str, day: object) -> dict | None:
+        """One name's daily bar from the FMP quote, None when the call fails or the quote is not from ``day``."""
+        try:
+            data = self._cv.fmp("quote", {"symbol": self.vendor_symbol(symbol)})  # type: ignore[attr-defined]
+        except Exception as exc:  # noqa: BLE001 - the history still stands without today's bar
+            log.warning("fmp_prices.quote_failed", symbol=symbol, error=str(exc)[:120])
+            return None
+        q = data[0] if isinstance(data, list) and data else (data if isinstance(data, dict) else {})
+        return quote_bar(q, day) if isinstance(q, dict) else None
 
 
 def _drop_partial_today(out: pd.DataFrame) -> pd.DataFrame:

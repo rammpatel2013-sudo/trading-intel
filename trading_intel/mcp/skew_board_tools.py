@@ -51,7 +51,7 @@ def _r(x: Any, n: int = 1) -> float | None:  # noqa: ANN401
 
 
 def latest_day(s: Session) -> date | None:
-    return s.execute(select(func.max(CD.date)).where(CD.skew_src == "bank", CD.skew25.is_not(None))).scalar()
+    return s.execute(select(func.max(CD.date)).where(CD.skew_src.in_(("bank", "own")), CD.skew25.is_not(None))).scalar()
 
 
 def cloud_word(v: Any) -> str | None:  # noqa: ANN401

@@ -198,14 +198,80 @@ def futures_front(root: str, d: date) -> str:
             y, m = y + 1, 1
 
 
+# ── which session's close may be shown (2026-12-22) ──────────────────────────────────────────────────────
+CLOSE_READY_MIN = 10                  # minutes after the bell by which jobs/index_close has written the index closes
+
+
+def finished_session(now: datetime | None = None) -> date:
+    """The newest session whose close exists at ``now`` (naive Eastern): today from 10 minutes after the bell, else the
+    session before. Pages compare a close's date with this instead of trusting "the newest row"."""
+    from trading_intel.timeutils import eastern_now, is_trading_session
+
+    now = now or eastern_now()
+    d = now.date()
+    if not is_trading_session(d) or now < datetime.combine(d, session_close(d)) + timedelta(minutes=CLOSE_READY_MIN):
+        d = _prev_session(d)
+    return d
+
+
+def _prev_session(d: date) -> date:
+    from trading_intel.timeutils import is_trading_session
+
+    d -= timedelta(days=1)
+    while not is_trading_session(d):
+        d -= timedelta(days=1)
+    return d
+
+
+def close_of(session: Any, symbol: str, day: date) -> dict[str, Any]:
+    """THE close of ``day``: {value, day, final, source, why}. No row for that day = value None and the reason with the
+    newest day we do have - never an older price passed off as this one. ``final`` False = the index close the price
+    owner saved minutes after the bell (close_src), until the official bar replaces it."""
+    from sqlalchemy import func, select
+
+    from trading_intel.memory.models_equity import EquityBar as E
+
+    sym = symbol.upper()
+    r = session.execute(select(E.close, E.close_src).where(E.symbol == sym, E.date == day)).first()
+    if r is not None and r[0] is not None:
+        return {"symbol": sym, "value": float(r[0]), "day": day, "final": r[1] is None,
+                "source": f"equity_bars/{r[1]}" if r[1] else "equity_bars", "why": None}
+    newest = session.execute(select(func.max(E.date)).where(E.symbol == sym, E.date < day)).scalar()
+    why = f"no {sym} close stored for {day:%m/%d}" + (f" (newest is {newest:%m/%d})" if newest else "")
+    return {"symbol": sym, "value": None, "day": day, "final": False, "source": None, "why": why}
+
+
+def closes(session: Any, symbol: str, n: int, upto: date | None = None) -> dict[str, Any]:
+    """The last ``n`` daily closes through session ``upto`` (default: the newest finished one): {rows: [(date, close)]
+    oldest first, day, why}. ``why`` is set, and ``rows`` empty, when ``upto`` itself has no close - a series that
+    silently ends a day early is how old prices got onto the pages."""
+    from sqlalchemy import select
+
+    from trading_intel.memory.models_equity import EquityBar as E
+
+    day = upto or finished_session()
+    c = close_of(session, symbol, day)
+    if c["value"] is None:
+        return {"rows": [], "day": day, "why": c["why"]}
+    q = select(E.date, E.close).where(E.symbol == symbol.upper(), E.date <= day, E.close.is_not(None))
+    got = session.execute(q.order_by(E.date.desc()).limit(n)).all()
+    return {"rows": [(d, float(v)) for d, v in reversed(got)], "day": day, "why": None}
+
+
+def latest_close(session: Any, symbol: str, now: datetime | None = None) -> dict[str, Any]:
+    """``close_of`` the newest finished session."""
+    return close_of(session, symbol, finished_session(now))
+
+
 # ── database readers (the one way tools and jobs read a named price) ─────────────────────────────────────
 PX_COLUMNS = {f"px_{n}": n for n in ("open", "rth_high", "rth_low", "night_high", "night_low", "pre_high",
                                      "pre_low", "day_high", "day_low")}
 
 
 def price(session: Any, symbol: str, name: str, *, day: date | None = None) -> dict[str, Any]:
-    """One named price from the database: {name, label, value, source, at}. ``day`` = the session (default: the
-    newest one stored). live = the newest owner minute bar (so up to a minute old - the page reads price.json for
+    """One named price from the database: {name, label, value, source, at}. ``day`` = the session (default: today for
+    last_close / todays_close, so "last close" is never today's and "today's close" never an older day's; the newest one
+    stored for the day marks). live = the newest owner minute bar (so up to a minute old - the page reads price.json for
     the 2-second price). last_pull is not stored here: it belongs to each pull (book_spot / the chain's spot)."""
     from sqlalchemy import select
 
@@ -225,7 +291,9 @@ def price(session: Any, symbol: str, name: str, *, day: date | None = None) -> d
             if row:
                 out.update(value=row.close, source=f"bars_1m/{DB_SOURCE}", at=row.ts)
         elif name == "calculated_live":
-            lc = price(session, sym, "last_close", day=day)
+            # the newest close we should have by now (tonight's after the bell), never an older one in its place
+            c = close_of(session, sym, _prev_session(day)) if day else latest_close(session, sym)
+            lc = {"value": c["value"], "at": c["day"]}
             fut = FUTURES_FOR.get(sym)
             if lc["value"] and fut and lc["at"]:
                 d0 = lc["at"]
@@ -241,9 +309,12 @@ def price(session: Any, symbol: str, name: str, *, day: date | None = None) -> d
                     out.update(value=v, source=f"last close x {fut} move", at=bars[-1][0])
         return out
     if name in ("last_close", "todays_close"):
+        if day is None:
+            from trading_intel.timeutils import eastern_now
+
+            day = eastern_now().date()
         q = select(EquityBar.date, EquityBar.close).where(EquityBar.symbol == sym)
-        if day is not None:
-            q = q.where(EquityBar.date < day) if name == "last_close" else q.where(EquityBar.date == day)
+        q = q.where(EquityBar.date < day) if name == "last_close" else q.where(EquityBar.date == day)
         row = session.execute(q.order_by(EquityBar.date.desc()).limit(1)).first()
         if row:
             out.update(value=row.close, source="equity_bars", at=row.date)

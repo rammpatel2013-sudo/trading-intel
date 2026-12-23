@@ -120,7 +120,7 @@ def desk_symbol(s: Session, symbol: str, sessions: int = 20) -> dict[str, Any]:
         "options": [
             {
                 "date": str(u.date),
-                "option_volume": u.option_volume,
+                "option_volume": m.option_contracts(u),
                 "bullish_pct": m.bullish_pct(u.call_buy, u.call_sell, u.put_buy, u.put_sell),
             }
             for u in und

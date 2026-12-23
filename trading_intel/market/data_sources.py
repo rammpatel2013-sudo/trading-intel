@@ -17,6 +17,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 LIVE_VOLUME = "live_volume"
+# 2026-12-22 (Mithil 19:51: "optiondata for live data fmp for historical data and Convexvalue back up. We can use Schwab to
+# verify trust also"; evidence = project doc claude/iv-rv-skew-audit-20261222.md). ``role``: in use / backup / cross-check.
+IMPLIED_VOL, OPEN_INTEREST, DAILY_CLOSE, DAY_VOLUME = "implied_vol_skew", "open_interest", "daily_close", "option_day_volume"
 
 # concept, rank, source, field, covers, refresh, side known?, stored in, role, note
 _ROWS: tuple[tuple[str, int, str, str, str, str, bool, str, str, str], ...] = (
@@ -39,6 +42,21 @@ _ROWS: tuple[tuple[str, int, str, str, str, str, bool, str, str, str], ...] = (
      "not stored", "not wired", "probe 12/13 only"),
     (LIVE_VOLUME, 8, "schwab stream", "ES / NQ futures total volume", "ES, NQ", "1 sec", True,
      "futures_l1_1s, bars_1m (schwab)", "in use", "futures volume, not options; side is a rough last-vs-quote split"),
+    (IMPLIED_VOL, 1, "optionsdata", "chain bid / ask (our own IV)", "SPX, SPY, QQQ, VIX + the big seven", "16:30 daily", False,
+     "oi_chain_eod od_full; answer in compass_daily (own_od)", "in use", "SPX and SPY skew agree to about 0.1 pt over 21 sessions"),
+    (IMPLIED_VOL, 2, "convex", "chain bid / ask (our own IV)", "stocks with usable closing quotes (about 200 of 690)", "19:08 daily", False,
+     "oi_chain_eod convex_eod; answer in compass_daily (own_cvx)", "backup", "its own IV column is NOT used: call and put differ by over 10% on 42% of strikes"),
+    (IMPLIED_VOL, 3, "cvforge", "chain IV, call / put gap removed", "about 2,100 names", "hourly", False,
+     "greeks_snapshots; answer in compass_daily (bank)", "backup", "fills names whose closing quotes are too thin"),
+    (IMPLIED_VOL, 4, "schwab chain", "bid / ask", "SPY", "nightly check", False, "source_checks", "cross-check", "compared, never stored as IV"),
+    (OPEN_INTEREST, 1, "optionsdata", "open_interest", "SPX, SPY, QQQ, VIX + the big seven", "16:30 daily", False,
+     "oi_chain_eod od_full", "in use", "same as Convex on every contract checked 12/21 (AAPL, NVDA)"),
+    (OPEN_INTEREST, 2, "convex", "oi", "about 690 names", "19:08 daily", False, "oi_chain_eod convex_eod", "in use", "the only daily source for the other stocks"),
+    (OPEN_INTEREST, 3, "schwab chain", "openInterest", "SPY", "nightly check", False, "source_checks", "cross-check", None),
+    (DAILY_CLOSE, 1, "fmp", "daily bars via CVForge", "every NYSE + Nasdaq stock", "after the close", False, "equity_bars", "in use", "history and the official close"),
+    (DAILY_CLOSE, 2, "schwab", "regular-session last", "about 10 names", "nightly check", False, "source_checks", "cross-check", None),
+    (DAY_VOLUME, 1, "convex", "full chain volume", "SPX, SPY, QQQ", "17:00 daily", True, "oi_chain_eod cvx_full", "in use", "includes the contracts that expired today; optionsdata's 16:20 file does not"),
+    (DAY_VOLUME, 2, "convex screener", "buy + sell", "about 4,500 names", "17:15 daily", True, "desk_und_daily", "in use", "never its headline option_volume (SPY 12/18: 3.1M against 16.2M)"),
 )
 FIELDS = ("concept", "rank", "source", "field", "covers", "refresh", "side_known", "stored_in", "role", "note")
 _LIVE_KEYS = {"convex": "convex", "convex day_volume": "convex day_volume", "optionsdata": "optionsdata"}

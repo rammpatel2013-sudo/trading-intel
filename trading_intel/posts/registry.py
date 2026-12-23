@@ -61,8 +61,9 @@ POSTS: tuple[Post, ...] = (
     P("story", "Daily story read", "What happened, what is behind it, what to watch", J + "one_read.py", "internal", runs_in="one_read", sender="trading-intel story"),
     P("regime_strip", "Market regime score", "Credit / gamma / breadth / vol score, only when it changes", S + "safety_page.py", "internal", runs_in="safety_page", sender="Market regime"),
     P("day_loop", "SPX daily loop", "Tomorrow's plan, today's grade, what we learned", J + "day_loop.py", "internal", sender="SPX daily loop"),
-    P("surface_read", "SPX surface read", "How option prices moved at the same strikes, 4 cards", J + "surface_read.py", "volatility", sender="SPX surface read"),
+    P("surface_read", "SPX surface read", "Why VIX moved + what to watch (2 cards), then how option prices moved at the same strikes (4 cards)", J + "surface_read.py", "volatility", sender="SPX surface read"),
     P("week_calls", "Weekly + monthly SPX calls", "Sunday: last calls scored, the next three questions locked", J + "week_calls.py", "internal", runs_in="sunday_edition", sender="SPX weekly calls"),
+    P("stage_cards", "Weekly stage cards", "Sunday: which way each index, sector and theme is moving, 2 pictures", J + "stage_cards.py", "internal", runs_in="sunday_edition", sender="Stage cards"),
     P("fear_cards", "Weekly fear cards", "11 cards Sunday, 3 Wednesday, a rare stress alert", J + "fear_cards.py", "volatility", runs_in="sunday_edition, data_watch", sender="Fear cards"),
     P("exposure_snap", "Exposure snapshot", "Vanna view for SPX / SPY / QQQ every 30 minutes, 10:00 to 15:30", S + "cvxmap/exposure_snap.py", "schwab", runs_in="run_cvxmap.sh start", sender="trading-intel Exposure"),
     P("flow_alerts_live", "Option flow, live lines", "Big single-stock option trades as they happen", S + "flow_alerts.py", "optionflow", runs_in="whales_feed", sender="Option flow"),
@@ -116,6 +117,7 @@ POSTS: tuple[Post, ...] = (
     P("trade_grader", "Trade grader", "Grades one option trade on request", S + "trade_grader.py"),
     P("charm_score", "Charm test", "Nightly: did 0DTE charm call the afternoon? Five versions, 20 days, then a verdict", S + "cvxmap/charm_score.py", "test", runs_in="cvx_replay", sender="trading-intel test"),
     P("repeat_traders", "SPX repeat traders", "Only on news: a new repeat trader, a big strike roll, a day 3x its usual size, or one that stopped", J + "repeat_patterns.py", "test", runs_in="pos_packages, repeat_patterns", sender="SPX repeat traders"),
+    P("etf_strength", "ETF strength from option walls", "Only when one of ten ETFs newly turns stronger or weaker, two sessions in a row", J + "wall_strength.py", "test", runs_in="wall_levels", sender="ETF strength"),
     P("goal_board", "Test cockpit goal board", "Nightly score of the test ideas", S + "cvxmap/test_cockpit/goal_board.py"),
     P("health_report", "Test cockpit health", "Weekly health of the test map", S + "cvxmap/test_cockpit/health_report.py"),
     # ------------------------------------------------------------ weekly

@@ -38,6 +38,8 @@ from trading_intel.scheduler.jobs.iv_tenor_snapshots import (
     _MAX_EXPS,
     _STRIKE_RANGE,
     cm_interp,
+    stored_chain,
+    stored_close,
 )
 from trading_intel.timeutils import eastern_now, is_trading_session
 
@@ -55,6 +57,7 @@ def build_rows(
     *,
     as_of: date | None = None,
     symbols: list[str] | None = None,
+    session: Session | None = None,
 ) -> list[dict]:
     """Compute the day's ``vol_surface_cm`` rows from a live chain (no upsert)."""
     as_of = as_of or eastern_now().date()
@@ -63,11 +66,16 @@ def build_rows(
 
     records: list[dict] = []
     for symbol in symbols:
-        try:
-            chain = source.chain_long(symbol, max_exps=_MAX_EXPS, strike_range=_STRIKE_RANGE)
-        except TradingIntelError as exc:
-            log.warning("vol_surface_cm.chain_failed", symbol=symbol, error=str(exc))
-            continue
+        # 2026-12-22: our own IVs from the stored closing chain (optionsdata, then Convex prices); the live vendor
+        # chain with the vendor's IV column is only the backup when that chain is not stored
+        chain = stored_chain(session, symbol, as_of)
+        if chain is None:
+            log.warning("vol_surface_cm.vendor_iv_used", symbol=symbol)
+            try:
+                chain = source.chain_long(symbol, max_exps=_MAX_EXPS, strike_range=_STRIKE_RANGE)
+            except TradingIntelError as exc:
+                log.warning("vol_surface_cm.chain_failed", symbol=symbol, error=str(exc))
+                continue
         if chain is None or chain.empty:
             log.warning("vol_surface_cm.chain_empty", symbol=symbol)
             continue
@@ -82,7 +90,7 @@ def build_rows(
 
         spot: float | None
         try:
-            spot = float(source.spot(symbol))
+            spot = stored_close(session, symbol, as_of) or float(source.spot(symbol))
         except TradingIntelError:
             spot = None
 
@@ -168,7 +176,7 @@ def run(
     if not is_trading_session(as_of):
         bound.info("vol_surface_cm.skipped_non_session", as_of=as_of.isoformat())
         return
-    records = build_rows(source, settings, as_of=as_of, symbols=symbols)
+    records = build_rows(source, settings, as_of=as_of, symbols=symbols, session=session)
     _ensure_tickers(session, {r["symbol"] for r in records})
     _upsert(session, records)
     session.commit()

@@ -20,6 +20,7 @@ Writes (vendor -> database first; the page file is display only):
   bars_1m (source 'price_feed')  one 1-minute OHLC bar per cash name from its live prices (volume left empty)
   price_source_age               per minute x source x name: calls ok / failed, median and max age (the delay log)
   compass_daily px_*             the day marks (open, RTH / night / pre-market / day high-low) 5 min after the close
+  equity_bars                    today's index closes from 5 min after the bell (jobs/index_close; the official bar wins)
   data/price.json                every D18 name per symbol + source + age, for the cockpit header (every tick)
 Calls a minute: Schwab ~30 (limit ~120); CVForge and optionsdata.ai ~2-4 each unless Schwab is down. 0 Convex calls.
 Run: python scripts/cvxmap/price_feed.py [--once] [--force]
@@ -97,6 +98,15 @@ class MinuteBars:
         else:
             b[2], b[3], b[4] = max(b[2], px), min(b[3], px), px
         return done
+
+    def flush(self, before: datetime) -> list[tuple]:
+        """Bars whose minute is over though no newer price came. 2026-12-22: an index stops trading at the bell, so its
+        15:59 bar waited for a 16:00 price that never came and was lost (12/21, 12/22)."""
+        m = before.replace(second=0, microsecond=0)
+        out = [(s, *b) for s, b in self.cur.items() if b[0] < m]
+        for s, *_ in out:
+            del self.cur[s]
+        return out
 
 
 class AgeLog:
@@ -185,6 +195,8 @@ class Owner:
         self.screen_at = 0.0
         self.sample_at = 0.0
         self.marks_written: date | None = None
+        self.closes_done: date | None = None
+        self.closes_at = 0.0
         self.fut_bars: dict[str, list] = {}
         self.fut_bars_at = 0.0
 
@@ -369,6 +381,25 @@ class Owner:
             s.execute(st)
             s.commit()
 
+    def save_index_closes(self, now_dt: datetime, d: date) -> None:
+        """2026-12-22: today's index closes -> equity_bars (jobs/index_close), every 5 minutes until all are in. The day's
+        closing price has ONE home; nothing here may stop the price feed."""
+        if self.closes_done == d or time.time() - self.closes_at < 300:
+            return
+        self.closes_at = time.time()
+        try:
+            from trading_intel.clients.fmp_prices import FmpPriceSource
+            from trading_intel.scheduler.jobs import index_close as IC
+
+            now = now_dt.replace(tzinfo=None)
+            with self.sf() as s:
+                IC.run(s, now=now, market=IC.schwab_market(self.settings, self.http, self.auth),
+                       prices=FmpPriceSource(self.cv) if self.cv is not None else None)
+                if len(IC.due(d, now)) == len(IC.INDEXES) and IC.stored(s, d) >= set(IC.INDEXES):
+                    self.closes_done = d
+        except Exception as exc:  # noqa: BLE001
+            print("price_feed: index closes: %s: %s" % (type(exc).__name__, str(exc)[:160]), flush=True)
+
     # one tick
     def tick(self) -> dict:
         now_dt = eastern_now()
@@ -422,6 +453,9 @@ class Owner:
                 for b in self.bars.add(sym, now_dt, live["px"]):
                     self.own_bars.setdefault(b[0], []).append(b[1:])
                     self.save_bars([b])
+            for b in self.bars.flush(now_dt):
+                self.own_bars.setdefault(b[0], []).append(b[1:])
+                self.save_bars([b])
             fut = P.FUTURES_FOR.get(sym)
             calc = None
             if fut and fut in fut_now and not in_rth:
@@ -442,6 +476,8 @@ class Owner:
         if now_dt >= w.rth[1] + timedelta(minutes=5) and self.marks_written != d and is_trading_session(d):
             self.save_marks(d, marks_all)
             self.marks_written = d
+        if now_dt >= w.rth[1] + timedelta(minutes=5) and is_trading_session(d):
+            self.save_index_closes(now_dt, d)
         out["sources"] = {"schwab": "Schwab quotes (one call, every name)", "cvforge": "CVForge FMP index quote (backup)",
                           "od": "optionsdata.ai nearest-expiry forward (backup)"}
         return out

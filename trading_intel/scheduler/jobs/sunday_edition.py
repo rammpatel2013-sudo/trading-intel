@@ -205,6 +205,9 @@ def main() -> None:
     from trading_intel.scheduler.jobs.week_calls import hook as week_calls
 
     week_calls()  # 2026-12-20: lock + score the weekly / monthly SPX calls -> Discord (same promise)
+    from trading_intel.scheduler.jobs.stage_cards import hook as stage_cards
+
+    stage_cards()  # 2026-12-22: stage direction + boxes -> Discord (same promise)
 
 
 if __name__ == "__main__":

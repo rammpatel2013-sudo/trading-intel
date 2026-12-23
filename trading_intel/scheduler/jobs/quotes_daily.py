@@ -24,6 +24,7 @@ import uuid
 import pandas as pd
 import structlog
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from trading_intel.clients import PriceDataSource
@@ -96,6 +97,31 @@ def _ensure_tickers(session: Session, symbols: list[str]) -> None:
     session.execute(stmt)
 
 
+def _write_bars(session: Session, eq: list[dict]) -> None:
+    """Settled bars are never overwritten; the newest ``REFRESH_DAYS`` are."""
+    old_rows, recent = eq[:-REFRESH_DAYS], eq[-REFRESH_DAYS:]
+    if old_rows:
+        session.execute(
+            pg_insert(EquityBar).values(old_rows).on_conflict_do_nothing(index_elements=["symbol", "date"])
+        )
+    ins = pg_insert(EquityBar).values(recent)
+    session.execute(
+        ins.on_conflict_do_update(
+            index_elements=["symbol", "date"],
+            set_={**{c: ins.excluded[c] for c in ("open", "high", "low", "close", "volume")},
+                  "close_src": None},                      # the official bar replaces the 16:05 provisional one (0122)
+        )
+    )
+
+
+def _indexes_first(symbols: list[str]) -> list[str]:
+    """2026-12-22: every page reads the index closes, so they are saved before anything that could go wrong."""
+    from trading_intel.scheduler.jobs.index_close import INDEXES
+
+    top = [s for s in symbols if s.upper() in INDEXES or s.upper() == "TSX"]
+    return top + [s for s in symbols if s not in top]
+
+
 def run(
     session: Session,
     prices: PriceDataSource,
@@ -123,6 +149,7 @@ def run(
         symbols = effective_symbols(session, settings)
         # + price-only regime reference symbols (Norseman rails), deduped
         symbols += [x for x in settings.regime_ref_symbols if x not in symbols]
+    symbols = _indexes_first(symbols)
     bound.info("quotes_daily.start", period=period, symbol_count=len(symbols))
     _ensure_tickers(session, symbols)
 
@@ -131,12 +158,13 @@ def run(
     for symbol in symbols:
         try:
             hist = prices.daily_history(symbol, period=period)
-        except TradingIntelError as exc:
+            records = _history_to_records(hist, symbol=symbol)
+        except Exception as exc:  # noqa: BLE001 - 2026-12-22: any one name's bad answer must not cost the others
             failed += 1
-            bound.warning("quotes_daily.symbol_failed", symbol=symbol, error=str(exc))
+            level = bound.warning if isinstance(exc, TradingIntelError) else bound.error
+            level("quotes_daily.symbol_failed", symbol=symbol, error=f"{type(exc).__name__}: {exc}"[:200])
             continue
 
-        records = _history_to_records(hist, symbol=symbol)
         if not records:
             bound.warning("quotes_daily.empty", symbol=symbol)
             continue
@@ -151,20 +179,19 @@ def run(
             for r in records
             if r.get("close") is not None
         ]
-        if eq:
-            eq.sort(key=lambda r: r["date"])
-            old_rows, recent = eq[:-REFRESH_DAYS], eq[-REFRESH_DAYS:]
-            if old_rows:
-                session.execute(
-                    pg_insert(EquityBar).values(old_rows).on_conflict_do_nothing(index_elements=["symbol", "date"])
-                )
-            ins = pg_insert(EquityBar).values(recent)
-            session.execute(
-                ins.on_conflict_do_update(
-                    index_elements=["symbol", "date"],
-                    set_={c: ins.excluded[c] for c in ("open", "high", "low", "close", "volume")},
-                )
-            )
+        eq = list({r["date"]: r for r in eq}.values())   # a date served twice breaks the upsert of the whole name
+        # 2026-12-22: saved name by name. One bad name used to throw the whole run away (12/21: exit 1, no NDX or VIX
+        # close for that day) because everything was committed once, at the end.
+        try:
+            if eq:
+                eq.sort(key=lambda r: r["date"])
+                _write_bars(session, eq)
+            session.commit()
+        except SQLAlchemyError as exc:
+            session.rollback()
+            failed += 1
+            bound.error("quotes_daily.write_failed", symbol=symbol, error=str(exc)[:200])
+            continue
         rows_written += len(records)
         bound.debug("quotes_daily.symbol", symbol=symbol, rows=len(records))
 

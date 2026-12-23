@@ -25,6 +25,11 @@ class Scan:
 STRONG = "(C/C5>=1.2 OR C/C21>=1.3 OR C/C63>=1.5)"
 
 SCANS: tuple[Scan, ...] = (
+    Scan("stall", "Stage", "All lined up", "STAGEW=2 AND STAGED=2 AND STAGEH=2 AND C>=5 AND AVGV50>=100000", "rs",
+         note="Weekly, daily and 4-hour are all in Stage 2."),
+    Scan("stturn", "Stage", "Pullback turning",
+         "STAGEW=2 AND STAGED=2 AND STAGEH=2 AND AGEH<=2 AND C>=5 AND AVGV50>=100000", "rs",
+         note="Weekly and daily in Stage 2, and the 4-hour went back to Stage 2 on the last day."),
     Scan("my4", "Mithil", "Up 4% on strong volume", "C/C1>=1.04 AND V>AVGV50.1", "chg",
          note="Up 4% or more, with more shares traded than the 50-day average."),
     Scan("mygap", "Mithil", "Gap up 3%", "O/C1>=1.03", "gap", note="Opened 3% or more above yesterday's close."),
@@ -88,4 +93,6 @@ FIELDS: dict[str, str] = {
     "EPSG": "earnings per share vs a year ago, %",
     "GL": "Dr. Wish's green line price", "ATH": "all-time high (in our history)", "RWB": "1 = red-white-blue up-trend",
     "RS": "1-month strength, 0 to 100", "THRUST": "thrust, -10 to 110", "X50": "normal daily moves above the 50-day",
+    "STAGEW": "weekly stage, 1 to 4 (0 = base, side not clear yet)", "STAGED": "daily stage", "STAGEH": "4-hour stage",
+    "AGEW": "weeks in the weekly stage", "AGED": "days in the daily stage", "AGEH": "4-hour bars in the 4-hour stage",
 }

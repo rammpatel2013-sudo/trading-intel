@@ -4,8 +4,8 @@ Ranks each watchlist name's IV richness vs a *forward* RV forecast and writes on
 ``vol_richness`` row per (symbol, trading-day, horizon). Reads STORED data only —
 no Convex / vendor call (so it is rule-1 safe and needs no ``OptionsDataSource``):
 
-- ATM IV @30 / @60  — from the latest ``oi_chain_eod`` chain, via the delta
-  surface, interpolated in total-variance space (``vol.richness``).
+- ATM IV and skew @30 / @60 — from THE owner, ``compass_daily`` (jobs/house_vol.py, 2026-12-22). Before that this
+  job read the three nearest expiries of the previous day's chain and called them 30 and 60 days.
 - forward RV @30 / @60 — HAR-RV (EWMA fallback) off the ``quotes_daily`` close
   series (``prices.forecast_vol``).
 - standardization — the name's own trailing ``vol_richness`` history
@@ -25,9 +25,8 @@ Manual run:
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, timedelta
 
-import numpy as np
 import pandas as pd
 import structlog
 from sqlalchemy import select
@@ -35,14 +34,12 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from trading_intel.config import Settings, get_settings
-from trading_intel.errors import ComputationError
-from trading_intel.greeks.surface import DeltaSurface, build_delta_surface
-from trading_intel.memory.models import OiChainEod, QuoteDaily, VixData, VolRichness
+from trading_intel.memory.models import QuoteDaily, VixData, VolRichness
+from trading_intel.memory.models_compass import CompassDaily
 from trading_intel.prices.forecast_vol import forecast_vol
 from trading_intel.timeutils import eastern_now
 from trading_intel.vol.richness import (
     RichnessInputs,
-    atm_iv_at_horizon,
     build_richness_row,
 )
 from trading_intel.vol.term_skew import build_regime_gate, gated_label, term_slope
@@ -62,33 +59,6 @@ _UPDATE_COLS = (
 # ── Stored-data readers ────────────────────────────────────────────────
 
 
-def _latest_chain(session: Session, symbol: str) -> pd.DataFrame | None:
-    """Latest ``oi_chain_eod`` chain for ``symbol``, shaped for the delta surface."""
-    ts = session.execute(
-        select(OiChainEod.ts)
-        .where(OiChainEod.symbol == symbol, OiChainEod.source.like("convex%"))
-        .order_by(OiChainEod.ts.desc())
-        .limit(1)
-    ).scalar_one_or_none()
-    if ts is None:
-        return None
-    rows = session.execute(
-        select(OiChainEod.cp, OiChainEod.iv, OiChainEod.delta, OiChainEod.expiry).where(
-            OiChainEod.symbol == symbol, OiChainEod.source.like("convex%"), OiChainEod.ts == ts, OiChainEod.iv.is_not(None)
-        )
-    ).all()
-    if not rows:
-        return None
-    df = pd.DataFrame(rows, columns=["cp", "iv", "delta", "expiry"]).dropna(
-        subset=["iv", "expiry"]
-    )
-    if df.empty:
-        return None
-    df["opt_kind"] = df["cp"]
-    df["expiration"] = pd.to_datetime(df["expiry"])
-    return df
-
-
 def _close_series(session: Session, symbol: str) -> pd.Series:
     """Daily close series for ``symbol`` (oldest first). Empty if none stored."""
     rows = session.execute(
@@ -99,26 +69,31 @@ def _close_series(session: Session, symbol: str) -> pd.Series:
     return pd.Series([float(r[0]) for r in rows], dtype=float)
 
 
-def _history(
-    session: Session, symbol: str, horizon: int, *, before: date
-) -> tuple[list[float], list[float]]:
+OWNER_COLS = {30: ("iv30", "skew25"), 60: ("iv60", "skew25_60")}
+
+
+def _owner_today(session: Session, symbols: list[str], day: date) -> dict[str, dict[str, float | None]]:
+    """IV and skew of ``day`` from THE owner (compass_daily). A name without a row for the day is simply absent."""
+    cd = CompassDaily
+    rows = session.execute(select(cd.symbol, cd.iv30, cd.iv60, cd.skew25, cd.skew25_60).where(
+        cd.symbol.in_(symbols), cd.date == day)).all()
+    return {r[0]: dict(zip(("iv30", "iv60", "skew25", "skew25_60"), r[1:], strict=True)) for r in rows}
+
+
+def _history(session: Session, symbol: str, horizon: int, *, before: date) -> tuple[list[float], list[float]]:
     """Trailing (iv_atm, vrp_pts) for the name/horizon, prior to ``before``.
 
-    Used to standardize today's read against the name's own past — read before
-    the upsert so today's row never contaminates its own percentile.
+    2026-12-22: IV comes from the owner's history, not from this table's own past rows - those held a few-day IV of the
+    PRIOR day under a 30 / 60-day name. The realized-vol forecast of each past day is this table's own and is kept.
     """
-    rows = session.execute(
-        select(VolRichness.iv_atm, VolRichness.vrp_pts)
-        .where(
-            VolRichness.symbol == symbol,
-            VolRichness.horizon_dte == horizon,
-            VolRichness.ts < before,
-        )
-        .order_by(VolRichness.ts.asc())
-    ).all()
-    iv_hist = [float(r[0]) for r in rows if r[0] is not None]
-    vrp_hist = [float(r[1]) for r in rows if r[1] is not None]
-    return iv_hist, vrp_hist
+    col = getattr(CompassDaily, OWNER_COLS[horizon][0])
+    iv = dict(session.execute(select(CompassDaily.date, col).where(
+        CompassDaily.symbol == symbol, CompassDaily.date < before, CompassDaily.date >= before - timedelta(days=365),
+        col.is_not(None))).all())
+    rv = session.execute(select(VolRichness.ts, VolRichness.fcst_rv).where(
+        VolRichness.symbol == symbol, VolRichness.horizon_dte == horizon, VolRichness.ts < before,
+        VolRichness.fcst_rv.is_not(None))).all()
+    return [float(iv[d]) for d in sorted(iv)], [float(iv[d]) - float(f) for d, f in sorted(rv) if d in iv]
 
 
 def _latest_vix(session: Session) -> float | None:
@@ -130,21 +105,6 @@ def _latest_vix(session: Session) -> float | None:
         .limit(1)
     ).scalar_one_or_none()
     return float(val) if val is not None else None
-
-
-def _skew_at_horizon(surface: DeltaSurface, horizon: int) -> float | None:
-    """25Δ put skew (decimal, ``iv_put25 - iv_call25``) at the expiry nearest ``horizon``.
-
-    Computed directly off the delta surface (same definition as
-    ``surface_report.surface_metrics`` uses) so the EOD job stays decoupled from
-    the synthesis/report layer.
-    """
-    if surface.n_expiries == 0:
-        return None
-    i25 = int(np.argmin(np.abs(surface.deltas - 25.0)))
-    j = int(np.argmin(np.abs(surface.dte - horizon)))
-    skew = float(surface.iv_put[j, i25] - surface.iv_call[j, i25])
-    return skew if np.isfinite(skew) else None
 
 
 # ── Row assembly (pure given the session reads) ────────────────────────
@@ -163,20 +123,12 @@ def build_rows(
     gate = build_regime_gate(_latest_vix(session))
 
     records: list[dict] = []
+    owner = _owner_today(session, list(symbols), as_of)
     for symbol in symbols:
-        chain = _latest_chain(session, symbol)
-        if chain is None:
-            continue
-        try:
-            surface = build_delta_surface(chain, ref=as_of)
-        except ComputationError:
-            continue
-        if surface.n_expiries == 0:
-            continue
-
-        iv_by_h = {
-            h: atm_iv_at_horizon(surface.dte, surface.atm_iv, h) for h in HORIZONS
-        }
+        own = owner.get(symbol)
+        if own is None:
+            continue                                         # no IV stored for this day: no row, never an old chain's
+        iv_by_h = {h: own[OWNER_COLS[h][0]] for h in HORIZONS}
         # Single per-name calendar slope (iv_60 - iv_30), shared across rows.
         slope = term_slope(iv_by_h.get(30), iv_by_h.get(60))
 
@@ -215,7 +167,7 @@ def build_rows(
                     "vrp_pctile": row.vrp_pctile,
                     "iv_rank": row.iv_rank,
                     "term_slope": slope,
-                    "skew_25d": _skew_at_horizon(surface, h),
+                    "skew_25d": own[OWNER_COLS[h][1]],
                     "regime_zone": gate.zone,
                     "richness_score": row.richness_score,
                     "label": gated_label(row.label, gate)[:64],
@@ -241,13 +193,14 @@ def run(
     *,
     settings: Settings | None = None,
     symbols: list[str] | None = None,
+    as_of: date | None = None,
 ) -> None:
     """Build today's vol-richness rows and upsert them into ``vol_richness``."""
     settings = settings or get_settings()
     correlation_id = uuid.uuid4().hex
     bound = log.bind(correlation_id=correlation_id, job="vol_richness")
 
-    as_of = eastern_now().date()
+    as_of = as_of or eastern_now().date()
     records = build_rows(session, settings, as_of=as_of, symbols=symbols)
     _upsert(session, records)
     session.commit()

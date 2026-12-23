@@ -9,9 +9,12 @@ Writes under scripts/cvxmap/data/:
   charts/index.json     one column list per number (price, day move, volume vs normal, company size, float, strength ...),
                         the hits of every scan in trading_intel/scans/registry.py, the group table and what each fund holds
   charts/s/<SYM>.json   one chart: ~2 years of days, ~15 years of weeks, option walls, next earnings
+  charts/h4/<SYM>.json  4-hour bars of stocks without options (the others are in stock/<SYM>.json, written by stock_feed)
   charts/pack.bin.gz    the last PACK_DAYS days of every stock, for formulas typed on the page
 Reads equity_bars, equity_bars_week_old, equity_profiles, short_interest_snapshots, oi_chain_daily, compass_daily,
-earnings_events, etf_holdings. No vendor call, no database write. Descriptors only (rule 4).
+earnings_events, etf_holdings, and the 4-hour bars stock_feed keeps in stock/<SYM>.json. Only vendor call: 4-hour bars
+of the ~1,500 stocks without options (a few days a night, like stock_feed). No database write.
+Stages: one rule on weekly, daily and 4-hour bars (trading_intel/scans/stages.py). Descriptors only (rule 4).
 
 RUN: called at the end of stock_feed (DSM "TI compass late", no new task). By hand: run_script.sh charts_feed
     python scripts/charts_feed.py --date 2026-12-21 --limit 200
@@ -36,6 +39,7 @@ if str(HERE.parent) not in sys.path:
 
 from trading_intel.scans import fields as F  # noqa: E402
 from trading_intel.scans.formula import Bars, compile_formula, shift  # noqa: E402
+from trading_intel.scans import stages as ST  # noqa: E402
 from trading_intel.scans.registry import FIELDS, SCANS  # noqa: E402
 
 DATA = Path(os.environ.get("CHARTS_FEED_DIR") or HERE / "cvxmap" / "data")      # env: dry runs elsewhere
@@ -172,6 +176,69 @@ class OldWeeks:
         return self.d.get(sym, default)
 
 
+# ---------------------------------------------------------------- stages: one rule, three timeframes
+def esec(t: str) -> int:
+    """'2026-12-21 13:30' (New York clock) -> the seconds the page uses for the same bar."""
+    return eday(date.fromisoformat(t[:10])) * 86400 + int(t[11:13]) * 3600 + int(t[14:16]) * 60
+
+
+def _h4_file(folder: Path, sym: str) -> list:
+    try:
+        d = json.loads((folder / f"{sym}.json").read_text(encoding="utf-8"))
+        return (d.get("h4") if isinstance(d, dict) else d) or []
+    except (OSError, ValueError):
+        return []
+
+
+def hour4(syms: Sequence[str], day: date, settings: object | None) -> tuple[list[int], dict[str, np.ndarray]]:
+    """(bar times, {h c v: bars x stocks}) on SPY's 4-hour bars. ``settings`` given = also refresh the stocks no other
+    job keeps 4-hour bars for."""
+    own = DATA / "charts" / "h4"
+    if settings is not None:
+        import stock_feed as SFD
+
+        need = [s for s in syms if not (DATA / "stock" / f"{s}.json").exists()]
+        old = {s: _h4_file(own, s) for s in need}
+        for part in (need[i:i + CHUNK] for i in range(0, len(need), CHUNK)):
+            for s, b in SFD.fetch_h4(settings, part, day, {s: old[s] for s in part}).items():
+                if b != old[s]:
+                    write(own / f"{s}.json", js(b))
+        print(f"charts_feed.h4 own={len(need)}", flush=True)
+
+    def bars(s: str) -> list:
+        return _h4_file(DATA / "stock", s) or _h4_file(own, s)
+
+    ts = [b[0] for b in bars("SPY") if b[4] and b[0][:10] <= day.isoformat()]
+    at = {t: i for i, t in enumerate(ts)}
+    a = {k: np.full((len(ts), len(syms)), np.nan) for k in ("h", "c", "v")}
+    for j, s in enumerate(syms) if ts else ():
+        for b in bars(s):
+            i = at.get(b[0])
+            if i is not None and b[4]:
+                a["h"][i, j], a["c"][i, j], a["v"][i, j] = b[2] or b[4], b[4], b[5] or 0
+    return [esec(t) for t in ts], a
+
+
+def stages(p: dict, settings: object | None = None) -> dict[str, dict]:
+    """{W, D, H: {t: bar times, stage, bars, label, next}}; needs SPY. Weekly = the Stages page's own numbers."""
+    from trading_intel.equity.sata import to_weekly
+
+    if "SPY" not in p["syms"]:
+        return {}
+    k, d = p["syms"].index("SPY"), p["dates"]
+    wd, w = to_weekly(d, *(p[x] for x in ("o", "h", "l", "c", "v")))
+    out = {"W": {"t": [eday(x - timedelta(days=x.weekday())) * 86400 for x in wd],
+                 **ST.run(w["h"], w["c"], w["v"], w["c"][:, k], carry=False)},
+           "D": {"t": [eday(x) * 86400 for x in d], **ST.run(p["h"], p["c"], p["v"], p["c"][:, k])}}
+    try:
+        ht, h = hour4(p["syms"], d[-1], settings)
+        if len(ht) > 60:
+            out["H"] = {"t": ht, **ST.run(h["h"], h["c"], h["v"], h["c"][:, k])}
+    except Exception as exc:  # noqa: BLE001 - weekly and daily still show
+        print(f"charts_feed.h4_failed {type(exc).__name__}: {str(exc)[:160]}", flush=True)
+    return out
+
+
 # ---------------------------------------------------------------- weeks, green line
 def weeks(dates: Sequence[date], a: dict, j: int, old: Sequence[tuple]) -> list[list]:
     """[Monday, o, h, l, c, v] - the stored old weeks, then weeks made from the daily bars."""
@@ -283,7 +350,7 @@ def groups(p: dict, x: dict) -> list[dict]:
 
 
 # ---------------------------------------------------------------- build
-def build(sf: Callable, day: date | None = None, limit: int | None = None) -> dict:
+def build(sf: Callable, day: date | None = None, limit: int | None = None, settings: object | None = None) -> dict:
     from trading_intel.timeutils import eastern_now
 
     t0 = time.time()
@@ -294,13 +361,18 @@ def build(sf: Callable, day: date | None = None, limit: int | None = None) -> di
             return {"skipped": "no_bars"}
         x = extras(s, p["dates"][-1])
     x["old"] = OldWeeks(sf, p["syms"])
+    x["st"] = stages(p, settings)          # before rounding: the weekly ones equal the stored sa_stage
     for k in ("o", "h", "l", "c"):
         p[k] = tidy(p[k])
     d, syms = p["dates"], p["syms"]
     n = min(PACK_DAYS, len(d))
     b = Bars(*(p[k][-n:] for k in ("o", "h", "l", "c", "v")))
     f = facts(p, x)
+    for z, r in x["st"].items():
+        f[f"STAGE{z}"], f[f"AGE{z}"] = ST.value(r["stage"][-1]), np.where(r["stage"][-1] > 0, r["bars"][-1], np.nan)
     t = table(p, f, b)
+    for z in "WDH":
+        t[f"st{z.lower()}"], t[f"ag{z.lower()}"] = col(f[f"STAGE{z}"], 0), col(f[f"AGE{z}"], 0)
     nst = len(syms) - sum(1 for y in syms if y in p["funds"])
     is_stock = np.arange(len(syms)) < nst
     hits = {z.id: order(compile_formula(z.formula).run(b, f) & is_stock, t, z.sort, z.top) for z in SCANS}
@@ -318,6 +390,8 @@ def build(sf: Callable, day: date | None = None, limit: int | None = None) -> di
         "short_day": next((str(v[1])[:10] for v in x["short"].values()), None),
         "s": syms, "name": [(pr[y].name if y in pr else None) or p["funds"].get(y, {}).get("name") or "" for y in syms],
         "ind": [(pr[y].industry or "") if y in pr else "" for y in syms], "t": t,
+        "lab": {z: r["label"][-1].tolist() for z, r in x["st"].items()},
+        "nxt": {z: col(r["next"][-1], 4) for z, r in x["st"].items()},
         "earn": [str(x["earn"][y][0])[:10] if y in x["earn"] else None for y in syms],
         "scans": [{"id": z.id, "who": z.who, "name": z.name, "f": z.formula, "sort": z.sort, "top": z.top,
                    "note": z.note, "hits": hits[z.id]} for z in SCANS],
@@ -342,6 +416,7 @@ def one(p: dict, x: dict, j: int) -> dict:
            "w": {"t": [eday(r[0]) for r in w], **{k: col(tidy(np.array([r[i] for r in w], dtype=float)), 4)
                                                  for i, k in ((1, "o"), (2, "h"), (3, "l"), (4, "c"))},
                  "v": col(np.array([r[5] for r in w], dtype=float), 0)}}
+    out["st"] = {z: ST.runs(r["t"], r["stage"][:, j]) for z, r in x["st"].items()}
     wl, fl = x["walls"].get(sym), x["flip"].get(sym)
     if wl:
         out["wall"] = [wl[0], wl[1], str(wl[2])[:10]]
@@ -362,6 +437,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     ap.add_argument("--date", type=date.fromisoformat)
     ap.add_argument("--limit", type=int)
+    ap.add_argument("--no-h4", action="store_true", help="no vendor calls")
     ap.add_argument("--page-only", action="store_true", help="copy the page files, build nothing")
     a = ap.parse_args()
     if a.page_only:
@@ -370,7 +446,9 @@ def main() -> int:
     from trading_intel.config import get_settings
     from trading_intel.memory.db import make_session_factory
 
-    build(make_session_factory(get_settings()), a.date, a.limit)
+    sys.path.insert(0, str(HERE))
+    st = get_settings()
+    build(make_session_factory(st), a.date, a.limit, None if a.limit or a.no_h4 else st)
     return 0
 
 

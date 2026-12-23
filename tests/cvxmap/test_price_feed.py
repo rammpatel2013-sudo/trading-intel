@@ -58,3 +58,12 @@ def test_sym_block_has_every_name():
     assert b["header"]["name"] == "last_close" and b["last_close"] == 600.0
     for k in ("live", "calculated_live", "todays_close", "open", "rth_high", "night_low", "day_high", "pre_low"):
         assert k in b
+
+
+def test_the_last_bar_of_an_index_is_saved_after_the_bell():
+    """12/21 and 12/22: SPX / NDX lost their 15:59 bar, because no 16:00 price ever came to close it."""
+    mb = PF.MinuteBars()
+    mb.add("SPX", datetime(2026, 12, 22, 15, 59, 58), 7316.91)
+    assert mb.flush(datetime(2026, 12, 22, 15, 59, 59)) == []
+    assert mb.flush(datetime(2026, 12, 22, 16, 0, 1)) == [("SPX", datetime(2026, 12, 22, 15, 59), 7316.91, 7316.91, 7316.91, 7316.91)]
+    assert mb.flush(datetime(2026, 12, 22, 16, 0, 3)) == []

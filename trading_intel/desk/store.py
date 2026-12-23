@@ -198,7 +198,7 @@ def equity_symbols(session: Session) -> set[str]:
 
 def save_bars(session: Session, rows: Sequence[Mapping]) -> int:
     rows = [
-        {k: r.get(k) for k in ("symbol", "date", "open", "high", "low", "close", "volume")}
+        {**{k: r.get(k) for k in ("symbol", "date", "open", "high", "low", "close", "volume")}, "close_src": None}
         for r in rows
     ]
     # 2026-11-19 (DB wave A2 step 7b): desk_bars is a VIEW over equity_bars (alembic 0065) - write the owner.

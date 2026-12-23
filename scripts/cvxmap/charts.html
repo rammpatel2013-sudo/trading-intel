@@ -13,7 +13,8 @@ body{display:grid;height:100dvh;grid-template-columns:290px minmax(0,1fr)}#L,#R{
 #in{position:relative}.r{position:absolute;left:4px;right:4px;height:38px;display:grid;grid-template-columns:minmax(0,1fr) 72px 66px;align-items:center;text-align:right;border:0;background:none;border-radius:8px;padding:0 8px;cursor:pointer;font-variant-numeric:tabular-nums}
 .r b{text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.r.on{background:#2A78D6}.r.hd{position:sticky;top:0;left:0;right:0;z-index:2;background:#0B1220;color:#B9C8DF;font-size:14px;height:30px;border-radius:0;padding:0 12px;cursor:default}
 header{display:flex;flex-wrap:wrap;gap:0 14px;align-items:baseline;padding:8px 14px 0}
-#s{font-size:32px;font-weight:800}#nm:empty+#n{margin-left:auto}#p{font-size:22px;font-weight:700}#nm{color:#B9C8DF;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 120px;min-width:0}#n{color:#B9C8DF;white-space:nowrap}
+#s{font-size:32px;font-weight:800}#nm:empty+#n{margin-left:auto}#p{font-size:22px;font-weight:700}#sg{display:flex;gap:6px;align-self:center}#sg:empty{display:none}#sg button{min-height:34px;border:2px solid var(--k);border-radius:9px;background:#101B2E;padding:0 9px;cursor:pointer;font-size:15px;white-space:nowrap}#sg b{color:var(--k);font-size:17px}
+#nm{color:#B9C8DF;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 120px;min-width:0}#n{color:#B9C8DF;white-space:nowrap}
 #facts{display:flex;gap:2px 16px;flex-wrap:wrap;padding:2px 14px 6px;color:#D5E0F0}#facts span{white-space:nowrap}#facts i{font-style:normal;color:#A9BAD3}#facts .w{color:#F2B84B}
 #chips{display:flex;gap:6px;padding:0 10px 6px;flex-wrap:wrap}
 .c{min-height:40px;padding:0 12px;white-space:nowrap;font-size:15px;font-weight:600;border:1px solid #34486A;border-radius:20px;background:#101B2E;color:#C9D6EA;cursor:pointer}.c[aria-pressed=true]{background:#26436B;color:#fff;border-color:#5BA8F5}
@@ -34,7 +35,7 @@ body{display:flex;flex-direction:column}#L{border:0}#R{flex:1}
 <div class="row x"><input id="go" placeholder="Ticker" aria-label="Go to ticker" autocapitalize="characters" autocomplete="off" spellcheck="false"><select id="lq" style="flex:1.5" aria-label="Smallest dollar volume"><option value="0">Any volume</option><option value="5">$5M+ / day</option><option value="20">$20M+ / day</option><option value="100">$100M+ / day</option></select></div>
 <div class="row x"><button class="b" id="bf">Formula</button><button class="b" id="bl">Lists</button><button class="b" id="bh">Help</button></div><div id="note" class="x"></div></div>
 <div id="list" tabindex="-1"><div class="r hd"><b>Stock</b><span id="h1"></span><span id="h2"></span></div><div id="in"></div></div>
-</div><div id="R"><header><span id="s"></span><span id="p"></span><span id="nm"></span><span id="n"></span></header><div id="facts"></div><div id="chips"></div>
+</div><div id="R"><header><span id="s"></span><span id="p"></span><span id="sg"></span><span id="nm"></span><span id="n"></span></header><div id="facts"></div><div id="chips"></div>
 <div id="w"><div id="c"></div><canvas id="o"></canvas><div id="msg" role="status"></div></div>
 <footer><button id="b">Back</button><button id="ls">List</button><button id="f" aria-pressed="false">Flag</button><button id="g" class="go">Next</button></footer></div>
 
@@ -50,6 +51,7 @@ body{display:flex;flex-direction:column}#L{border:0}#R{flex:1}
 <dt>Averages</dt><dd>10, 20, 50 and 200 day, in light blue, yellow, green and purple.</dd>
 <dt>Flip</dt><dd>Space or the down arrow is next, up arrow is back, F flags. On a phone, use the buttons. Type a ticker any time.</dd>
 <dt>Prices</dt><dd>Stored daily closes, rebuilt every evening. The date is next to the counter.</dd>
+<dt>Stages</dt><dd>Stage 2 is up, 3 topping, 4 down, 1 a base, ? a base that could go either way. The same rule runs on weekly, daily and 4-hour bars. Stage 2 starts with a close above the last 13 closes and the 40-bar average, with 6 of 10 checks passing. A = new, B = late or far from its average, a minus sign = pulled back under its 10-bar average. The colored strip on top shows past stages; the line shows the price that would change the stage. In our 5-month test (June to December 2026), these stages did not beat the average stock.</dd>
 <dt>Volume</dt><dd>"2.5x volume" means two and a half times its 50-day average.</dd>
 <dt>Strength and thrust</dt><dd>The stock against the average S&amp;P 500 stock (RSP). 100 means its best level of the month. Thrust leans on the last week, so it turns first.</dd>
 <dt>Stretch</dt><dd>How many normal daily moves the price sits above its 50-day line. Jeff Sun's marks: 4 = no new buys, 7 = start selling, 10 = very stretched. The three dotted lines are those prices.</dd>

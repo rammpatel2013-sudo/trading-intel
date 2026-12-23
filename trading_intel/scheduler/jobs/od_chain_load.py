@@ -174,6 +174,10 @@ def main(argv: list[str] | None = None) -> int:
             if not is_trading_session(d):
                 continue
             print(load_day(s, d, syms))
+    if not a.all and days and is_trading_session(days[0]):
+        from trading_intel.scheduler.jobs.house_vol import hook   # 2026-12-22: IV / skew owner for SPX, SPY, QQQ + big seven
+
+        hook("early", days[0])
     return 0
 
 

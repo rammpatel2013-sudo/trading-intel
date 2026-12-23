@@ -19,6 +19,7 @@ which parts we have no data for.
 2026-12-21 (Mithil "vwap ... on daily and 4 hr to find stock for swing trade ... for all stock, just like stock NOW"):   swing NOW  (any
 case, either order) = the live VWAP tile for that stock: daily + 4-hour bars pulled from FMP, current price
 (scripts/stock_vwap.py). The word  swing  alone lists last night's VWAP swing names.
+2026-12-22: the word  stages  = the three stage cards (strength, direction, boxes) from last night's stage scan.
 Never posts anything unless asked. No Convex calls, no DB writes, no new table.
 """
 # ruff: noqa: E501, ANN401
@@ -45,6 +46,7 @@ DATA = Path(os.environ.get("STOCK_FEED_DIR") or HERE / "cvxmap" / "data" / "stoc
 OUT = REPO / "reports" / "discord_bot"
 PAGE = os.environ.get("STOCK_PAGE_BASE", "http://cvxmap-serve:8899").rstrip("/")
 PLAIN = re.compile(r"^([A-Z]{1,5}(?:\.[A-Z])?)$")
+STAGES = re.compile(r"^(?:\$|!s\s+)?stages$", re.I)
 SWING = re.compile(r"^(?:\$|!s\s+)?swing$", re.I)
 _T = r"\$?([A-Za-z]{1,5}(?:[.\-][A-Za-z])?)"
 SWING_ONE = re.compile(rf"^(\$|!s\s+)?(?:swing\s+{_T}|{_T}\s+swing)$", re.I)
@@ -83,6 +85,12 @@ def wants_list(text: str, channel_name: str, home: str = "stocks") -> bool:
     """"swing" in the home channel, or "$swing" anywhere = tonight's VWAP swing list."""
     t = (text or "").strip()
     return bool(SWING.match(t)) and (t[:1] in "$!" or (channel_name or "").lower() == home.lower())
+
+
+def wants_stages(text: str, channel_name: str, home: str = "stocks") -> bool:
+    """"stages" in the home channel, or "$stages" anywhere = the three stage cards (2026-12-22)."""
+    t = (text or "").strip()
+    return bool(STAGES.match(t)) and (t[:1] in "$!" or (channel_name or "").lower() == home.lower())
 
 
 def missing_parts(d: dict[str, Any]) -> list[str]:
@@ -214,6 +222,18 @@ def swing_text() -> str:
         return "Could not read the swing list right now."
 
 
+def stage_answer() -> dict[str, Any]:
+    """The strength, direction and boxes cards from last night's stage scan. Blocking - run it in a thread."""
+    try:
+        from trading_intel.scheduler.jobs.stage_cards import with_db
+
+        r = with_db(post=False, explain=True)
+    except Exception as exc:  # noqa: BLE001 - the bot must stay up
+        print(f"bot.stages_failed {type(exc).__name__}: {str(exc)[:160]}", flush=True)
+        r = {}
+    return {"text": r.get("text") or "The stage scan is missing or old right now.", "pngs": r.get("pngs") or []}
+
+
 def make_card(sym: str) -> dict[str, Any]:
     """The options part of a reply: {'text', 'pngs' (list of Path)}. Blocking - run it in a thread."""
     t0 = time.time()
@@ -271,6 +291,12 @@ def main() -> int:
         if wants_list(msg.content, getattr(msg.channel, "name", ""), home):
             if not users or msg.author.id in users:
                 await msg.reply(await asyncio.to_thread(swing_text), mention_author=False)
+            return
+        if wants_stages(msg.content, getattr(msg.channel, "name", ""), home):
+            if not users or msg.author.id in users:
+                async with busy, msg.channel.typing():
+                    res = await asyncio.to_thread(stage_answer)
+                await msg.reply(res["text"][:1900], files=[discord.File(str(x)) for x in res["pngs"]], mention_author=False)
             return
         live = swing_ticker(msg.content, getattr(msg.channel, "name", ""), home)
         if live:

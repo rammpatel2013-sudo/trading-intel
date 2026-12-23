@@ -51,6 +51,13 @@ the test cockpit (:8898) behind an Old/New toggle first.
   interpolation; never extrapolates; nearest within 7 days labelled "near"; term points outside 2–200% or 2.5× off
   the median term IV are dropped). The 08:35 vendor book has broken IVs on some expiries: callers on that book use
   our own IVs from the quote mids (`market.clean_iv.book_fix`, as `get_walls` does).
+- **D21 implied vol and skew of a finished day** (2026-12-22) — one calculation `trading_intel/vol/house_vol.py`, one chain
+  reader `trading_intel/vol/house_chain.py`, one owner `compass_daily`. Our IV is solved from the closing bid / ask on the
+  parity forward, out-of-the-money side only; the vendor's IV column is never read. Skew = 25-delta put IV minus
+  25-delta call IV. 30 / 60 / 90 days are read between the two expiries around the date, never from a nearer expiry;
+  otherwise the number is blank and `vol_why` says why. Source order: optionsdata prices → Convex prices → chain bank with
+  the call / put gap taken out. `iv_tenor_snapshots`, `vol_surface_cm`, `skew_snapshots`, `vol_richness`, the index-skew row
+  and `oi_chain_daily.atm_iv_30d` all read it. Live 0DTE IV on the cockpit is separate and unchanged.
 - **D9 realized vol** — `realized_vol(closes, n)`: sample stdev of log returns × √252, decimal.
 - **D10 books** — `book_expiries(expiries, asof, book)`: `0dte`, `next`, `week` (through this week's last trading
   day; on that day it equals 0dte — show one line), `month` (through the monthly expiry), `all`.
@@ -70,6 +77,13 @@ the test cockpit (:8898) behind an Old/New toggle first.
   `scripts/cvxmap/price_feed.py` (vendor → database → page): `bars_1m` source `price_feed`, `price_source_age`,
   `compass_daily` px_*, page file `data/price.json`. Readers use `prices.price(session, symbol, name)`.
   D11's old "Convex underlying first" order is replaced by the freshest fresh source (to confirm with Mithil).
+- **D18c one close** (2026-12-22, Mithil "one close, one live, one open, one ATH, one low") — `equity_bars` is the only
+  home of a daily close. The price owner writes the index closes from 5 minutes after the bell (`jobs/index_close`,
+  `close_src` set = provisional), the official bar replaces them. Read one with `prices.close_of(session, symbol, day)`
+  or `prices.latest_close(session, symbol)`: value + day + final / provisional, or **None + the reason** when that
+  day's close is not stored; never the newest older row. `tests/market/test_one_price.py` fails when a new file picks
+  its own close or fetches its own daily prices. **ATH / ATL** = highest / lowest intraday price ever; **ATH close /
+  ATL close** = highest / lowest closing price (columns come with ship 3).
 - **D18b one 1-minute bar** (2026-12-13) — `prices.minute_bars(session, symbol(s), start, end)` is THE reader of
   `bars_1m`: one bar per symbol-minute. Price from the first source in `BAR_PRICE_ORDER` (schwab → price_feed → od →
   fmp → cvforge_mas → schwab_quote; Mithil 12/13: "schwab first, optiondata second, fmp third and cvforge 4th"), volume

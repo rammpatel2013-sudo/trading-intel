@@ -50,7 +50,6 @@ from trading_intel.errors import ComputationError
 from trading_intel.greeks.surface import build_delta_surface
 from trading_intel.memory.models import (
     IndexSkewDaily,
-    OiChainEod,
     QuoteDaily,
     VixData,
     VixOptionsChain,
@@ -125,33 +124,11 @@ _UPDATE_COLS = (
 # ── Stored-data readers ────────────────────────────────────────────────
 
 
-def _latest_chain_for(session: Session, symbol: str) -> pd.DataFrame | None:
-    ts = session.execute(
-        select(OiChainEod.ts)
-        .where(OiChainEod.symbol == symbol, OiChainEod.source.like("convex%"))
-        .order_by(OiChainEod.ts.desc())
-        .limit(1)
-    ).scalar_one_or_none()
-    if ts is None:
-        return None
-    rows = session.execute(
-        select(OiChainEod.cp, OiChainEod.iv, OiChainEod.delta, OiChainEod.expiry).where(
-            OiChainEod.symbol == symbol,
-            OiChainEod.source.like("convex%"),
-            OiChainEod.ts == ts,
-            OiChainEod.iv.is_not(None),
-        )
-    ).all()
-    if not rows:
-        return None
-    df = pd.DataFrame(rows, columns=["cp", "iv", "delta", "expiry"]).dropna(
-        subset=["iv", "expiry"]
-    )
-    if df.empty:
-        return None
-    df["opt_kind"] = df["cp"]
-    df["expiration"] = pd.to_datetime(df["expiry"])
-    return df
+def _latest_chain_for(session: Session, symbol: str, day: date) -> pd.DataFrame | None:
+    """``day``'s closing chain with our own IV and delta (2026-12-22; was the newest chain and the vendor's IV)."""
+    from trading_intel.vol.house_chain import solved_chain
+
+    return solved_chain(session, symbol, day)
 
 
 def _todays_vix_chain(session: Session, *, as_of: date) -> pd.DataFrame:
@@ -285,14 +262,22 @@ def _spx_delta_surface(session: Session, *, as_of: date):
     proxies (``vol.nations_dex``) so we only build the surface once per row.
     """
     for sym in (SPX_PROXY_SYMBOL, SPY_PROXY_SYMBOL):
-        chain = _latest_chain_for(session, sym)
+        chain = _latest_chain_for(session, sym, as_of)
         if chain is None:
             continue
         try:
-            return build_delta_surface(chain, ref=as_of)
+            return build_delta_surface(chain, n_expiries=80, ref=as_of)   # all: 3 = the next few days, not 30
         except ComputationError:
             continue
     return None
+
+
+def _owner_rr(session: Session, day: date) -> float | None:
+    """SPX 30-day 25-delta skew from THE owner (compass_daily, jobs/house_vol.py)."""
+    from trading_intel.memory.models_compass import CompassDaily as CD
+
+    v = session.execute(select(CD.skew25).where(CD.symbol == "SPX", CD.date == day, CD.skew_src == "own")).scalar()
+    return float(v) if v is not None else None
 
 
 def _spx_rr_30d(session: Session, *, as_of: date) -> float | None:
@@ -436,9 +421,7 @@ def build_row(
     # Build the SPX delta surface once; the 25Δ RR and Nations CallDex/PutDex
     # /RiskDex proxies all read off it.
     surface = _spx_delta_surface(session, as_of=as_of)
-    spx_rr = (
-        risk_reversal(surface, delta=25.0, horizon_dte=30) if surface is not None else None
-    )
+    spx_rr = _owner_rr(session, as_of)
     if spx_rr is None:
         spx_rr = _cm_rr_for(session, as_of)
     calldex_p, putdex_p, riskdex_p = (

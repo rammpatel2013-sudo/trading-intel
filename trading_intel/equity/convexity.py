@@ -38,7 +38,7 @@ import numpy as np
 BUCKETS = ("cheap_up", "cheap_down", "rich_sell", "avoid")
 LABEL = {"cheap_up": "Cheap upside", "cheap_down": "Cheap downside", "rich_sell": "Rich premium",
          "avoid": "Avoid selling"}
-REAL_IV = ("cvforge_bank", "convex_eod")
+REAL_IV = ("own_od", "own_cvx", "cvforge_bank", "convex_eod")
 HORIZONS = (5, 10, 20)
 BASE_RATE = {"cheap_up": 0.317, "cheap_down": 0.317, "rich_sell": 0.841, "avoid": 0.317}
 EARN_DAYS, MIN_PREM, TOP_N = 25, 5e5, 15

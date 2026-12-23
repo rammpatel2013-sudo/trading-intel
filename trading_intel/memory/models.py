@@ -326,6 +326,23 @@ class DataSource(Base):
     ingested_at: Mapped[datetime | None] = mapped_column(DateTime)       # eastern_now()
 
 
+class SourceCheck(Base):
+    """One line per nightly check of one source against another (0121, 2026-12-22; Mithil: "We can use Schwab to verify
+    trust"). ``value`` against ``limit_value`` -> status ok / off / not checked. Written ONLY by jobs/source_check.py."""
+
+    __tablename__ = "source_checks"
+
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    check_name: Mapped[str] = mapped_column(String(40), primary_key=True)
+    source: Mapped[str] = mapped_column(String(60), nullable=False)
+    value: Mapped[float | None] = mapped_column(Float)
+    limit_value: Mapped[float | None] = mapped_column(Float)
+    n: Mapped[int | None] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(12), nullable=False)
+    note: Mapped[str | None] = mapped_column(String(300))
+    ingested_at: Mapped[datetime | None] = mapped_column(DateTime)       # eastern_now()
+
+
 class OdChainSnap(Base):
     """The live optionsdata.ai near chain every 15 minutes (2026-12-12, Mithil: "we are collecting more data, specifically
     OI chain" + "database is key"). One row per pull stamp x symbol x root x expiry x strike, call and put side by side,

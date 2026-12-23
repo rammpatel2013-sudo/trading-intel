@@ -182,7 +182,7 @@ def _bank(session: Session, day: date) -> pd.DataFrame:
             last[t.date()] = t
     if not last:
         return pd.DataFrame()
-    cols = ["symbol", "ts", "spot", "iv30", "iv90", "ts_30_90", "skew25_30", "gex_total", "gex_flip",
+    cols = ["symbol", "ts", "spot", "iv30", "iv90", "ts_30_90", "skew25_30", "put25_30", "call25_30", "gex_total", "gex_flip",
             "call_premium_usd", "put_premium_usd", "iv60", "skew25_60", "call_volume", "put_volume", "call_oi",
             "put_oi"]
     rows = session.execute(select(*[getattr(GreeksSnapshot, c) for c in cols])
@@ -220,6 +220,56 @@ def merge_hist(bank_by: dict[str, pd.DataFrame], hist: pd.DataFrame) -> dict[str
             m = pd.concat([b, h], ignore_index=True)
         else:
             m = h.copy()
+        out[s] = m.sort_values("date").reset_index(drop=True)
+    return out
+
+
+def _own_vol(session: Session, day: date) -> pd.DataFrame:
+    """2026-12-22: the owner's own rows (skew_src 'own', jobs/house_vol.py) up to and including ``day``."""
+    from trading_intel.memory.models_compass import CompassDaily as CD
+
+    cols = ["symbol", "date", "iv30", "skew25", "iv60", "skew25_60", "iv90", "ts_30_90", "put25_30", "call25_30", "iv_src",
+            "vol_why"]
+    try:
+        rows = session.execute(select(*[getattr(CD, c) for c in cols]).where(
+            CD.skew_src == "own", CD.date <= day, CD.date >= day - timedelta(days=400))).all()
+    except Exception:  # noqa: BLE001 - schema before 0121
+        session.rollback()
+        rows = []
+    return pd.DataFrame(rows, columns=cols).rename(columns={"skew25": "skew25_30"})
+
+
+def overlay_own(bank_by: dict[str, pd.DataFrame], own: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    """Our own IV / skew (solved from prices) wins over the bank's on every date it exists; the bank's gamma, premium and
+    volume columns stay. One series per name, so ranks and charts never mix two numbers for one day. Pure (tested)."""
+    if own is None or own.empty:
+        return bank_by
+    vals = ["iv30", "skew25_30", "iv60", "skew25_60", "iv90", "ts_30_90", "put25_30", "call25_30"]
+    out = dict(bank_by)
+    for s, o in own.groupby("symbol"):
+        b = out.get(s)
+        o = o.set_index("date")[[*vals, "iv_src", "vol_why"]]
+        if b is None or not len(b):
+            m = o.reset_index()
+            for c in ("gex_total", "gex_flip", "call_premium_usd", "put_premium_usd", "call_volume", "put_volume",
+                      "call_oi", "put_oi", "spot"):
+                m[c] = np.nan
+        else:
+            m = b.set_index("date")
+            m = m.reindex(m.index.union(o.index))
+            for c in [*vals, "iv_src", "vol_why"]:
+                if c not in m:
+                    m[c] = None if c in ("iv_src", "vol_why") else np.nan
+                if c in vals:
+                    m[c] = pd.to_numeric(m[c], errors="coerce").astype(float)
+                    m.loc[o.index, c] = pd.to_numeric(o[c], errors="coerce").astype(float)
+                else:
+                    m[c] = m[c].astype(object)
+                    m.loc[o.index, c] = o[c].astype(object)
+            m = m.reset_index().rename(columns={"index": "date"})
+        for c in vals:
+            m[c] = pd.to_numeric(m[c], errors="coerce")
+        m["symbol"] = s
         out[s] = m.sort_values("date").reset_index(drop=True)
     return out
 
@@ -265,7 +315,7 @@ def _auctions(session: Session, day: date) -> dict[str, list[dict]]:
 
 def _bank_walls(session: Session, day: date, syms: list[str] | None = None) -> dict[str, dict]:
     """Call / put wall from the bank's last chain of the day - THE shared definition (greeks/wall_def.py): expiries
-    within 45 days, matched call/put OI out, call wall at or above spot and put wall at or below it."""
+    within 60 days (2026-12-22: was 45 here and 60 in the owner wall_levels), matched call/put OI out, call wall at or above spot and put wall at or below it."""
     from trading_intel.greeks import wall_def
     from trading_intel.memory.models import GreeksChain
 
@@ -277,7 +327,7 @@ def _bank_walls(session: Session, day: date, syms: list[str] | None = None) -> d
     q = (select(GreeksChain.symbol, GreeksChain.root, GreeksChain.cp, GreeksChain.strike, GreeksChain.expiry,
                 func.sum(GreeksChain.gxoi), func.sum(GreeksChain.oi), func.max(GreeksChain.spot),
                 func.sum(GreeksChain.volume))
-         .where(GreeksChain.source == BANK_SOURCE, GreeksChain.ts == last, GreeksChain.expiry <= day + timedelta(days=45))
+         .where(GreeksChain.source == BANK_SOURCE, GreeksChain.ts == last, GreeksChain.expiry <= day + timedelta(days=60))
          .group_by(GreeksChain.symbol, GreeksChain.root, GreeksChain.cp, GreeksChain.strike, GreeksChain.expiry))
     if syms:
         q = q.where(GreeksChain.symbol.in_(syms))
@@ -317,8 +367,9 @@ def name_row(sym: str, day: date, bars: pd.DataFrame | None, bank: pd.DataFrame 
                "hv10": C.hv(c, 10), "hv30": C.hv(c, 30), "bb_pctb": C.bollinger_pctb(c)}
     # implied vol: the bank once it has 20 sessions, else Convex EOD ATM IV (cleaned), else realized
     ivs, src = None, None
-    if bank is not None and len(bank) and bank["iv30"].notna().sum() >= C.MIN_RANK_OBS:
-        ivs, src = bank.set_index("date")["iv30"].dropna(), BANK_SOURCE
+    own_src = _own_src(bank, day)
+    if bank is not None and len(bank) and (own_src or bank["iv30"].notna().sum() >= C.MIN_RANK_OBS):
+        ivs, src = bank.set_index("date")["iv30"].dropna(), own_src or BANK_SOURCE
     elif cvx is not None and len(cvx) and cvx["iv"].notna().sum() >= 3:
         ivs, src = C.clean_iv(cvx.set_index("date")["iv"].dropna()), "convex_eod"
     elif bank is not None and len(bank) and bank["iv30"].notna().any():
@@ -341,7 +392,7 @@ def name_row(sym: str, day: date, bars: pd.DataFrame | None, bank: pd.DataFrame 
         t = b.iloc[-1] if b["date"].iloc[-1] == day else None
         if t is not None:
             r.update(ts_30_90=_f(t["ts_30_90"]), skew25=_f(t["skew25_30"]), gex=_f(t["gex_total"]),
-                     gex_flip=_f(t["gex_flip"]))
+                     gex_flip=_f(t["gex_flip"]), **{c: _f(t.get(c)) for c in ("iv90", "put25_30", "call25_30")})
             cp, pp = _f(t["call_premium_usd"]) or 0.0, _f(t["put_premium_usd"]) or 0.0
             r["prem_usd"] = cp + pp
             r["call_share"] = cp / (cp + pp) if cp + pp > 0 else None
@@ -369,6 +420,14 @@ def name_row(sym: str, day: date, bars: pd.DataFrame | None, bank: pd.DataFrame 
         r["balance3"] = C.balance(auc)
     r["flags"] = C.flags(r)
     return r
+
+
+def _own_src(bank: pd.DataFrame | None, day: date) -> str | None:
+    """'own_od' / 'own_cvx' when today's IV is our own (jobs/house_vol.py), else None."""
+    if bank is None or not len(bank) or "iv_src" not in bank:
+        return None
+    x = bank.loc[bank["date"] == day, "iv_src"]
+    return str(x.iloc[-1]) if len(x) and isinstance(x.iloc[-1], str) else None
 
 
 def skew_read(b: pd.DataFrame, t: pd.Series, iv30: float | None) -> dict:
@@ -402,7 +461,7 @@ def panel(sym: str, row: dict, bars: pd.DataFrame, bank: pd.DataFrame | None, cv
     hv10, hv30, hv20 = _roll_hv(c, 10), _roll_hv(c, 30), _roll_hv(c, 20)
     dates = b["date"].tolist()
     iv = pd.Series(index=dates, dtype=float)
-    if row.get("iv_src") == BANK_SOURCE and bank is not None and len(bank):
+    if str(row.get("iv_src")).startswith((BANK_SOURCE, "own_")) and bank is not None and len(bank):
         iv = bank.set_index("date")["iv30"].reindex(dates)
     elif cvx is not None and len(cvx):
         iv = C.clean_iv(cvx.set_index("date")["iv"].dropna()).reindex(dates)
@@ -555,6 +614,7 @@ def build(session: Session, day: date, out_dir: Path | None = None) -> dict:
     bank = _bank(session, day)
     bank_by = {s: g.sort_values("date").reset_index(drop=True) for s, g in bank.groupby("symbol")} if len(bank) else {}
     bank_by = merge_hist(bank_by, _skew_hist(session, day))   # 0088: 1-year skew / IV history for the ranks
+    bank_by = overlay_own(bank_by, _own_vol(session, day))    # 2026-12-22: our own IV / skew first
     cvx = _convex_eod(session, day)
     cvx_by = {s: g.sort_values("date").reset_index(drop=True) for s, g in cvx.groupby("symbol")} if len(cvx) else {}
     fin = _finra(session, syms, day)
@@ -573,11 +633,12 @@ def build(session: Session, day: date, out_dir: Path | None = None) -> dict:
     db_rows = [{"symbol": r["symbol"], "date": day, "grp": r["grp"], "iv_src": r.get("iv_src"),
                 "flags": ",".join(r["flags"])[:400], "computed_at": stamp, "dv_rank": r.get("dv_rank"),
                 "dv_days": r.get("dv_days"), "dv_last_comp": r.get("dv_last_comp"),
-                "skew_src": "bank" if r.get("skew25") is not None else None,
+                "skew_src": ("own" if str(r.get("iv_src")).startswith("own_") else
+                             "bank" if r.get("skew25") is not None else None),
                 **{k: _f(r.get(k)) for k in COMPASS_FLOATS}} for r in rows]
     # 0088: a name with no bank skew that day must not blank the one-time history's skew / IV60 on a re-run of a
     # past day - those rows go in their own batch without the skew columns
-    keep_hist = ("skew25", "skew25_60", "iv60", "skew_src")
+    keep_hist = ("skew25", "skew25_60", "iv60", "skew_src", "put25_30", "call25_30")
     with_sk = [x for x in db_rows if x.get("skew25") is not None]
     no_sk = [{k: v for k, v in x.items() if k not in keep_hist} for x in db_rows if x.get("skew25") is None]
     upsert(session, CompassDaily, with_sk, ["symbol", "date"])
@@ -652,7 +713,7 @@ def build(session: Session, day: date, out_dir: Path | None = None) -> dict:
     # convexity score (a numpy float) reached this dict)
     names = {r["symbol"]: {k: (_r(v, 4) if isinstance(v, float) else v) for k in keep
                            if not _blank(v := _plain(r.get(k)))} for r in rows}
-    cov = {"names": len(rows), "bank_iv": sum(1 for r in rows if r.get("iv_src") == BANK_SOURCE),
+    cov = {"names": len(rows), "own_iv": sum(1 for r in rows if str(r.get("iv_src")).startswith("own_")), "bank_iv": sum(1 for r in rows if r.get("iv_src") == BANK_SOURCE),
            "convex_iv": sum(1 for r in rows if r.get("iv_src") == "convex_eod"),
            "iv_rank": sum(1 for r in rows if r.get("iv_rank") is not None),
            "dark": sum(1 for r in rows if r.get("dark_ratio") is not None),

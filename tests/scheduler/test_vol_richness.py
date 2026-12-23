@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
 import numpy as np
 import pytest
@@ -18,10 +18,11 @@ from trading_intel.memory.models import (
     VixData,
     VolRichness,
 )
+from trading_intel.memory.models_compass import CompassDaily
 from trading_intel.scheduler.jobs.vol_richness import _upsert, build_rows
 
 _AS_OF = date(2026, 5, 26)
-_TABLES = (Ticker, OiChainEod, QuoteDaily, VixData, VolRichness)
+_TABLES = (Ticker, OiChainEod, QuoteDaily, VixData, VolRichness, CompassDaily)
 
 
 def _settings(**kw) -> Settings:
@@ -44,22 +45,9 @@ def session() -> Session:
         yield s
 
 
-def _seed_chain(session: Session, *, ts: datetime) -> None:
-    """Two expiries (~30d, ~60d), 5 strikes/side, put IV > call IV (positive skew)."""
-    specs = [
-        (date(2026, 6, 25), 0.20, 0.22),  # 30 DTE: call iv / put iv
-        (date(2026, 7, 25), 0.21, 0.23),  # 60 DTE
-    ]
-    for exp, civ, piv in specs:
-        for _strike, d in ((4800, 0.50), (4900, 0.40), (5000, 0.30), (5100, 0.20), (5200, 0.10)):
-            session.add(OiChainEod(
-                symbol="SPX", ts=ts, expiry=exp, strike=float(_strike), cp="C",
-                source="convex_eod", iv=civ, delta=d,
-            ))
-            session.add(OiChainEod(
-                symbol="SPX", ts=ts, expiry=exp, strike=float(_strike), cp="P",
-                source="convex_eod", iv=piv, delta=-d,
-            ))
+def _seed_owner(session: Session, *, day: date, iv30: float = 0.21, iv60: float = 0.22) -> None:
+    """THE owner's row (compass_daily) - the only place this job may read IV and skew from (2026-12-22)."""
+    session.add(CompassDaily(symbol="SPX", date=day, iv30=iv30, iv60=iv60, skew25=0.02, skew25_60=0.03, skew_src="own"))
 
 
 def _seed_closes(session: Session, *, n: int = 150, seed: int = 3) -> None:
@@ -76,7 +64,7 @@ def _seed_closes(session: Session, *, n: int = 150, seed: int = 3) -> None:
 
 def _seed_base(session: Session, *, vix: float = 16.0) -> None:
     session.add(Ticker(symbol="SPX"))
-    _seed_chain(session, ts=datetime(2026, 5, 26))
+    _seed_owner(session, day=_AS_OF)
     _seed_closes(session)
     session.add(VixData(date=date(2026, 5, 22), vix=vix))
     session.commit()
@@ -88,8 +76,8 @@ def test_build_rows_cold_start(session: Session):
 
     by_h = {r["horizon_dte"]: r for r in rows}
     assert set(by_h) == {30, 60}
-    assert by_h[30]["iv_atm"] == pytest.approx(0.21, abs=0.01)
-    assert by_h[60]["iv_atm"] == pytest.approx(0.22, abs=0.01)
+    assert by_h[30]["iv_atm"] == pytest.approx(0.21)
+    assert by_h[60]["iv_atm"] == pytest.approx(0.22)
     # per-name calendar slope iv60 - iv30, shared across both rows.
     assert by_h[30]["term_slope"] == pytest.approx(by_h[60]["term_slope"])
     assert by_h[30]["term_slope"] == pytest.approx(0.01, abs=0.01)
@@ -113,8 +101,9 @@ def test_build_rows_warm_history_and_gate(session: Session):
     for i in range(30):
         session.add(VolRichness(
             symbol="SPX", ts=_AS_OF - timedelta(days=i + 1), horizon_dte=30,
-            iv_atm=0.12 + 0.0005 * i, fcst_rv=0.12, vrp_pts=-0.02 + 0.0003 * i,
+            iv_atm=0.90, fcst_rv=0.20, vrp_pts=0.70,       # this table's OLD iv is junk and must not count
         ))
+        _seed_owner(session, day=_AS_OF - timedelta(days=i + 1), iv30=0.12 + 0.0005 * i)
     session.commit()
 
     rows = build_rows(session, _settings(), as_of=_AS_OF, symbols=["SPX"])
@@ -124,6 +113,15 @@ def test_build_rows_warm_history_and_gate(session: Session):
     assert r30["regime_zone"] == "high"
     # rich short-vol read in a stress regime → gated OFF.
     assert "GATED OFF" in r30["label"]
+
+
+def test_no_row_when_today_is_not_stored(session: Session):
+    """Before 12/22 the newest chain (yesterday's) was filed under today."""
+    session.add(Ticker(symbol="SPX"))
+    _seed_owner(session, day=_AS_OF - timedelta(days=1))
+    _seed_closes(session)
+    session.commit()
+    assert build_rows(session, _settings(), as_of=_AS_OF, symbols=["SPX"]) == []
 
 
 def test_build_rows_skips_symbol_without_chain(session: Session):

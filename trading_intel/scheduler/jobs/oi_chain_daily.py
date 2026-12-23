@@ -121,12 +121,15 @@ INSERT INTO oi_chain_daily (
 SELECT a.symbol, a.d, a.source, s.close, a.call_oi, a.put_oi, a.call_volume,
        a.put_volume, a.call_oi_change, a.put_oi_change,
        coalesce(a.call_gxoi, 0) - coalesce(a.put_gxoi, 0), a.call_gxoi, a.put_gxoi,
-       a.net_dxoi, a.net_vxoi, wc.strike, wc.g, wp.strike, wp.g, atm.iv, a.n_contracts
+       a.net_dxoi, a.net_vxoi, wc.strike, wc.g, wp.strike, wp.g, coalesce(own.iv30, atm.iv), a.n_contracts
 FROM agg a
 LEFT JOIN spot s ON s.symbol = a.symbol AND s.d = a.d
 LEFT JOIN walls wc ON wc.symbol = a.symbol AND wc.d = a.d AND wc.cp = 'C'
 LEFT JOIN walls wp ON wp.symbol = a.symbol AND wp.d = a.d AND wp.cp = 'P'
 LEFT JOIN atm ON atm.symbol = a.symbol AND atm.d = a.d
+-- 2026-12-22: the 30-day IV is the owner's; this job's own read of one vendor contract (SPY 12/22: 58.9%, real 13.7%)
+-- only fills names the owner does not have
+LEFT JOIN compass_daily own ON own.symbol = a.symbol AND own.date = a.d AND own.iv_src IN ('own_od', 'own_cvx', 'cvforge_bank')
 ON CONFLICT ON CONSTRAINT uq_oi_chain_daily DO UPDATE SET
     source = EXCLUDED.source, spot = EXCLUDED.spot,
     call_oi = EXCLUDED.call_oi, put_oi = EXCLUDED.put_oi,
@@ -156,4 +159,5 @@ def run(session: Session, *, since: date | None = None) -> int:
 if __name__ == "__main__":  # pragma: no cover
     s = get_settings()
     with make_session_factory(s)() as sess:
-        run(sess, since=date(2000, 1, 1) if "--all" in sys.argv else None)
+        given = [a.split("=", 1)[1] for a in sys.argv if a.startswith("--since=")]
+        run(sess, since=date.fromisoformat(given[0]) if given else date(2000, 1, 1) if "--all" in sys.argv else None)
