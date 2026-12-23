@@ -23,6 +23,8 @@ Names (all Eastern; "session" = one trading day ``d``):
   night_high/low  futures 18:00 the evening before -> 09:30 (cash index = futures minus the futures-cash gap)
   pre_high/low    04:00 -> 09:30 (SPY, QQQ, stocks)
   day_high/low    night + RTH = 18:00 the evening before -> the close  [Mithil "yes" 16:06]
+  post_high/low   the close -> 20:00 (stocks / ETFs; 2026-12-23, jobs/price_marks)
+  ath / atl       highest / lowest regular-session price on record; ath_close / atl_close = of the daily closes
 """
 
 from __future__ import annotations
@@ -37,12 +39,15 @@ from trading_intel.timeutils import session_close
 NAMES: tuple[str, ...] = (
     "live", "calculated_live", "last_pull", "last_close", "todays_close", "open",
     "rth_high", "rth_low", "night_high", "night_low", "pre_high", "pre_low", "day_high", "day_low",
+    "post_high", "post_low", "ath", "ath_close", "atl", "atl_close",
 )
 LABELS: dict[str, str] = {
     "live": "Live price", "calculated_live": "Calculated live price", "last_pull": "Last pull price",
     "last_close": "Last close", "todays_close": "Today's close", "open": "Open",
     "rth_high": "RTH high", "rth_low": "RTH low", "night_high": "Night high", "night_low": "Night low",
     "pre_high": "Pre-market high", "pre_low": "Pre-market low", "day_high": "Day high", "day_low": "Day low",
+    "post_high": "After-hours high", "post_low": "After-hours low", "ath": "All-time high",
+    "ath_close": "All-time high close", "atl": "All-time low", "atl_close": "All-time low close",
 }
 STALE_S = 120.0                       # D11: a live price older than 2 minutes is stale
 SOURCE_ORDER = ("schwab", "cvforge", "od")   # tie-break only; the freshest fresh source wins
@@ -266,6 +271,8 @@ def latest_close(session: Any, symbol: str, now: datetime | None = None) -> dict
 # ── database readers (the one way tools and jobs read a named price) ─────────────────────────────────────
 PX_COLUMNS = {f"px_{n}": n for n in ("open", "rth_high", "rth_low", "night_high", "night_low", "pre_high",
                                      "pre_low", "day_high", "day_low")}
+RECORD_COLUMNS = {f"px_{n}": n for n in ("post_high", "post_low", "ath", "ath_close", "atl", "atl_close")}
+BAR_COLUMNS = {"open": "open", "rth_high": "high", "rth_low": "low"}   # their owner for a stock is the daily bar
 
 
 def price(session: Any, symbol: str, name: str, *, day: date | None = None) -> dict[str, Any]:
@@ -319,15 +326,45 @@ def price(session: Any, symbol: str, name: str, *, day: date | None = None) -> d
         if row:
             out.update(value=row.close, source="equity_bars", at=row.date)
         return out
-    col = next(c for c, n in PX_COLUMNS.items() if n == name)
+    col = next(c for c, n in {**PX_COLUMNS, **RECORD_COLUMNS}.items() if n == name)
     q = select(CompassDaily.date, getattr(CompassDaily, col)).where(
         CompassDaily.symbol == sym, getattr(CompassDaily, col).isnot(None))
     if day is not None:
         q = q.where(CompassDaily.date == day)
     row = session.execute(q.order_by(CompassDaily.date.desc()).limit(1)).first()
+    if name in BAR_COLUMNS and (row is None or day is None):       # 2026-12-23: px_open .. exist for ~9 names only
+        c = getattr(EquityBar, BAR_COLUMNS[name])
+        b = select(EquityBar.date, c).where(EquityBar.symbol == sym, c.is_not(None))
+        b = b.where(EquityBar.date == day) if day is not None else b
+        bar = session.execute(b.order_by(EquityBar.date.desc()).limit(1)).first()
+        if bar and (row is None or bar[0] > row[0]):
+            out.update(value=float(bar[1]), source="equity_bars", at=bar[0])
+            return out
     if row:
         out.update(value=row[1], source="compass_daily", at=row[0])
+        if name in ("ath", "ath_close", "atl", "atl_close"):
+            on, since = session.execute(select(getattr(CompassDaily, f"{col}_on"), CompassDaily.px_hist_from).where(
+                CompassDaily.symbol == sym, CompassDaily.date == row[0])).one()
+            out.update(on=on, since=since)
     return out
+
+
+def day_card(session: Any, symbol: str, day: date | None = None) -> dict[str, Any]:
+    """Every stored price of one stock for one session, each from its one owner. A blank carries its reason."""
+    from sqlalchemy import select
+
+    from trading_intel.memory.models_compass import CompassDaily
+
+    day = day or finished_session()
+    names = ("open", "rth_high", "rth_low", "pre_high", "pre_low", "post_high", "post_low", "ath", "ath_close", "atl",
+             "atl_close")
+    got = {n: price(session, symbol, n, day=day) for n in names}
+    ext = session.execute(select(CompassDaily.px_ext_src).where(
+        CompassDaily.symbol == symbol.upper(), CompassDaily.date == day)).scalar()
+    for n, g in got.items():
+        if g["value"] is None:
+            g["why"] = ("nobody traded then" if ext else "not pulled yet") if n[:3] in ("pre", "pos") else "not stored"
+    return {"symbol": symbol.upper(), "day": day, "close": close_of(session, symbol, day), **got, "ext_final": ext is not None}
 
 
 # ===================================================================== one reader for 1-minute bars (2026-12-13)

@@ -18,7 +18,8 @@ VENDOR = re.compile(r"historical-price-eod|\.daily_history\(|fmp\(\s*[\"']quote[
 OWNERS = {"trading_intel/market/prices.py", "trading_intel/scheduler/jobs/index_close.py",
           "trading_intel/scheduler/jobs/quotes_daily.py", "trading_intel/clients/fmp_prices.py", "trading_intel/clients/prices.py",
           "trading_intel/clients/__init__.py", "scripts/cvxmap/price_feed.py",
-          "trading_intel/scheduler/jobs/foundation_heal.py"}      # repairs the table itself, picks no price
+          "trading_intel/scheduler/jobs/foundation_heal.py",      # repairs the table itself, picks no price
+          "trading_intel/scheduler/jobs/price_marks.py"}          # carries splits back, builds the all-time records
 
 
 def _files() -> list[str]:

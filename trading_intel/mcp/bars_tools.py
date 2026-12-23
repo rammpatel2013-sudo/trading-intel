@@ -8,6 +8,7 @@ Descriptor, not a signal (rule 4).
 """
 from __future__ import annotations
 
+import json
 from datetime import date, timedelta
 from typing import Any
 
@@ -71,8 +72,24 @@ def bars(cv: Any, symbol: str, interval: str = "4hour", days: int = 30,  # noqa:
     return out
 
 
-def register(mcp: Any, settings: Any, session_factory: Any) -> None:  # noqa: ANN401, ARG001
+def register(mcp: Any, settings: Any, session_factory: Any) -> None:  # noqa: ANN401
     """Wire get_bars into the MCP server (called from server.py)."""
+
+    @mcp.tool()
+    def get_prices(symbol: str, day: str | None = None) -> dict[str, Any]:
+        """Every stored price of one stock for one session (``day`` YYYY-MM-DD, default the newest finished one), each
+        from the one table that owns it: open, close, regular high / low, pre-market high / low (04:00-09:30), after-hours
+        high / low (close-20:00), all-time high / low and highest / lowest close with the day (``on``) and how far back our
+        history goes (``since``; "all-time" means since then). A blank says why. Use this, never a price inside another
+        table. Descriptor, not a signal."""
+        from trading_intel.market.prices import day_card
+
+        try:
+            d = date.fromisoformat(day) if day else None
+        except ValueError:
+            return {"symbol": symbol.upper(), "error": "day must be YYYY-MM-DD"}
+        with session_factory() as s:
+            return json.loads(json.dumps(day_card(s, symbol.strip(), d), default=str))
 
     @mcp.tool()
     def get_bars(symbol: str, interval: str = "4hour", days: int = 30,

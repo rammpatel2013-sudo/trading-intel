@@ -5,6 +5,8 @@
     python -m trading_intel.scheduler.jobs.foundation_heal --gamma 35      closing gamma of the last 35 days without the
                                                                            contracts that expired that day
     python -m trading_intel.scheduler.jobs.foundation_heal --gate 20       market gate of the last 20 sessions
+    python -m trading_intel.scheduler.jobs.foundation_heal --stream 14     SPY / QQQ / IWM / DIA stream minutes saved one
+                                                                           field off, and those days' auction numbers
 
 Bars: only Saturday / Sunday rows go (no US or Toronto stock trades then). Each is written to a dated file first; nothing
 is deleted if that fails. The 31 stock bars of Sunday 12/06 were copies of Monday 12/07. Gamma: raw contracts
@@ -18,7 +20,7 @@ import argparse
 import gzip
 import json
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -34,7 +36,7 @@ from trading_intel.greeks.roots import plain_only
 from trading_intel.memory.models import GreeksChain, GreeksSnapshot
 from trading_intel.memory.models_compass import CompassDaily
 from trading_intel.memory.models_equity import EquityBar
-from trading_intel.timeutils import eastern_today, is_trading_session
+from trading_intel.timeutils import eastern_now, eastern_today, is_trading_session
 
 log = structlog.get_logger(__name__)
 KEEP = Path("reports/archive/equity_bars")
@@ -146,6 +148,33 @@ def heal_gate(session: Session, sessions: int) -> dict:
             "above_200": g.get("pct_above_200"), "candidates": len(r.get("candidates") or [])}
 
 
+def shifted(ts: datetime, o: float | None, c: float | None, v: float | None) -> bool:
+    """A Schwab stock bar saved one field off: open = minutes since 07:00, volume = the close."""
+    return bool(o is not None and c and v and o == (ts.hour - 7) * 60 + ts.minute and 0.9 < v / c < 1.1)
+
+
+def heal_stream(session: Session, days: int) -> dict:
+    """bars_1m rows of the stream's index ETFs saved one field off (until 2026-12-23) back in place; their volume was
+    never saved and is left blank, so the reader takes the next source's."""
+    from trading_intel.memory.models_flow import Bars1m as B
+    from trading_intel.scheduler.jobs.compass import run_auction
+
+    now = eastern_now().replace(tzinfo=None)
+    since, names = now - timedelta(days=days), ["SPY", "QQQ", "IWM", "DIA"]
+    rows = session.execute(select(B).where(B.source == "schwab", B.symbol.in_(names), B.ts >= since)).scalars()
+    seen: dict[str, int] = {}
+    for b in rows:
+        if shifted(b.ts, b.open, b.close, b.volume):
+            b.open, b.high, b.low, b.close, b.volume = b.high, b.low, b.close, b.volume, None
+            seen[b.symbol] = seen.get(b.symbol, 0) + 1
+    session.commit()
+    done = [d for i in range(days, -1, -1) if is_trading_session(d := now.date() - timedelta(days=i))
+            and (d < now.date() or now.hour >= 17)]
+    for d in done:                      # the evening's auction numbers were made from those rows
+        run_auction(session, d, names)
+    return {"rows": seen, "auction_days": len(done)}
+
+
 def check(session: Session) -> dict:
     """What the ship prints as proof."""
     from trading_intel.memory.models_equity import EquityGateDaily, EquityStage
@@ -166,6 +195,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--restore-bars", type=Path)
     ap.add_argument("--gamma", type=int, metavar="DAYS")
     ap.add_argument("--gate", type=int, metavar="SESSIONS")
+    ap.add_argument("--stream", type=int, metavar="DAYS")
     ap.add_argument("--check", action="store_true")
     a = ap.parse_args(argv)
     with make_session_factory(get_settings())() as session:
@@ -177,6 +207,8 @@ def main(argv: list[str] | None = None) -> int:
             print("foundation_heal.gamma_done", heal_gamma(session, a.gamma))
         if a.gate:
             print("foundation_heal.gate", heal_gate(session, a.gate))
+        if a.stream:
+            print("foundation_heal.stream", heal_stream(session, a.stream))
         if a.check:
             print("foundation_heal.check", check(session))
     return 0

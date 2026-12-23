@@ -113,6 +113,8 @@ WATCH: tuple[tuple[str, str, str, int, str], ...] = (
     ("close_paper_marks", "trade_date", "", 0, "close paper track"),
     ("macro_series", "date", "", 2, "macro (FRED; the rate for the greeks, D2)"),
     ("bars_15m", "ts", "", 0, "auction_read bars"),
+    ("compass_daily", "date", "px_hist_from IS NOT NULL", 0, "price_marks 20:10 (all-time records)"),
+    ("compass_daily", "date", "px_ext_src IS NOT NULL", 1, "price_marks 20:10-01:30 (pre-market and after-hours)"),
     ("futures_l1_1s", "ts", "", 0, "cvxmap-es Schwab stream"),
     ("greeks_chain", "ts", "symbol = 'SPX' AND source = 'cvforge_bank'", 0, "chain bank (cvforge_bank)"),
     ("greeks_chain", "ts", "symbol = 'SPX' AND source = 'convex_min'", 0, "minute chain bank (convex_min)"),

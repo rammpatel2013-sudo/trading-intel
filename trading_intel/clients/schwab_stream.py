@@ -37,8 +37,9 @@ L1_FIELDS = {"1": "bid", "2": "ask", "3": "last", "4": "bid_size", "5": "ask_siz
 L1_REQUEST = "0,1,2,3,4,5,8,9,10,11"
 BAR_REQUEST = "0,1,2,3,4,5,6"  # CHART_FUTURES: key, bar time ms, open, high, low, close, volume
 # 2026-12-13 (Mithil: "why we r not finding volume from schwab ... not using it to full extent"): stock / ETF 1-minute
-# bars WITH volume ride the same socket. CHART_EQUITY fields: 0 key, 1 open, 2 high, 3 low, 4 close, 5 volume,
-# 6 sequence, 7 bar time ms, 8 chart day. OPTIONAL: a refused CHART_EQUITY subscription is logged, never stops ES/NQ.
+# bars WITH volume ride the same socket. CHART_EQUITY fields: 0 key, 1 sequence (minutes since 07:00), 2 open, 3 high,
+# 4 low, 5 close, 6 volume, 7 bar time ms, 8 chart day. (2026-12-23: read one field off until today, so SPY / QQQ / IWM /
+# DIA had the minute counter as open and the close as volume; stored rows: foundation_heal --stream.) OPTIONAL: a refused CHART_EQUITY subscription is logged, never stops ES/NQ.
 EQ_BAR_REQUEST = "0,1,2,3,4,5,6,7,8"
 OPTIONAL_SERVICES = {"CHART_EQUITY"}
 
@@ -165,10 +166,10 @@ def parse_message(raw: str | bytes) -> list[dict]:
                                                        "close": c.get("5"), "volume": c.get("6")}})
             elif svc == "CHART_EQUITY":
                 ts = et_from_ms(c.get("7"))
-                if ts is not None and c.get("4") is not None:
+                if ts is not None and c.get("5") is not None:
                     out.append({"kind": "eqbar", "row": {"symbol": our_symbol(key), "ts": ts, "source": "schwab",
-                                                         "open": c.get("1"), "high": c.get("2"), "low": c.get("3"),
-                                                         "close": c.get("4"), "volume": c.get("5")}})
+                                                         "open": c.get("2"), "high": c.get("3"), "low": c.get("4"),
+                                                         "close": c.get("5"), "volume": c.get("6")}})
     if m.get("notify"):
         out.append({"kind": "notify"})
     return out

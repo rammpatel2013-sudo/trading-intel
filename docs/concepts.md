@@ -86,7 +86,15 @@ the test cockpit (:8898) behind an Old/New toggle first.
   or `prices.latest_close(session, symbol)`: value + day + final / provisional, or **None + the reason** when that
   day's close is not stored; never the newest older row. `tests/market/test_one_price.py` fails when a new file picks
   its own close or fetches its own daily prices. **ATH / ATL** = highest / lowest intraday price ever; **ATH close /
-  ATL close** = highest / lowest closing price (columns come with ship 3).
+  ATL close** = highest / lowest closing price: `compass_daily` px_ath / px_atl / px_ath_close / px_atl_close with their day
+  (`_on`), as far back as `px_hist_from`, split-adjusted, regular session only, every stock every evening (`jobs/price_marks`,
+  2026-12-23). Blank when the stock's price history is on two scales. **After-hours high / low** = the close to 20:00;
+  stocks' **pre-market high / low** (04:00-09:30) come from the same job once `px_ext_src` is set. One stock, all prices:
+  `prices.day_card` / MCP `get_prices`.
+- **D18d who owns each number** (2026-12-23, Mithil "how to audit again for every data we pull like this") —
+  `trading_intel/memory/number_owners.py` lists, for every number shown per stock, its one owner column and every other
+  column that holds it with the reason (stamp / raw / view / other / copy). `tests/test_number_owners.py` fails when a new
+  column of that kind is not listed; the copies may only get fewer. `scripts/number_audit.py NVDA` shows them side by side.
 - **D18b one 1-minute bar** (2026-12-13) — `prices.minute_bars(session, symbol(s), start, end)` is THE reader of
   `bars_1m`: one bar per symbol-minute. Price from the first source in `BAR_PRICE_ORDER` (schwab → price_feed → od →
   fmp → cvforge_mas → schwab_quote; Mithil 12/13: "schwab first, optiondata second, fmp third and cvforge 4th"), volume

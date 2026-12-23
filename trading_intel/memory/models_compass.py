@@ -134,6 +134,17 @@ PX_FLOATS = ("px_open", "px_rth_high", "px_rth_low", "px_night_high", "px_night_
              "px_day_high", "px_day_low")
 for _c in PX_FLOATS:
     setattr(CompassDaily, _c, mapped_column(_c, Float, nullable=True))
+# 2026-12-23 (0123): what was stored nowhere, for every stock. Written ONLY by jobs/price_marks (evening, started by the
+# price owner). px_post_* = the close -> 20:00. px_ext_src set = pre-market and after-hours of that day are final (the
+# vendor's 04:00-20:00 minute bars; a blank high / low then means nobody traded). px_ath .. = the records since px_hist_from,
+# split-adjusted; *_on = the day (before 2023 the Monday of the week).
+PX_REC_FLOATS = ("px_post_high", "px_post_low", "px_ath", "px_ath_close", "px_atl", "px_atl_close")
+PX_REC_DATES = ("px_ath_on", "px_ath_close_on", "px_atl_on", "px_atl_close_on", "px_hist_from")
+for _c in PX_REC_FLOATS:
+    setattr(CompassDaily, _c, mapped_column(_c, Float, nullable=True))
+for _c in PX_REC_DATES:
+    setattr(CompassDaily, _c, mapped_column(_c, Date, nullable=True))
+CompassDaily.px_ext_src = mapped_column("px_ext_src", String(12), nullable=True)
 # 2026-12-19 (0114, near-dated vanna): written ONLY by trading_intel/greeks/vanna_near.py (nightly, start of stock_feed).
 # vn_near = $bn dealer delta per +1 IV pt from contracts 1-8 days out (house VEX, naive sign, OI); vn_near_oi = $ per
 # near contract; vn_z = vs the name's own prior 15 sessions; vn_room = vn_z <= -0.85. Descriptor - NOT an up signal

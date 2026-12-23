@@ -20,6 +20,8 @@ Writes (vendor -> database first; the page file is display only):
   bars_1m (source 'price_feed')  one 1-minute OHLC bar per cash name from its live prices (volume left empty)
   price_source_age               per minute x source x name: calls ok / failed, median and max age (the delay log)
   compass_daily px_*             the day marks (open, RTH / night / pre-market / day high-low) 5 min after the close
+  compass_daily px_post / px_ath .. for every stock: started here at 20:10, 23:30 and 01:30 as its own process
+                                 (jobs/price_marks through scheduler.track; finished work is skipped)
   equity_bars                    today's index closes from 5 min after the bell (jobs/index_close; the official bar wins)
   data/price.json                every D18 name per symbol + source + age, for the cockpit header (every tick)
 Calls a minute: Schwab ~30 (limit ~120); CVForge and optionsdata.ai ~2-4 each unless Schwab is down. 0 Convex calls.
@@ -31,6 +33,7 @@ from __future__ import annotations
 import json
 import os
 import statistics
+import subprocess
 import sys
 import time
 from datetime import date, datetime, timedelta
@@ -483,12 +486,47 @@ class Owner:
         return out
 
 
+MARKS_AT = ((20, 10), (23, 30), (1, 30))      # price_marks: the evening, then twice more for what the vendor missed
+MARKS_LATE_MIN = 20                            # a feed restarted later than this after a slot waits for the next one
+
+
+def marks_slot(now: datetime) -> str | None:
+    """'2026-12-23 20:10' while that start is due, on the evening of a session or the night after it."""
+    for h, m in MARKS_AT:
+        at = now.replace(hour=h, minute=m, second=0, microsecond=0)
+        day = (at - timedelta(hours=6)).date()             # 01:30 belongs to the evening before
+        if timedelta(0) <= now - at < timedelta(minutes=MARKS_LATE_MIN) and is_trading_session(day):
+            return f"{at:%Y-%m-%d %H:%M}"
+    return None
+
+
+class Marks:
+    """Starts jobs/price_marks once per slot, never two at a time. It runs apart from the price loop."""
+
+    def __init__(self, popen: Any = subprocess.Popen) -> None:
+        self.popen, self.done, self.proc = popen, None, None
+
+    def tick(self, now: datetime) -> bool:
+        slot = marks_slot(now)
+        if slot is None or slot == self.done or (self.proc is not None and self.proc.poll() is None):
+            return False
+        self.done = slot
+        try:
+            self.proc = self.popen([sys.executable, "-m", "trading_intel.scheduler.track", "price_marks"], cwd=ROOT)
+        except OSError as exc:
+            print("price_feed: price_marks did not start: %s" % str(exc)[:160], flush=True)
+            return False
+        return True
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     once, force = "--once" in argv, "--force" in argv
     os.makedirs(DATA, exist_ok=True)
-    owner = Owner()
+    owner, marks = Owner(), Marks()
     while True:
+        if not once:
+            marks.tick(eastern_now().replace(tzinfo=None))
         ph = "fast" if force else phase(eastern_now())
         if ph == "idle":
             if once:

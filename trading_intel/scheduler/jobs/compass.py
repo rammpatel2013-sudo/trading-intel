@@ -110,13 +110,13 @@ def _bars_day(session: Session, day: date, symbols: list[str] | None = None) -> 
 AUC_TEXT = ("day_type", "open_vs_value", "close_vs_value", "poor_high", "poor_low")
 
 
-def run_auction(session: Session, day: date) -> dict:
+def run_auction(session: Session, day: date, symbols: list[str] | None = None) -> dict:
     """bars_1m -> the auction columns of compass_daily (0076; was the auction_daily table). Upserts ONLY those
     columns, so the build step's columns on the same row are never touched (and vice versa)."""
     from trading_intel.equity.store import upsert
     from trading_intel.memory.models_compass import AUCTION_COLS, CompassDaily
 
-    df = _bars_day(session, day)
+    df = _bars_day(session, day, symbols)
     if df.empty:
         return {"names": 0}
     prev = _prev_session(day)

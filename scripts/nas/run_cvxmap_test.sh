@@ -55,6 +55,7 @@ case "${1:-}" in
       "$DOCKER" rm -f "$PRICE" >/dev/null 2>&1 || true
       "$DOCKER" run -d --restart unless-stopped --name "$PRICE" --network "$NETWORK" -e "TZ=America/New_York" \
           -v "${ENV_FILE}:/app/.env" -v "${REPO_DIR}/scripts:/app/scripts" -v "${REPO_DIR}/secrets:/app/secrets" \
+          -v "${REPO_DIR}/reports:/app/reports" \
           -e "PYTHONPATH=/app" -e "DASH_DIR=/app/scripts/cvxmap/data" -e "DATABASE_URL=${DB_URL}" \
           "$IMAGE" python scripts/cvxmap/price_feed.py >/dev/null \
         && echo "  started $PRICE (D18 prices -> scripts/cvxmap/data/price.json + bars_1m / price_source_age / compass_daily)" \
