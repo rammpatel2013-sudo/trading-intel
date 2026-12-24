@@ -58,7 +58,7 @@ def dealers(inp: Mapping) -> dict[str, Any]:
     per_pt = _f(hs.get("vanna_vs_es_per_pt"))
     vb = _f(hs.get("vol_vs"))
     skipped = hs.get("skipped") or []
-    rows = [["Gamma flip (house)", (_p(flip) + (" · spot under it" if short else " · spot over it")) if flip else "–"],
+    rows = [["Gamma flip (house)", (_p(flip) + ("" if spot is None else " · spot under it" if short else " · spot over it")) if flip else "–"],
             ["Net gamma (auction book)", f"{_sg(au.get('net_bn'), 1)} $bn per 1%" if au.get("net_bn") is not None else "–"],
             ["Walls", f"{_p(au.get('call_wall'))} call · {_p(au.get('put_wall'))} put" if au.get("call_wall") else "–"],
             ["Vanna (sized to VolSignals)", (f"vol −1 pt → dealers {'buy' if per_pt < 0 else 'sell'} ~{abs(per_pt):,.0f} ES"
@@ -67,8 +67,10 @@ def dealers(inp: Mapping) -> dict[str, Any]:
                                  + (" · book missing " + ", ".join(x[5:] for x in skipped) if skipped else ""))
              if vb is not None else "–"]]
     return {"id": "dealers", "n": 1, "title": "Dealers + vanna", "src": "house flip · auction levels · hedge split",
-            "verdict": ("Moves run - dealers amplify" if short else "Moves damped - dealers absorb") if flip else "Flip n/a",
-            "c": (RED if short else GREEN) if flip else GREY, "rows": rows, "short": short if flip else None,
+            "verdict": "Price n/a" if spot is None else
+                       ("Moves run - dealers amplify" if short else "Moves damped - dealers absorb") if flip else "Flip n/a",
+            "c": (RED if short else GREEN) if flip and spot is not None else GREY, "rows": rows,
+            "short": short if flip and spot is not None else None,
             "flip": flip, "es_per_vol_pt": per_pt}
 
 
@@ -227,7 +229,8 @@ def ladder(inp: Mapping, d: Mapping) -> list[dict]:
 
 # ── where our own pages still disagree (checked every build) ─────────────────────────────────────────────
 def conflicts(inp: Mapping, d: Mapping) -> list[dict]:
-    out = []
+    out = [{"what": "Not in yet", "val": x, "why": "left out of this page, not filled with an older day"}
+           for x in inp.get("late") or []]
     es = (inp.get("auction") or {}).get("ES") or {}
     lv = es.get("levels") or {}
     flips = (lv.get("flips") or {})
@@ -246,6 +249,10 @@ def conflicts(inp: Mapping, d: Mapping) -> list[dict]:
 
 # ── the bottom line ─────────────────────────────────────────────────────────────────────────────────────
 def bottom(d: Mapping, v: Mapping, s: Mapping, n: Mapping, inp: Mapping, lad: Sequence[Mapping]) -> dict[str, Any]:
+    if inp.get("price_why") or d.get("short") is None:     # 2026-12-23: no close or no flip of that day = no headline
+        why = inp.get("price_why") or "no gamma flip for this close"
+        return {"state": "nodata", "title": "Data not ready: no read.", "c": GREY,
+                "text": f"{why[:1].upper() + why[1:]}. No headline is given until it is in; an older one is never shown in its place."}
     r = inp.get("reaction") or {}
     mv = _f(r.get("move_pct")) or 0.0
     short, corr_hi = bool(d.get("short")), bool(v.get("corr_hi"))

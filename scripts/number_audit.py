@@ -20,7 +20,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from trading_intel.memory.number_owners import CONTRACT_COLS, NUMBERS, Number  # noqa: E402
+from trading_intel.memory.number_owners import CONTRACT_COLS, NUMBERS, SLICE, Number  # noqa: E402
 
 DAY_COLS = ("date", "trade_date", "day", "as_of", "ts", "ts_et", "minute", "ts_ingested", "week")
 KEY_COLS = ("symbol", "root", "underlying")
@@ -45,7 +45,7 @@ def places(cols: dict[str, dict[str, str]], n: Number) -> list[tuple[str, str]]:
                 if rx.search(c):
                     key = f"{t}.{c}"
                     out.append((key, "owner" if key == n.owner else n.others.get(key, "NOT LISTED")))
-    order = ("owner", "copy", "NOT LISTED", "view", "raw", "stamp", "other")
+    order = ("owner", "copy", "mirror", "NOT LISTED", "view", "raw", "stamp", "other", "old")
     return sorted(out, key=lambda x: (order.index(x[1]), x[0]))
 
 
@@ -54,6 +54,8 @@ def newest(query: Callable[[str], list], cols: dict[str, str], table: str, colum
     key = next(k for k in KEY_COLS if k in cols)
     d = next((x for x in DAY_COLS if x in cols and cols[x].startswith(("date", "timestamp"))), None)
     where = f"\"{key}\" = '{sym}' and \"{column}\" is not null"
+    if table in SLICE:
+        where += f" and {SLICE[table]}"
     if d and table != "equity_profiles":
         where += f" and \"{d}\" >= '{day}' and \"{d}\" < date '{day}' + 1"
     got = query(f'select "{column}" from "{table}" where {where}' + (f' order by "{d}" desc' if d else "") + " limit 1")  # noqa: S608
@@ -106,7 +108,7 @@ def show(res: list[dict]) -> str:
     out, bad = [], 0
     for r in res:
         held = [x for x in r["rows"] if x[1] is not None]
-        off = [x for x in held if x[2] in ("copy, DIFFERS", "NOT LISTED, DIFFERS")]
+        off = [x for x in held if x[2] in ("copy, DIFFERS", "mirror, DIFFERS", "NOT LISTED, DIFFERS")]
         bad += len(off)
         out.append(f"\n{r['number'].upper()}: stored in {len(held)} places" + (f", {len(off)} second copies disagree" if off else ""))
         out += [f"  {k:42} {v if not isinstance(v, float) else round(v, 4)!s:>18}   {w}" for k, v, w in held]

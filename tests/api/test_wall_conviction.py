@@ -7,12 +7,13 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from trading_intel.api.wall_conviction import build_wall_conviction, render_section
-from trading_intel.memory.models import EarningsEvent, GreeksSnapshot, OiChainEod
+from trading_intel.memory.models import EarningsEvent, GreeksSnapshot, OiChainEod, WallLevel
+from trading_intel.memory.models_equity import EquityBar
 
 
 def _session() -> Session:
     eng = create_engine("sqlite://")
-    for m in (OiChainEod, GreeksSnapshot, EarningsEvent):
+    for m in (OiChainEod, GreeksSnapshot, EarningsEvent, WallLevel, EquityBar):
         m.__table__.create(eng)
     return Session(eng)
 
@@ -25,6 +26,7 @@ def _seed(s: Session, *, call_iv_path, spot=104.6, earn=None) -> None:
                                 (95.0, "P", 8e6, 8000, 2500), (90.0, "P", 1e6, 400, 40)):
             s.add(OiChainEod(symbol="XYZ", ts=ts, expiry=exp, strike=k, cp=cp, dte=18 - i,
                              oi=oi, volume=v, iv=iv if (k == 105.0) else 0.40, gxoi=g))
+        s.add(EquityBar(symbol="XYZ", date=ts.date(), close=spot))
         s.add(GreeksSnapshot(symbol="XYZ", ts=ts, spot=spot, gex_total=1e9 * (i - 1),
                              atm_iv=0.4, source="convex"))
     if earn:

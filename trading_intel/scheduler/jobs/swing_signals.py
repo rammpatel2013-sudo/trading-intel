@@ -20,7 +20,7 @@ import structlog
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from trading_intel.memory.models import Signal
+from trading_intel.memory.models import Signal, SwingFeature
 from trading_intel.strategies.swing_options import (
     DEFAULT_MIN_SCORE,
     SIGNAL_LONG,
@@ -49,6 +49,11 @@ def run(
     """Emit today's candidate swing signals (idempotent). Returns rows written."""
     as_of = as_of or eastern_now().date()
     bound = log.bind(correlation_id=uuid.uuid4().hex, job="swing_signals")
+    if session.execute(select(func.count()).select_from(SwingFeature).where(SwingFeature.ts == as_of)).scalar_one() == 0:
+        # 2026-12-24: the 17:00 run comes before the day's numbers (house_vol, ~19:10). It wrote the day's signals from
+        # yesterday's or half-filled rows, and the once-a-day guard then blocked the run on the final ones.
+        bound.info("swing_signals.wait_for_features", as_of=as_of.isoformat())
+        return 0
     if _already_emitted(session, as_of=as_of):
         bound.info("swing_signals.skip_duplicate", as_of=as_of.isoformat())
         return 0

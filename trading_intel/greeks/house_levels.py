@@ -5,14 +5,14 @@ The problem it fixes: three pages showed three "gamma flips" for the same close 
 ~700 pts off), the auction desk flip 7,021, and the map's 0DTE flip 6,984. The house definition (defs.py D6:
 official crossing inside 3 expected moves) is written every minute by sd_live.py to sd_levels. This module is the
 ONE reader of it for end-of-day pages: the last cash-session row (before 16:00, while today's 0DTE still counts),
-book "all" for the regime, book "0dte" beside it. Falls back to None so a caller can label its own fallback.
+(13:00 on a half day, 2026-12-23), book "all" for the regime, book "0dte" beside it. Falls back to None so a caller can label its own fallback.
 """
 from __future__ import annotations
 
 from datetime import date, datetime, time
 from typing import Any
 
-CLOSE_CUT = time(16, 0)
+from trading_intel.timeutils import session_close
 
 
 def house_levels_at_close(session: Any, symbol: str = "SPX", day: date | None = None) -> dict[str, Any] | None:  # noqa: ANN401
@@ -23,10 +23,10 @@ def house_levels_at_close(session: Any, symbol: str = "SPX", day: date | None = 
 
     q = select(SdLevel.ts).where(SdLevel.symbol == symbol, SdLevel.book == "all", SdLevel.gamma_flip.is_not(None))
     if day is not None:
-        q = q.where(SdLevel.ts < datetime.combine(day, CLOSE_CUT))
+        q = q.where(SdLevel.ts < datetime.combine(day, session_close(day)))
     ts = None
     for (t,) in session.execute(q.order_by(SdLevel.ts.desc()).limit(400)).all():
-        if t.time() < CLOSE_CUT:
+        if t.time() < session_close(t.date()):
             ts = t
             break
     if ts is None:

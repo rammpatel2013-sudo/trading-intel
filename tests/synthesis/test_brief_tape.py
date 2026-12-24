@@ -16,7 +16,7 @@ def _db() -> Session:
     return Session(eng)
 
 
-def test_tape_context_and_render():
+def test_tape_context_and_render(monkeypatch):
     s = _db()
     d0 = date(2026, 6, 1)
     for sym in ("SPX", "SPY"):
@@ -31,9 +31,14 @@ def test_tape_context_and_render():
         s.add(BreadthSnapshot(id=i + 1, ts=d, source="fmp_sp500", advancers=300, decliners=200, pct_above_50=60,
                               new_highs=20, new_lows=5, up4=10, down4=3))
     s.commit()
+    from trading_intel.market import prices
+
+    monkeypatch.setattr(prices, "finished_session", lambda now=None: d0 + timedelta(days=119))
     ctx = brief_tape.tape_context(s)
     assert ctx["checklist"] and ctx["posture"]["word"] in ("press", "selective", "stand aside")
     assert ctx["board"][0]["symbol"] == "SPX"
+    monkeypatch.setattr(prices, "finished_session", lambda now=None: d0 + timedelta(days=120))
+    assert brief_tape.price_board(s) == []          # a day behind = left out, not shown as the last close
     html = tape_section({"tape": ctx})
     assert "Bottom checklist" in html and "Posture" in html
 

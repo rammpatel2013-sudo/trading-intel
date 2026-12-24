@@ -95,3 +95,18 @@ def test_bottom_watch_line():
     assert any(p["k"] == "Bottom watch" and "In trade" in p["text"] for p in st["parts"])
     assert "**Bottom watch:** In trade" in st["text"]
     assert not any(p["k"] == "Bottom watch" for p in sr.compose(D1218)["parts"])
+
+
+def test_bottom_watch_of_an_older_day_says_so(monkeypatch):
+    from datetime import date, datetime
+
+    class Row:
+        payload = {"headline": "In trade, day 2: +2.1%.", "status": "now 7,349."}
+        ts = datetime(2026, 12, 21, 18)
+
+    class S:
+        def execute(self, *a, **k):
+            return type("R", (), {"scalar_one_or_none": lambda self: Row()})()
+
+    assert "as of the 12/21 close" in sr.bottom_watch_line(S(), date(2026, 12, 22))
+    assert "as of" not in sr.bottom_watch_line(S(), date(2026, 12, 21))

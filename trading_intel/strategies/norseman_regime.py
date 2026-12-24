@@ -85,19 +85,9 @@ def _bars(session: Session, symbol: str, *, as_of: date) -> list[nm.Bar]:
 
 
 def spx_bars(session: Session, *, as_of: date) -> list[nm.Bar]:
-    """Real SPX bars; if SPX lags SPY, extend with SPY scaled by the last SPX/SPY ratio."""
-    spx = _bars(session, "SPX", as_of=as_of)
-    spy = _bars(session, "SPY", as_of=as_of)
-    if not spx:
-        return [nm.Bar(b.d, b.high * 10, b.low * 10, b.close * 10) for b in spy]
-    last = spx[-1].d
-    tail = [b for b in spy if b.d > last]
-    if tail:
-        ref = next((b for b in reversed(spy) if b.d == last), None)
-        k = spx[-1].close / ref.close if ref else 10.0
-        spx += [nm.Bar(b.d, b.high * k, b.low * k, b.close * k) for b in tail]
-        log.warning("norseman.spx_extended_with_spy", n=len(tail), ratio=round(k, 4))
-    return spx
+    """Real SPX bars only. 2026-12-23: no more SPY x ratio stand-in when SPX is late (12/22 it filed 7,321.23, the close
+    was 7,318.07); the price owner stores the SPX close minutes after the bell, and a missing day stays missing."""
+    return _bars(session, "SPX", as_of=as_of)
 
 
 def _closes(session: Session, symbol: str, *, as_of: date) -> list[tuple[date, float]]:

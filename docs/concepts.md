@@ -50,6 +50,16 @@ the test cockpit (:8898) behind an Old/New toggle first.
   beside it (`"vol"`). The matched
   same-strike call/put OI version is shown beside it (a sensitivity view, not proof of boxes). Call wall at or
   above spot, put wall at or below, each side ranked on its own, ties to the nearer strike.
+  **The put wall is always below the call wall** (Mithil 2026-12-23). Price exactly on a strike can put both there: the side with
+  more gamma keeps it, the other takes its next strike. When price later falls under a stored put wall, the wall stays where it was
+  until the next closing chain, so it can sit above the live price for part of a day.
+  **What a wall is read from** (2026-12-23, Mithil "same rule as index", "DTE selection affects the wall"): SPX / SPY / QQQ = their newest
+  stored book; a stock = its full closing chain (`chain_bank/daily.py`, every strike and expiry), the evening pull only when
+  that chain missed the day. The window decides the wall: 0 / 7 / 30 / 60 days are stored in `wall_levels` (house window 60).
+  **Who stores and who reads**: `jobs/wall_levels.py` writes `wall_levels`, the owner, and copies its 60-day wall to `compass_daily`
+  and `oi_chain_daily`. The Compass's own evening build shows the owner's row as soon as it exists. Wall Conviction reads the owner; a session
+  without a stored row is read by the same function with that day's close, no close = blank. The Stock tab's walls per single
+  expiry are a SQL twin in `scripts/stock_feed.py`, kept equal by `tests/test_full_chain_walls.py`.
 - **D8 ATM IV** — `atm_iv_at_forward` (one expiry, call/put pair at K = F), `iv_at_horizon` (total-variance
   interpolation; never extrapolates; nearest within 7 days labelled "near"; term points outside 2–200% or 2.5× off
   the median term IV are dropped). The 08:35 vendor book has broken IVs on some expiries: callers on that book use
@@ -61,6 +71,17 @@ the test cockpit (:8898) behind an Old/New toggle first.
   otherwise the number is blank and `vol_why` says why. Source order: optionsdata prices → Convex prices → chain bank with
   the call / put gap taken out. `iv_tenor_snapshots`, `vol_surface_cm`, `skew_snapshots`, `vol_richness`, the index-skew row
   and `oi_chain_daily.atm_iv_30d` all read it. Live 0DTE IV on the cockpit is separate and unchanged.
+  Broken wing (2026-12-23): on a chain-bank name, a 25-delta wing above 1.5x or below 1/1.5 of the at-the-money IV is one bad far
+  quote, so the skew is blank (`chain_bank.WING_FAR_MAX`). Since 2026-12-23 `swing_features` and the sector report read the owner too.
+- **D22 re-price spike** (2026-11-24, one place since 2026-12-24) — `scripts/cvxmap/reprice_feed.py`: `compute` = how far trades are priced
+  away from the same option's trades in the 2 minutes before, against the last 30 minutes (1x = normal); `dots` = the marks on the
+  Skew tab. 4x (`SPIKE_X`) = stored as a spike for the nightly tilt test; 6x (`SIGNAL_X`) = a dot and the setup step. A dot is set
+  at the end of its bucket from trades up to that second and never moves. SPX: 10-second buckets, 30 points around price; NDX: 30 seconds, 0.4%.
+  Built from `tas_prints` (so any day can be rebuilt), written to the cockpit file; the page draws and does no maths. It says prices
+  were reset, not which way: 10 minutes later SPX was up 56% of the time against 51% for any minute, which is chance.
+- **Swing features** (2026-12-24) — `jobs/swing_features.py` calculates only the name's ranks. IV, skew, gamma = `compass_daily`; realized vol =
+  `quotes_daily.rv20`; close, RSI and 50-day average = stored daily closes through `prices/technicals.py`; net delta =
+  `greeks_snapshots.dex_total` of the closing chain. No vendor call. Written once a day at the end of house_vol, then swing_signals runs.
 - **D9 realized vol** — `realized_vol(closes, n)`: sample stdev of log returns × √252, decimal.
 - **D10 books** — `book_expiries(expiries, asof, book)`: `0dte`, `next`, `week` (through this week's last trading
   day; on that day it equals 0dte — show one line), `month` (through the monthly expiry), `all`.
@@ -93,7 +114,8 @@ the test cockpit (:8898) behind an Old/New toggle first.
   `prices.day_card` / MCP `get_prices`.
 - **D18d who owns each number** (2026-12-23, Mithil "how to audit again for every data we pull like this") —
   `trading_intel/memory/number_owners.py` lists, for every number shown per stock, its one owner column and every other
-  column that holds it with the reason (stamp / raw / view / other / copy). `tests/test_number_owners.py` fails when a new
+  column that holds it with the reason (stamp / raw / view / other / mirror / old / copy). A mirror is written from
+  the owner with no maths of its own, and `mirror_check` compares every mirror with its owner each night (data_watch). `tests/test_number_owners.py` fails when a new
   column of that kind is not listed; the copies may only get fewer. `scripts/number_audit.py NVDA` shows them side by side.
 - **D18e one home per option chain** (2026-12-23, Mithil "one home per chain", "closing pull only") —
   `trading_intel/memory/chain_homes.py` lists every place a chain may be stored: home (SPX / SPY / QQQ = `oi_chain_eod` cvx_full;

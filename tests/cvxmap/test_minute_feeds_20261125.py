@@ -99,3 +99,61 @@ def test_reprice_spike():
     hot = [x for x in b if x.get("x", 0) >= RP.SPIKE_X]
     assert hot and hot[0]["t"].startswith("10:40") and hot[0]["xc"] > hot[0]["xp"]
     assert all("x" not in x for x in b[:29])                                # needs 30 earlier buckets
+
+
+def test_reprice_bucket_carries_the_last_price():
+    """2026-12-23: each 10-second bucket keeps SPX at its last trade (Skew tab short windows draw it)."""
+    t0 = 36000.0
+    rows = [(t0, 7300.0, "C", 1, 0.12, 7300.5), (t0 + 4, 7300.0, "C", 1, 0.12, 7301.25),
+            (t0 + 11, 7300.0, "P", 1, 0.12, 7299.0), (t0 + 12, 7300.0, "P", 1, 0.12, None)]
+    out = RP.compute(rows)
+    assert [b["s"] for b in out] == [7301.25, 7299.0]
+
+
+def test_reprice_ndx_thin_tape_is_not_all_spikes():
+    """2026-12-23 rp-n0: a tape with many zero buckets must not turn every small move into a spike; a real jump still shows."""
+    rows, t0 = [], 36000.0
+    for i in range(120):                                                    # one ATM print every 30 s, IV wobbles now and then
+        rows.append((t0 + i * 30, 27800.0, "C", 1, 0.200 + (0.0005 if i % 7 == 0 else 0), 27790.0))
+        rows.append((t0 + i * 30 + 9, 27800.0, "C", 1, 0.200, 27790.0))
+    for j in range(4):
+        rows.append((t0 + 3600 + j, 27800.0, "C", 2, 0.24, 27790.0))
+    rows.append((t0 + 3605, 28100.0, "C", 1, 0.9, 27790.0))                  # 310 pts away: outside 0.4% of price
+    b = RP.compute(rows, near_pct=RP.NDX_NEAR, bucket_s=RP.NDX_BUCKET_S, need=RP.NDX_NEED, thin=True)
+    hot = [x for x in b if x.get("x", 0) >= RP.SPIKE_X]
+    assert [x["t"] for x in hot] == ["11:00:00"] and hot[0]["s"] == 27790.0
+
+
+def test_reprice_run_writes_both_files_and_ndx_never_costs_spx(tmp_path, monkeypatch):
+    import datetime as dt
+    import json
+    from types import SimpleNamespace as NS
+    day = dt.date(2026, 12, 24)
+
+    def fetch(d, after, root="SPXW"):
+        if root == "NDXP" and boom:
+            raise RuntimeError("no rows")
+        k = 7300.0 if root == "SPXW" else 27800.0
+        return [NS(id=1, ts=dt.datetime(2026, 12, 24, 10, 0, 1), strike=k, cp="C", size=1, iv=0.2, spot=k)] if after == 0 else []
+    monkeypatch.setattr(RP, "_fetch", fetch)
+    for boom in (False, True):
+        for st in (RP._STATE, RP._NDX):
+            st.update(day=None, last_id=0, rows=[])
+        assert RP.run(str(tmp_path), dt.datetime(2026, 12, 24, 10, 1)) == 1
+        assert json.loads((tmp_path / "reprice_20261224.json").read_text())["rule"] == "rp-v0"
+    assert json.loads((tmp_path / "reprice_NDX_20261224.json").read_text())["b"][0]["s"] == 27800.0
+
+
+def test_dots_one_rule_in_the_feed_not_the_page():
+    """2026-12-24, docs/concepts.md D22."""
+    from pathlib import Path
+
+    def b(t, c=0.0, p=0.0):
+        return {"t": t, "xc": c, "xp": p}
+
+    tape = [b("09:40:00", 9), b("10:00:00", 7), b("10:00:10", 8, 6.5), b("10:05:00", 6.1), b("10:06:00", 17), b("10:16:10", 0, 6), b("10:30:00", 50)]
+    d = RP.dots(tape, 10, 630)                                             # 10:30:00 still filling at 10:30
+    assert [(x["m"], x["side"], x["x"]) for x in d] == [(600.1667, "c", 8), (606.1667, "c", 17), (616.3333, "p", 6)]
+    assert RP.dots(tape[:3], 10, 601)[0]["m"] == d[0]["m"]                 # later trades never move a dot
+    page = (Path(RP.__file__).parent / "cvx_cockpit.html").read_text(encoding="utf-8")
+    assert f"TF_STRONG={RP.SIGNAL_X:g}" in page and "R.dots" in page

@@ -43,3 +43,14 @@ def test_an_index_lists_gamma_and_flip_by_book():
 def test_only_tickers_reach_the_query():
     with pytest.raises(ValueError):
         A.audit(query, "X'; drop", date(2026, 12, 22))
+
+
+def test_a_table_with_several_horizons_is_read_at_the_owners_horizon():
+    seen = []
+
+    def q(sql):
+        seen.append(sql)
+        return []
+
+    A.newest(q, {"symbol": "text", "ts": "date", "rr_25d": "double precision"}, "skew_snapshots", "rr_25d", "NVDA", date(2026, 12, 22))
+    assert "horizon_dte = 30" in seen[0]

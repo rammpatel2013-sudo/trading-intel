@@ -170,7 +170,7 @@ def render(d: Mapping) -> str:
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         f'<title>SPX one-page read</title><style>{CSS}</style></head><body><div class="w">'
         f'<div class="top"><span>SPX one-page read · built {esc(str(d.get("built") or "").replace("T", " "))} ET from the {esc(d.get("asof"))} close</span>'
-        f'<span>close {_num(d.get("spot"))} · {esc(d.get("version"))}</span></div>'
+        f'<span>{"close " + _num(d.get("spot")) if d.get("spot") is not None else "close not in yet"} · {esc(d.get("version"))}</span></div>'
         f'{_story(d)}'
         f'<div class="bl" style="background:{bg};border-color:{bd}"><div class="bt">'
         f'<h1 style="color:{fg if b.get("c") != "r" else "#fff"}">{esc(b.get("title"))}</h1><p>{esc(b.get("text"))}</p></div>'

@@ -10,6 +10,10 @@ minute from files the cockpit already writes (live.json, es_live.json, test/sd_l
 there. No new table, no Telegram (Mithil 12/16 "No telegram"). Descriptor only (rule 4).
 2026-12-18: the evening run (after 16:00) also builds the plain story read (synthesis/story_read.py), puts it at the
 top of the page and sends it once a day (post ``story``, channel in post_routes).
+2026-12-23 ONE CLOSE (12/22: the evening page showed the day before's 7,349 as today and said "Calm", the real close was
+7,318 = "Mixed"): price and day come from market/prices.latest_close, never from the morning's auction file; the evening
+run builds the auction levels fresh (get_auction_read's code, nothing written, the 08:10 page stays); a piece from
+another day is left out and named; no close stored = no headline.
 """
 from __future__ import annotations
 
@@ -60,6 +64,31 @@ def es_prior(session: Any, before: date) -> dict[str, Any] | None:  # noqa: ANN4
     return None
 
 
+def auction_for(session: Any, day: date, now: datetime, path: Path) -> tuple[dict[str, Any], str | None]:  # noqa: ANN401
+    """(markets, why): the auction levels that belong to the close of ``day``. The 08:10 file when it is about that close,
+    else built now from the stored bars and closing chain. Levels of another day are never returned."""
+
+    def fits(m: dict) -> bool:
+        return str(((m.get("ES") or {}).get("levels") or {}).get("asof"))[:10] == day.isoformat()
+
+    try:
+        got = json.loads(path.read_text(encoding="utf-8")).get("markets") or {}
+    except (OSError, ValueError):
+        got = {}
+    if fits(got):
+        return got, None
+    if day == now.date():
+        try:
+            from trading_intel.mcp.auction_tools import auction_read
+
+            fresh = json.loads(json.dumps(auction_read(session, None)["markets"], default=str))
+            if fits(fresh):
+                return fresh, None
+        except Exception as exc:  # noqa: BLE001 - the page then says the levels are missing
+            log.warning("one_read.auction_build_failed", error=f"{type(exc).__name__}: {exc}"[:200])
+    return {}, f"no auction levels for the {day:%m/%d} close yet"
+
+
 def next_day_payload(session: Any) -> dict[str, Any] | None:  # noqa: ANN401
     from sqlalchemy import select
 
@@ -80,6 +109,7 @@ def next_day_payload(session: Any) -> dict[str, Any] | None:  # noqa: ANN401
 def collect(session: Any, now: datetime) -> dict[str, Any]:  # noqa: ANN401
     from trading_intel.api.market_read import build_market_read
     from trading_intel.greeks.house_levels import house_levels_at_close
+    from trading_intel.market import prices
     from trading_intel.market import trade_safety as ts
     from trading_intel.market.spot_vol import read_regime
     from trading_intel.mcp import extra_tools as et
@@ -90,9 +120,20 @@ def collect(session: Any, now: datetime) -> dict[str, Any]:  # noqa: ANN401
 
     ok: dict[str, bool] = {}
     inp: dict[str, Any] = {"built": now.isoformat(timespec="minutes")}
-    auction = _safe("auction read", lambda: json.loads((DATA / "auction_read.json").read_text(encoding="utf-8")), ok)
-    inp["auction"] = (auction or {}).get("markets") or {}
-    inp["house"] = _safe("house flip", lambda: house_levels_at_close(session, "SPX"), ok)
+    day = prices.finished_session(now)
+    late: list[str] = []
+    px = _safe("SPX close", lambda: prices.close_of(session, "SPX", day), ok) or {}
+    ok["SPX close"] = px.get("value") is not None
+    inp["price_why"] = None if ok["SPX close"] else px.get("why") or f"no SPX close stored for {day:%m/%d}"
+    inp["price_final"] = px.get("final")
+    inp["auction"], why = auction_for(session, day, now, DATA / "auction_read.json")
+    ok["auction read"] = bool(inp["auction"])
+    if why:
+        late.append(why)
+    inp["house"] = _safe("house flip", lambda: house_levels_at_close(session, "SPX", day=day), ok)
+    if inp["house"] and str(inp["house"].get("ts"))[:10] != day.isoformat():
+        late.append(f"no gamma flip stored for {day:%m/%d} (newest {str(inp['house'].get('ts'))[5:10]})")
+        inp["house"], ok["house flip"] = None, False
     inp["safety"] = _safe("safety", lambda: ts.assemble(ts.collect(session)), ok)
     inp["reaction"] = _safe("surface reaction", lambda: sr.load(session, "SPX"), ok)
     inp["rv_iv"] = _safe("RV / IV", lambda: vt.get_rv_iv_box(session, days=10), ok)
@@ -106,9 +147,11 @@ def collect(session: Any, now: datetime) -> dict[str, Any]:  # noqa: ANN401
     inp["gamma_old"] = {"flip": gh[-1].get("gex_flip")} if gh else {}
     inp["es_prior"] = _safe("ES yesterday VWAP", lambda: es_prior(session, now.date() + timedelta(days=1 if now.time() >= time(16) else 0)), ok)
     es = inp["auction"].get("ES") or {}
-    lv = es.get("levels") or {}
-    inp["spot"] = lv.get("spot") or (inp["house"] or {}).get("spot")
-    inp["asof"] = lv.get("asof") or (inp["reaction"] or {}).get("day")
+    rday = str((inp["reaction"] or {}).get("day") or "")[:10]
+    if rday and rday != day.isoformat():
+        late.append(f"same-strike vol is from {rday[5:].replace('-', '/')}")
+        inp["reaction"], ok["surface reaction"] = None, False
+    inp["spot"], inp["asof"], inp["late"] = px.get("value"), day.isoformat(), late
     inp["basis"] = es.get("basis")
     inp["sources"] = ok
     return inp

@@ -279,7 +279,7 @@ def _convex_eod(session: Session, day: date) -> pd.DataFrame:
 
     rows = session.execute(select(OiChainDaily.symbol, OiChainDaily.ts, OiChainDaily.atm_iv_30d,
                                   OiChainDaily.call_wall, OiChainDaily.put_wall)
-                           .where(OiChainDaily.source == "convex_eod", OiChainDaily.ts <= day,
+                           .where(OiChainDaily.source.in_(("convex_eod", "cvforge_bank")), OiChainDaily.ts <= day,
                                   OiChainDaily.ts >= day - timedelta(days=400))).all()
     return pd.DataFrame(rows, columns=["symbol", "date", "iv", "call_wall", "put_wall"])
 
@@ -313,9 +313,11 @@ def _auctions(session: Session, day: date) -> dict[str, list[dict]]:
     return out
 
 
-def _bank_walls(session: Session, day: date, syms: list[str] | None = None) -> dict[str, dict]:
+def _bank_walls(session: Session, day: date, syms: list[str] | None = None,
+                closes: dict[str, float] | None = None) -> dict[str, dict]:
     """Call / put wall from the bank's last chain of the day - THE shared definition (greeks/wall_def.py): expiries
-    within 60 days (2026-12-22: was 45 here and 60 in the owner wall_levels), matched call/put OI out, call wall at or above spot and put wall at or below it."""
+    within 60 days, call wall at or above the day's close (``closes``) and put wall at or below it - the same chain, rule and
+    price as the owner wall_levels (2026-12-23). Once the owner has the day's row, every name shows that row, not this result."""
     from trading_intel.greeks import wall_def
     from trading_intel.memory.models import GreeksChain
 
@@ -345,7 +347,7 @@ def _bank_walls(session: Session, day: date, syms: list[str] | None = None) -> d
             spots[s_] = float(sp)
     out: dict[str, dict] = {}
     for s_, raw in per.items():
-        res = wall_def.walls_from_rows(raw, spot=spots.get(s_))
+        res = wall_def.walls_from_rows(raw, spot=(closes or {}).get(s_) or spots.get(s_))
         d: dict = {}
         if res["call_wall"] is not None and (res["call_wall_gxoi"] or 0) > 0:
             d["call_wall"] = float(res["call_wall"])
@@ -353,7 +355,21 @@ def _bank_walls(session: Session, day: date, syms: list[str] | None = None) -> d
             d["put_wall"] = float(res["put_wall"])
         if d:
             out[s_] = d
+    out.update(_owner_walls(session, day, syms))
     return out
+
+
+def _owner_walls(session: Session, day: date, syms: list[str] | None = None) -> dict[str, dict]:
+    """The 60-day walls stored by their owner for ``day`` (empty before the evening walls job)."""
+    from trading_intel.memory.models import WallLevel as W
+
+    try:
+        rows = session.execute(select(W.symbol, W.call_wall, W.put_wall).where(
+            W.ts == day, W.book == "eod", W.dte_max == 60, *([W.symbol.in_(syms)] if syms else []))).all()
+    except Exception:  # noqa: BLE001 - schema before 0106
+        session.rollback()
+        return {}
+    return {s: {"call_wall": c, "put_wall": p} for s, c, p in rows}
 
 
 # ── build: one name ────────────────────────────────────────────────────
@@ -620,7 +636,8 @@ def build(session: Session, day: date, out_dir: Path | None = None) -> dict:
     cvx_by = {s: g.sort_values("date").reset_index(drop=True) for s, g in cvx.groupby("symbol")} if len(cvx) else {}
     fin = _finra(session, syms, day)
     auc = _auctions(session, day)
-    walls = _bank_walls(session, day)
+    walls = _bank_walls(session, day, closes={x: float(b["close"].iloc[-1]) for x, b in bars.items()
+                                             if len(b) and b["date"].iloc[-1] == day})
     from trading_intel.compass import enrich as E   # 0075: shelves, $ volume, option tape, convexity flags
 
     tas, stages, earn = E.load_tas(session, day), E.load_stages(session, day), E.load_earnings(session, day)

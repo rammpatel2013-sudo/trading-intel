@@ -386,7 +386,7 @@ def render(p: dict) -> str:
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>How safe to trade? {e(str(p.get('asof') or ''))}</title>
 <style>{CSS}</style></head><body><main>
-<h1>How safe to trade?</h1><div class="sub">Close of {e(str(p.get('asof') or '?'))} · SPX {spot or 0:,.0f} · our own data · built {date.today():%m/%d}</div>
+<h1>How safe to trade?</h1><div class="sub">Close of {e(str(p.get('asof') or '?'))} · {f'SPX {spot:,.0f}' if spot else 'SPX close not in yet'} · our own data · built {date.today():%m/%d}</div>
 <div class="vg3">{v}</div>
 {regime_html(p.get("regime"))}
 {thrust_html(p.get("thrust"))}

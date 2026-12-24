@@ -99,7 +99,9 @@ def test_collect_maps_real_tool_outputs(monkeypatch):
     from trading_intel.mcp import vol_tools as vt
 
     closes = [7300 + i for i in range(30)] + [7406.41]
-    monkeypatch.setattr(em, "_index_series", lambda s, sym, limit=0: ([d(2026, 12, 3)] * len(closes), closes))
+    from trading_intel.market import prices
+
+    monkeypatch.setattr(prices, "closes", lambda s, sym, n, day: {"rows": [(day, c) for c in closes], "day": day, "why": None})
     monkeypatch.setattr(em, "get_vol_control_flow", lambda s, i: {"vol_control_read": {
         "exposure_now": 0.3186, "calm_month": {"first_meaningful_buy": "2026-12-07",
                                                "path": [{"date": "2026-12-04", "exposure": 0.3242, "flow_usd": 1}]},
@@ -152,3 +154,14 @@ def test_missing_leave_date_and_vote_value_do_not_crash():
     inp["equity"]["votes"].append({"means": "stocks up 25% vs down 25%", "value": None})
     p = ts.assemble(inp, TODAY)
     assert p
+
+
+def test_no_close_yet_is_never_normal_size_nor_an_older_price():
+    """12/22 evening: 12/21's 7,349 stood as "SPX now" and dealers read long gamma; the close was 7,318, under the flip."""
+    inp = {"sources": [], "asof": "2026-12-22", "price_why": "no SPX close stored for 12/22 (newest is 12/21)",
+           "gamma": {"flip": 7318.72, "net": 147.0}, "vix": {"vix": 17.4, "vix9d": 15.0, "vix3m": 20.1}}
+    p = ts.assemble(inp, date(2026, 12, 22))
+    o = p["verdicts"][1]
+    assert o["c"] == "n" and o["h"] == "Data not ready" and "newest is 12/21" in o["s"] and p["spot"] is None
+    q = ts.assemble({**inp, "spot": 7318.07}, date(2026, 12, 22))
+    assert q["verdicts"][1]["c"] == "r" and "short gamma" in q["verdicts"][1]["s"] and "under the gamma flip 7,319" in q["verdicts"][0]["s"]

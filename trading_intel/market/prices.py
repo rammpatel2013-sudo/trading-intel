@@ -246,6 +246,16 @@ def close_of(session: Any, symbol: str, day: date) -> dict[str, Any]:
     return {"symbol": sym, "value": None, "day": day, "final": False, "source": None, "why": why}
 
 
+def closes_on(session: Any, symbols: Sequence[str], day: date) -> dict[str, float]:
+    """``close_of`` for many names at once; a name without a close that day is absent."""
+    from sqlalchemy import select
+
+    from trading_intel.memory.models_equity import EquityBar as E
+
+    return {s: float(c) for s, c in session.execute(select(E.symbol, E.close).where(
+        E.symbol.in_(list(symbols)), E.date == day, E.close.is_not(None)))}
+
+
 def closes(session: Any, symbol: str, n: int, upto: date | None = None) -> dict[str, Any]:
     """The last ``n`` daily closes through session ``upto`` (default: the newest finished one): {rows: [(date, close)]
     oldest first, day, why}. ``why`` is set, and ``rows`` empty, when ``upto`` itself has no close - a series that
@@ -422,3 +432,13 @@ def minute_bars(session: Any, symbol: str | Sequence[str] | None, start: datetim
                                                 "volume": v, "source": src})
     out = [b for b in (pick_bar(g) for _, g in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1]))) if b]
     return sorted(out, key=lambda b: (b["ts"], b["symbol"]))
+
+
+def realized_vol_20(session: Any, symbols: list[str], lo: date, hi: date) -> dict[tuple[str, date], float]:  # noqa: ANN401
+    """{(symbol, day): 20-day realized vol} from its one owner (quotes_daily.rv20)."""
+    from sqlalchemy import select
+
+    from trading_intel.memory.models import QuoteDaily as Q
+
+    return {(s, d): float(v) for s, d, v in session.execute(select(Q.symbol, Q.date, Q.rv20).where(
+        Q.symbol.in_(symbols), Q.date >= lo, Q.date <= hi, Q.rv20.is_not(None)))}

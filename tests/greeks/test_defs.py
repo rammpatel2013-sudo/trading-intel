@@ -203,7 +203,7 @@ def test_walls_official_raw_oi_plus_volume_and_matched_view():
     vol = [0, 0, 100, 0, 0, 0]
     gam = [0.05, 0.05, 0.04, 0.04, 0.04, 0.04]
     w = D.walls(ks, cp, oi, vol, gam, S=100.0)
-    assert w["official"] == {"call_wall": 100, "put_wall": 100}
+    assert w["official"] == {"call_wall": 100, "put_wall": 95}      # Mithil 12/23: put wall always below the call wall
     assert w["matched_removed"] == {"call_wall": 105, "put_wall": 95}
     assert w["basis"] == "raw open interest"
 

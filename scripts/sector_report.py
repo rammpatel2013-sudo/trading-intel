@@ -486,7 +486,8 @@ def _render_html_str(P: dict) -> str:
         "<title>Sector Lead / Lag · Fragility</title>\n"
         f"{_STYLE}\n</head>\n<body>\n<div class=\"app\">\n"
         f'<div class="top"><h1>Sector Lead / Lag</h1><div class="as">as of {_esc(as_of)}</div></div>\n'
-        f'<div class="body">{body}</div>\n'
+        + "".join(f'<p style="margin:8px 14px;color:#e3b341;font-size:13px">{_esc(x[:1].upper() + x[1:])}.</p>\n' for x in _g(P, "late", []) or [])
+        +        f'<div class="body">{body}</div>\n'
         '<div class="foot">'
         f"<p>{footmeta}</p>"
         "<p><b>Descriptor only.</b> Lead/lag &amp; fragility read + LEAP-setup FLAGS with rationale — not "

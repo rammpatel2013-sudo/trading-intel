@@ -35,10 +35,16 @@ def _bars(session: Session, sym: str, n: int = 400) -> list[QuoteDaily]:
 
 def price_board(session: Session) -> list[dict[str, Any]]:
     """#39: each index/ETF vs its 10 / 21 / 50 / 200-day averages."""
+    from trading_intel.market.prices import finished_session
+
+    want = finished_session()
     out = []
     for sym in BOARD:
         b = _bars(session, sym, 260)
         if len(b) < 22:
+            continue
+        if b[-1].date < want:       # 2026-12-23: a row a day behind the others is left out, not shown as the last close
+            log.warning("brief_tape.board_late", symbol=sym, newest=str(b[-1].date), want=str(want))
             continue
         c = [float(x.close) for x in b]
         row = {"symbol": sym, "close": c[-1], "chg": 100 * (c[-1] / c[-2] - 1),

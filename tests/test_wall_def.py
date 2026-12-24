@@ -91,3 +91,15 @@ def test_compute_walls_old_frames_still_work():
     df = _frame().drop(columns=["oi", "expiry", "expiration"])
     out = compute_walls(df)
     assert out["matched_removed"] is False and out["call_wall"] is not None
+
+
+def test_the_put_wall_is_always_below_the_call_wall():
+    """Mithil 2026-12-23. Price exactly on 100 and both sides biggest there: more gamma keeps it, the other side moves on."""
+    def raw(call100, put100):
+        return [wall_def.Raw(DAY, 100, "C", call100, 10), wall_def.Raw(DAY, 105, "C", 3.0, 10),
+                wall_def.Raw(DAY, 100, "P", put100, 10), wall_def.Raw(DAY, 95, "P", 3.0, 10)]
+    for c, p, want in ((9.0, 5.0, (100, 95)), (5.0, 9.0, (105, 100)), (9.0, 9.0, (100, 95))):
+        w = wall_def.walls_from_rows(raw(c, p), spot=100.0)
+        assert (w["call_wall"], w["put_wall"]) == want
+    only = wall_def.walls_from_rows([wall_def.Raw(DAY, 100, "C", 9.0, 10), wall_def.Raw(DAY, 100, "P", 5.0, 10)], spot=100.0)
+    assert (only["call_wall"], only["put_wall"]) == (100, None)              # no second strike: blank, not the same one twice

@@ -225,10 +225,8 @@ class Settings(BaseSettings):
 
     # ── Sector SPDR universe (sector lead/lag + fragility report) ──────
     # The 11 SPDR Select Sector ETFs. The sector layer is collected from
-    # CVForge (secondary source, generous cap) — NEVER Convex — so it never
-    # competes with the live regime engine for the 10/min Convex budget (rule 1).
-    # Feeds scheduler/jobs/sector_greeks.py (per-SPDR net GEX/DEX/flip/ATM IV,
-    # tagged source "cvforge" in greeks_snapshots) and the sector report.
+    # the stored closing chain (greeks_chain cvforge_bank, 2026-12-24: no pull of its own).
+    # Feeds scheduler/jobs/sector_greeks.py (IV by strike) and the sector report.
     SECTOR_ROOTS: str = "XLB,XLC,XLE,XLF,XLI,XLK,XLP,XLRE,XLU,XLV,XLY"
 
     # ── EM-break / gamma burn-off + systematic flow (McGraw pattern) ───

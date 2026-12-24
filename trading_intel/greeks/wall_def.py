@@ -15,7 +15,9 @@ The rules:
    matched same-strike call/put OI (min of the two) off both sides as "box / conversion"; both reviews of the
    plan showed a box spans TWO strikes, so that is now a sensitivity view shown BESIDE the official walls
    (``matched_view``), never the official answer. Matched OI is taken from the OI part only, never below 0.
-3. Spot side: the call wall must sit at or above spot, the put wall at or below spot. The biggest pile
+3. Spot side: the call wall must sit at or above spot, the put wall at or below spot, and the put wall is ALWAYS below the
+   call wall (Mithil 2026-12-23). Only a price exactly on a strike can put both on one strike: the side with more gamma
+   there keeps it, the other side takes its next one. The biggest pile
    on either side, wherever it sits, is reported separately as the ``magnet``.
 
 Input rows are (expiry, strike, cp, gxoi, oi) - gxoi already on our own IVs where ``book_fix`` applies.
@@ -105,17 +107,23 @@ def _num(x: Any) -> float | None:
 def pick_walls(rows: list[WallRow], spot: float | None) -> dict[str, Any]:
     """Call wall / put wall / magnet from matched-netted rows, with the spot-side rule."""
     out: dict[str, Any] = {}
+    sides: dict[str, list[dict[str, Any]]] = {}
     for label, code in (("call", "C"), ("put", "P")):
         side = [
             {"strike": _num(r.strike), "gxoi": _num(r.gxoi), "oi": _num(r.oi)}
             for r in rows
             if str(r.cp).upper().startswith(code) and r.gxoi is not None
         ]
-        side.sort(key=lambda d: (d["gxoi"] or 0.0), reverse=True)
+        side.sort(key=lambda d: (-(d["gxoi"] or 0.0), abs((d["strike"] or 0.0) - (spot or 0.0))))   # ties: the nearer strike (D7)
         out[f"{label}_top_strikes"] = side[:TOP_N]
         if spot is not None:
             keep = (lambda d: d["strike"] >= spot) if code == "C" else (lambda d: d["strike"] <= spot)
             side = [d for d in side if d["strike"] is not None and keep(d)]
+        sides[label] = side
+    c, p = sides["call"], sides["put"]
+    if spot is not None and c and p and c[0]["strike"] == p[0]["strike"]:      # both on the strike price sits on
+        sides["put" if (c[0]["gxoi"] or 0.0) >= (p[0]["gxoi"] or 0.0) else "call"].pop(0)
+    for label, side in sides.items():
         out[f"{label}_wall"] = side[0]["strike"] if side else None
         out[f"{label}_wall_gxoi"] = side[0]["gxoi"] if side else None
     by_strike: dict[float, float] = {}

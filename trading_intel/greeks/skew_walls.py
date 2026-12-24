@@ -41,25 +41,6 @@ def _target_expiry(df: pd.DataFrame, target_dte: int) -> float | None:
     return float(dtes[np.argmin(np.abs(dtes - target_dte))])
 
 
-def risk_reversal_25(df: pd.DataFrame, target_dte: int) -> tuple[float | None, float | None]:
-    """25Δ risk-reversal (put IV − call IV) at the ~``target_dte`` expiry.
-
-    Positive = downside puts richer than calls (fear). Returns ``(rr25, dte)``;
-    ``(None, dte)`` if either 25Δ wing is missing.
-    """
-    tgt = _target_expiry(df, target_dte)
-    if tgt is None:
-        return None, None
-    exp_df = df[df["_dte"] == tgt]
-    calls = exp_df[(exp_df["_side"] == "C") & exp_df["_delta"].notna() & exp_df["_iv"].notna()]
-    puts = exp_df[(exp_df["_side"] == "P") & exp_df["_delta"].notna() & exp_df["_iv"].notna()]
-    if calls.empty or puts.empty:
-        return None, tgt
-    c = calls.iloc[int((calls["_delta"] - 0.25).abs().to_numpy().argmin())]
-    p = puts.iloc[int((puts["_delta"] + 0.25).abs().to_numpy().argmin())]
-    return float(p["_iv"] - c["_iv"]), tgt
-
-
 def gamma_walls(df: pd.DataFrame, wall_dte_max: int, spot: float | None = None) -> tuple[float | None, float | None]:
     """Call/put gamma walls (<= dte cap) - THE shared definition (greeks/wall_def.py): matched call/put OI at the
     same strike + expiry out (needs ``expiration`` and ``oi`` on the frame; else unchanged), call wall at or above
@@ -111,28 +92,12 @@ def near_money_strike_iv(
     return {f"{float(k):g}": round(float(v), 5) for k, v in grid.items()}
 
 
-def sector_extras(
-    chain: pd.DataFrame,
-    spot: float,
-    *,
-    ref: date | None = None,
-    target_dte: int = 30,
-    wall_dte_max: int = 60,
-    band: float = 0.12,
-) -> dict:
-    """All Layer-2 chain descriptors for one symbol: rr25 + walls + strike-IV grid."""
+def strike_iv_grid(chain: pd.DataFrame, spot: float, *, ref: date | None = None, target_dte: int = 30,
+                   band: float = 0.12) -> dict | None:
+    """The near-money strike-IV grid of one chain (skew and walls come from compass_daily)."""
     if chain is None or getattr(chain, "empty", True):
-        return {"rr25": None, "rr25_dte": None, "call_wall": None, "put_wall": None, "strike_iv": None}
-    df = _prep(chain, ref)
-    rr, rr_dte = risk_reversal_25(df, target_dte)
-    call_wall, put_wall = gamma_walls(df, wall_dte_max, spot)
-    return {
-        "rr25": rr,
-        "rr25_dte": None if rr_dte is None else int(rr_dte),
-        "call_wall": call_wall,
-        "put_wall": put_wall,
-        "strike_iv": near_money_strike_iv(df, spot, target_dte, band=band),
-    }
+        return None
+    return near_money_strike_iv(_prep(chain, ref), spot, target_dte, band=band)
 
 
 def fixed_strike_footprint(today: dict | None, prior: dict | None, *, tol: float = 0.0005) -> dict:

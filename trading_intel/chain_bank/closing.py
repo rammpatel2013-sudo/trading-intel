@@ -16,7 +16,7 @@ from datetime import date, datetime, time, timedelta
 from statistics import median
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from trading_intel.chain_bank import BANK_SOURCE
@@ -121,3 +121,51 @@ def rows(session: Session, symbol: str, run: Run, *, strikes: float | None = STR
     if spot and strikes:
         got = [r for r in got if abs(r.strike / spot - 1) <= strikes]
     return got
+
+
+# ── the full closing chain of a stock (2026-12-23) ─────────────────────
+# Mithil 12/23 16:11 "same rule as index", 16:12 "also DTE selection affects": a stock's walls, open interest and volume come
+# from its full closing chain, for whichever days-to-expiry window is chosen. The evening Convex pull (oi_chain_eod
+# convex_eod) holds only strikes near the price: a median 42% of a stock's open interest. SPX / SPY / QQQ keep their own book.
+def full_stamps(session: Session, symbol: str, n: int = 1) -> list[datetime]:
+    """The last ``n`` closing pulls of the full chain, newest first; empty for SPX / SPY / QQQ and names not in the bank."""
+    sym = symbol.strip().upper()
+    if sym in INDEX3:
+        return []
+    got = _bank(session, sym, n + 5)
+    return [got[d] for d in sorted(got, reverse=True)[:n]]
+
+
+def full_where(symbol: str) -> list[Any]:
+    """SQL conditions: this stock's plain contracts in the full chain (MOD1 next to MOD is another deliverable)."""
+    g, sym = GreeksChain, symbol.strip().upper()
+    return [g.symbol == sym, g.source == BANK_SOURCE, or_(g.root.is_(None), g.root == "", g.root == base_root(sym))]
+
+
+def full_rows(session: Session, symbol: str, ts: datetime, dte_max: int | None = None) -> list[Any]:
+    """(expiry, strike, cp, gxoi, oi, volume, gamma, iv, dxoi) of one pull, contracts that expired that day left out."""
+    g, day = GreeksChain, ts.date()
+    q = select(g.expiry, g.strike, g.cp, g.gxoi, g.oi, g.volume, g.gamma, g.iv, g.dxoi).where(
+        *full_where(symbol), g.ts == ts, g.expiry > day)
+    if dte_max is not None:
+        q = q.where(g.expiry <= day + timedelta(days=dte_max))
+    return list(session.execute(q).all())
+
+
+def full_beats(session: Session, symbol: str, other: datetime | None) -> datetime | None:
+    """The newest full-chain pull unless ``other`` (the evening pull) is from a later day: then the bank missed a day."""
+    got = full_stamps(session, symbol, 1)
+    return got[0] if got and (other is None or got[0].date() >= other.date()) else None
+
+
+FULL_SQL = ("greeks_chain c WHERE c.symbol = ANY(:syms) AND c.ts = :full AND c.source = 'cvforge_bank' AND c.oi > 0 "
+            "AND c.expiry > :day AND (c.root IS NULL OR c.root = regexp_replace(upper(c.symbol), '[^A-Z0-9]', '', 'g'))")
+
+
+def full_days(session: Session, day: date, back: int = 0) -> list[datetime]:
+    """The full chain's closing pull of ``day`` and up to ``back`` sessions before it, newest first (for set-based SQL)."""
+    s, lo = GreeksSnapshot, datetime.combine(day - timedelta(days=back * 2 + 5 if back else 0), time.min)
+    got = session.execute(select(s.ts).where(s.source == BANK_SOURCE, s.ts >= lo, s.ts < datetime.combine(
+        day + timedelta(days=1), time.min)).distinct()).scalars()
+    by = {x.date(): x for x in sorted(got) if is_close(x)}
+    return [by[d] for d in sorted(by, reverse=True)[:back + 1]]

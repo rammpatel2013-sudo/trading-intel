@@ -266,7 +266,8 @@ def assemble(inp: dict, today: date | None = None) -> dict:  # noqa: C901, PLR09
     # market verdict
     mc = R if nr >= 3 else G if ng >= 7 else A
     mhead = {G: "Healed", A: "Healing, not healed" if ng >= nr else "Mixed", R: "Damaged"}[mc]
-    msub = f"{ng} green · {na} amber · {nr} red." + (f" Holds while SPX stays above {_fmt(flip)}." if flip else "")
+    msub = f"{ng} green · {na} amber · {nr} red." + (f" Holds while SPX stays above {_fmt(flip)}." if flip and spot is not None and spot >= flip else
+                                                         f" SPX is under the gamma flip {_fmt(flip)}." if flip and spot is not None else "")
 
     # 0DTE verdict
     nxt = [e for e in _events_ahead(inp, today, 7) if e.get("kind") in ("Data", "Fed")]
@@ -285,6 +286,9 @@ def assemble(inp: dict, today: date | None = None) -> dict:  # noqa: C901, PLR09
         why.append("fear curve inverted")
     if nxt:
         why.append("Events: " + ", ".join(f"{_short(e['label'])} {_dow(e['d'])}" for e in nxt[:3]))
+    if spot is None:                       # never "Normal size" because the price is missing
+        oc, ohead = N, "Data not ready"
+        why = [inp.get("price_why") or "no SPX close stored for this session"]
     osub = (lambda t: t[:1].upper() + t[1:])(". ".join(why)) + "." if why else "Long gamma, calm curve, no big events."
 
     # swing verdict
@@ -419,10 +423,21 @@ def collect(session: Any, today: date | None = None) -> dict:  # noqa: ANN401, C
     def note(name: str, ok: bool) -> None:
         inp["sources"].append({"name": name, "ok": ok})
 
+    # 2026-12-23 one close: the newest FINISHED session's close or none (12/22 evening showed 12/21's 7,349 as "SPX now")
+    from datetime import datetime, time
+
+    from trading_intel.market import prices
+    from trading_intel.timeutils import eastern_now
+
+    day = prices.finished_session(eastern_now() if today == eastern_today() else datetime.combine(today, time(23, 59)))
+    inp["asof"] = str(day)
     try:
-        dates, closes = em._index_series(session, "SPX", limit=80)
-        inp.update(spot=closes[-1], asof=str(dates[-1]), rv5=_rv(closes, 5), rv21=_rv(closes, 21))
-        note("SPX closes", True)
+        got = prices.closes(session, "SPX", 80, day)
+        closes = [v for _, v in got["rows"]]
+        inp["price_why"] = got["why"]
+        if closes:
+            inp.update(spot=closes[-1], rv5=_rv(closes, 5), rv21=_rv(closes, 21))
+        note("SPX closes", bool(closes))
     except Exception:  # noqa: BLE001
         note("SPX closes", False)
     try:
@@ -463,8 +478,8 @@ def collect(session: Any, today: date | None = None) -> dict:  # noqa: ANN401, C
         # gex_rolling's old flip_point gave 7,266 on 12/15 vs the house 6,925. Net gamma stays from gamma history.
         from trading_intel.greeks.house_levels import house_levels_at_close
 
-        hf = house_levels_at_close(session, "SPX")
-        if hf and hf.get("flip") is not None:
+        hf = house_levels_at_close(session, "SPX", day=day)
+        if hf and hf.get("flip") is not None and str(hf["ts"])[:10] == str(day):
             inp.setdefault("gamma", {})
             inp["gamma"]["flip"], inp["gamma"]["flip_src"] = _f(hf["flip"]), hf["source"]
     except Exception:  # noqa: BLE001 - no stored house flip: keep the gamma-history flip, labelled

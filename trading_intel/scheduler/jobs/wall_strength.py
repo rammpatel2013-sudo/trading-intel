@@ -1,6 +1,6 @@
 """wall_strength - created 2026-12-22. Which of ten ETFs are getting stronger or weaker, from their option walls.
 
-Reads the stored evening option books (``oi_chain_eod``) through the house wall rule; no vendor call, no table of its own.
+Reads the stored closing option chains (QQQ ``oi_chain_eod``, the others their full chain in ``greeks_chain``) through the house wall rule; no vendor call, no table of its own.
 Runs at the end of the wall_levels job, so no NAS task. Posts "etf_strength" (post_routes, starts in the test channel)
 only when a read has just become firm: two sessions the same, and different before. Every other night it only refreshes
 the picture in reports/wall_strength/.
@@ -37,16 +37,18 @@ TEST_ETFS = ("QQQ", "DIA", "IWM", "XLK", "XLF", "XLE", "XLV", "XLI", "XLY", "XLP
 def load(session: Session, sym: str, days: int = 30, keep: int | None = KEEP) -> dict[date, w.Book]:
     """The newest stored book of each session, with that day's own close."""
     from trading_intel.market.book_spot import latest_price
-    from trading_intel.mcp.extra_tools import book_rows
+    from trading_intel.chain_bank.closing import full_stamps
+    from trading_intel.mcp.extra_tools import book_rows, full_raw
 
     since = datetime.combine(eastern_now().date() - timedelta(days=days), datetime.min.time())
-    newest = {t.date(): t for t in sorted(session.execute(select(OiChainEod.ts).where(
+    full = {t.date(): t for t in full_stamps(session, sym, days) if t >= since}     # 2026-12-23: the full chain, one source only
+    newest = full or {t.date(): t for t in sorted(session.execute(select(OiChainEod.ts).where(
         OiChainEod.symbol == sym, OiChainEod.source.like("convex%"), OiChainEod.ts >= since).distinct()).scalars())}
     out: dict[date, w.Book] = {}
     for d in sorted(newest)[-keep:] if keep else sorted(newest):
         px = latest_price(session, sym, as_of=d)
         if px and px[1].date() == d:                       # no price of that day = no side rule = no wall
-            out[d] = w.Book(px[0], book_rows(session, sym, newest[d])[0])
+            out[d] = w.Book(px[0], full_raw(session, sym, newest[d], 365) if full else book_rows(session, sym, newest[d])[0])
     return out
 
 

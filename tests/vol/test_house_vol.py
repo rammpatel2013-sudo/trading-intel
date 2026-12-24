@@ -206,6 +206,9 @@ def test_bank_skew_has_the_call_put_gap_taken_out():
     clean, off = wings_paired(g(0.0), 100.0), wings_paired(g(0.02), 100.0)
     assert clean[0] - clean[1] > 0 and off[0] - off[1] == pytest.approx(clean[0] - clean[1], abs=1e-6)
     assert wings_paired(g(0.06), 100.0) == (None, None)                     # gap over 10% of the IV: no skew
+    broken = g(0.0)                                                         # 12/22 XLB: far calls quoted at 155%
+    broken.loc[(broken["cp"] == "C") & (broken["strike"] >= 105), "iv"] = 1.55
+    assert wings_paired(broken, 100.0) == (None, None)
 
 
 # ── the nightly source check ───────────────────────────────────────────
@@ -262,3 +265,19 @@ def test_only_the_owner_jobs_write_iv_and_skew():
     found = {p.name for p in (ROOT / "trading_intel" / "scheduler" / "jobs").glob("*.py")
              if pat.search(p.read_text(encoding="utf-8")) and "CompassDaily" in p.read_text(encoding="utf-8")}
     assert found - allowed - {"factor_desk.py", "convexity.py"} == set(), found
+
+
+def test_repair_reports_a_skew_bigger_than_the_iv_and_a_drifted_mirror(db, monkeypatch):
+    from trading_intel.memory.models import OiChainDaily
+
+    OiChainDaily.__table__.create(db.get_bind(), checkfirst=True)
+    db.add(OiChainDaily(id=1, symbol="XLB", ts=DAY, source="convex_eod"))
+    db.add(CompassDaily(symbol="XLB", date=DAY, iv30=0.186, skew25=-1.353, skew_src="bank"))
+    db.commit()
+    monkeypatch.setattr(J, "LEFT_MAX", 0)
+    monkeypatch.setattr(J, "bank_backfill", lambda s, n: {})
+    monkeypatch.setattr(J, "late", lambda s, d, st: {"day": d.isoformat()})
+    monkeypatch.setattr("trading_intel.memory.number_owners.mirror_check", lambda s, d: [])
+    assert J.repair(db, 35)["check"].startswith("failed: 1 skews")
+    db.query(CompassDaily).filter_by(symbol="XLB").update({"skew25": None})
+    assert "check" not in J.repair(db, 35)

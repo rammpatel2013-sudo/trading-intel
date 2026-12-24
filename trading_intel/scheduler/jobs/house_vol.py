@@ -4,7 +4,7 @@ Source -> store -> compute once -> everyone reads the owner (Mithil 12/22 19:28)
 the chain reader vol/house_chain.py. No DSM task of its own - it runs at the end of the two jobs that store the chains:
     early   end of od_chain_load (~16:30): SPX, SPY, QQQ and the big seven, from optionsdata prices
     late    end of oi_chain_eod (~19:08): every stock whose Convex closing quotes can be solved; then the tables that
-            are built FROM the owner (vol_richness, skew_snapshots, iv_term), VIX minus realized and the index row are
+            are built FROM the owner (vol_richness, skew_snapshots, iv_term, swing_features, sector grids), VIX minus realized and the index row are
             brought up to date - before 12/22 those ran at 17:00-18:45 on yesterday's stock chains
 A name we can't solve from prices (thin after-close quotes) keeps the chain bank's number (skew_src 'bank'), whose skew
 has the call / put gap taken out (chain_bank.wings_paired). A number nobody can give is blank and ``vol_why`` says why.
@@ -12,6 +12,7 @@ has the call / put gap taken out (chain_bank.wings_paired). A number nobody can 
     python -m trading_intel.scheduler.jobs.house_vol [--day 2026-12-22] [--late]
     python -m trading_intel.scheduler.jobs.house_vol --backfill 40      # index + big seven for the stored sessions
     python -m trading_intel.scheduler.jobs.house_vol --bank-backfill 30 # bank skew of past days, gap taken out
+    python -m trading_intel.scheduler.jobs.house_vol --repair 35        # bank skew again + newest session + mirror check
 Descriptor data (rule 4), no AI (rule 7), upsert on (symbol, date).
 """
 from __future__ import annotations
@@ -36,6 +37,7 @@ log = structlog.get_logger(__name__)
 KEYS = ("symbol", "date")
 INDEX_ONLY = ("SPX",)          # no compass row of its own (no stock bars), so this job also fills its price-side numbers
 RANK_MIN = 20
+LEFT_MAX = 25
 
 
 def day_symbols(session: Session, day: date, like: str) -> list[str]:
@@ -198,12 +200,16 @@ def late(session: Session, day: date, settings=None) -> dict:  # noqa: ANN001
     syms = [s for s in day_symbols(session, day, "convex_eod%") if s not in own]
     out = fill(session, day, sorted(set(syms) | ({"SPX"} if "SPX" in own else set())))
     out["index_closes"] = closes
-    from trading_intel.scheduler.jobs import iv_term_snapshots, skew_snapshots, vol_richness
+    from trading_intel.scheduler.jobs import iv_term_snapshots, sector_greeks, skew_snapshots, swing_features, swing_signals, vol_richness
 
     for name, fn in (("vix", lambda: heal_vix(session)), ("index_skew", lambda: heal_index_skew(session)),
                      ("vol_richness", lambda: vol_richness.run(session, settings=settings, as_of=day)),
                      ("skew_snapshots", lambda: skew_snapshots.run(session, settings=settings, as_of=day)),
-                     ("iv_term", lambda: iv_term_snapshots.run(session, settings=settings, as_of=day))):
+                     ("iv_term", lambda: iv_term_snapshots.run(session, settings=settings, as_of=day)),
+                     ("swing_features", lambda: swing_features.run(session, day, settings=settings)),
+                     ("sector_greeks", lambda: sector_greeks.run(session, day, settings=settings)),
+                     ("swing_signals", lambda: swing_signals.run(session, as_of=day)
+                      if day == eastern_now().date() else "not today")):         # a repair of a past day posts no signal
         try:
             out[name] = fn() or "ok"
         except Exception as exc:  # noqa: BLE001 - each table on its own
@@ -295,6 +301,32 @@ def bank_backfill(session: Session, days: int) -> dict:
     return out
 
 
+def repair(session: Session, days: int, settings=None) -> dict:  # noqa: ANN001
+    """2026-12-23: past bank skews through today's gates (broken far quotes out), the newest stored session's tables
+    refreshed from the owner, then the check that every mirror shows its owner's number."""
+    from sqlalchemy import func
+
+    from trading_intel.memory.models import OiChainDaily
+    from trading_intel.memory.number_owners import mirror_check
+
+    out: dict = {"sessions": len(bank_backfill(session, days))}
+    day = session.execute(select(func.max(OiChainDaily.ts)).where(OiChainDaily.source.in_(("convex_eod", "cvforge_bank")))).scalar()
+    from trading_intel.scheduler.jobs import sector_greeks
+
+    prev = day - timedelta(days=1)
+    while not is_trading_session(prev):
+        prev -= timedelta(days=1)
+    sector_greeks.run(session, prev, settings=settings)      # the day before from the same chain, so the change is like for like
+    out |= late(session, day, settings)
+    left = session.execute(select(func.count()).select_from(CompassDaily).where(
+        CompassDaily.skew_src == "bank", CompassDaily.date >= day - timedelta(days=days - 5), CompassDaily.iv30 > 0,
+        func.abs(CompassDaily.skew25) > CompassDaily.iv30)).scalar_one()
+    out |= {"skew_over_iv_left": left, "drift": mirror_check(session, day)}
+    if out["drift"] or left > LEFT_MAX:                  # a few names have no stored chain to re-read
+        out["check"] = "failed: " + ("; ".join(out["drift"]) or f"{left} skews still bigger than the IV itself")
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     from trading_intel.config import get_settings
     from trading_intel.memory.db import make_session_factory
@@ -304,11 +336,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--late", action="store_true")
     ap.add_argument("--backfill", type=int)
     ap.add_argument("--bank-backfill", type=int)
+    ap.add_argument("--repair", type=int)
     a = ap.parse_args(argv)
     s = get_settings()
     with make_session_factory(s)() as session:
         day = date.fromisoformat(a.day) if a.day else eastern_now().date()
-        if a.backfill:
+        if a.repair:
+            out = repair(session, a.repair, s)
+        elif a.backfill:
             out = backfill(session, a.backfill)
         elif a.bank_backfill:
             out = bank_backfill(session, a.bank_backfill)

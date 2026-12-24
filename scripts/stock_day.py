@@ -291,7 +291,7 @@ def read(s: Any, syms: list[str], day: date) -> dict[str, Any]:
     for r in _rows(
         s,
         """SELECT DISTINCT ON (symbol) symbol, ts, call_wall, put_wall FROM oi_chain_daily
-                         WHERE source = 'convex_eod' AND symbol = ANY(:x) AND ts <= :d1 AND ts >= :d0
+                         WHERE source IN ('convex_eod', 'cvforge_bank') AND symbol = ANY(:x) AND ts <= :d1 AND ts >= :d0
                          ORDER BY symbol, ts DESC""",
         x=syms,
         d0=d0 - timedelta(days=7),
@@ -309,20 +309,33 @@ def read(s: Any, syms: list[str], day: date) -> dict[str, Any]:
         r["strike"], r["notional"] = float(r["strike"]), float(r["notional"] or 0)
         r["spot"] = float(r["spot"]) if r["spot"] is not None else None
         prints[r["root"]].append(r)
+    # 2026-12-23: the heat map's two books = the stock's full closing chain; SPY / QQQ and a stock without one = evening pull
+    from trading_intel.chain_bank.closing import FULL_SQL, INDEX3, full_days
+
+    last2: dict[str, list] = defaultdict(list)
+    chain: dict[tuple, list] = defaultdict(list)
+    stocks = [x for x in syms if x not in INDEX3]
+    stamps = full_days(s, day, back=1)
+    for ts in stamps if stamps and stamps[0].date() == day else []:
+        for r in _rows(s, f"SELECT c.symbol, c.expiry, c.strike, c.cp, c.gxoi FROM {FULL_SQL}",
+                       syms=stocks, full=ts, day=ts.date()):
+            if ts not in last2[r["symbol"]]:
+                last2[r["symbol"]].append(ts)
+            chain[(r["symbol"], ts)].append(r)
+    rest = [x for x in syms if x not in last2]
     books = _rows(
         s,
         """SELECT ts, symbol FROM (SELECT DISTINCT ts, symbol FROM oi_chain_eod WHERE source = 'convex_eod'
                         AND symbol = ANY(:x) AND ts >= :f AND ts < :d1) t ORDER BY symbol, ts DESC""",
-        x=syms,
+        x=rest,
         f=d0 - timedelta(days=7),
         d1=d0 + timedelta(days=1),
     )
-    last2: dict[str, list] = defaultdict(list)
+    old: dict[str, list] = defaultdict(list)
     for b in books:
-        if len(last2[b["symbol"]]) < 2:
-            last2[b["symbol"]].append(b["ts"])
-    chain: dict[tuple, list] = defaultdict(list)
-    want = [(sym, ts) for sym, tss in last2.items() for ts in tss]
+        if len(old[b["symbol"]]) < 2:
+            old[b["symbol"]].append(b["ts"])
+    want = [(sym, ts) for sym, tss in old.items() for ts in tss]
     if want:
         for r in _rows(
             s,
@@ -331,8 +344,9 @@ def read(s: Any, syms: list[str], day: date) -> dict[str, Any]:
             x=[w[0] for w in want],
             t=sorted({w[1] for w in want}),
         ):
-            if r["ts"] in last2.get(r["symbol"], []):
+            if r["ts"] in old.get(r["symbol"], []):
                 chain[(r["symbol"], r["ts"])].append(r)
+    last2.update(old)
     return {"comp": comp, "walls": walls, "prints": prints, "last2": last2, "chain": chain}
 
 

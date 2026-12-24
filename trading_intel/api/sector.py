@@ -14,6 +14,8 @@ Descriptor only — FlashAlpha rule 4. The ranking + flags live in the pure
 """
 from __future__ import annotations
 
+from typing import Any
+
 from trading_intel.market.house_gamma import gamma_source, gex_usd, latest_row
 from trading_intel.timeutils import eastern_now
 
@@ -185,63 +187,62 @@ def _corr_head(trends: dict) -> dict:
     }
 
 
-def _rr25_trend(session, symbol: str, *, n: int = 20) -> dict:
-    """rr25 history (ascending) + the latest day-over-day shift, from sector_snapshots.
-
-    A FALLING rr25 (put IV − call IV shrinking) = demand rotating to the call
-    side = the bullish LEAP-call tell. ``rr25_shift`` is latest − prior.
-    """
+def _owner_rows(session, symbol: str, *, n: int = 20) -> list:
+    """The name's last ``n`` compass_daily rows, oldest first: the one place skew and walls are kept (2026-12-23)."""
     from sqlalchemy import select
 
-    from trading_intel.memory.models import SectorSnapshot
+    from trading_intel.memory.models_compass import CompassDaily as CD
 
-    rows = session.execute(
-        select(SectorSnapshot.as_of, SectorSnapshot.rr25)
-        .where(SectorSnapshot.symbol == symbol)
-        .order_by(SectorSnapshot.as_of.asc())
-    ).all()
-    series = [_num(r) for _a, r in rows if r is not None][-n:]
-    shift = (series[-1] - series[-2]) if len(series) >= 2 else None
-    return {"rr25_trend": series, "rr25_shift": shift}
+    return list(reversed(session.execute(
+        select(CD.date, CD.skew25, CD.call_wall, CD.put_wall).where(CD.symbol == symbol)
+        .order_by(CD.date.desc()).limit(n)).all()))
 
 
-def _latest_sector_extras(session, symbol: str) -> dict:
-    """Layer-2 extras for one SPDR: 25Δ skew + walls + the fixed-strike footprint.
+def _skew_and_walls(session, symbol: str) -> dict:
+    """25Δ skew (30 days) with its trend, and the walls, from the owner.
 
-    Reads the two most recent ``sector_snapshots`` rows (latest + prior day) so the
-    strike-IV grids can be diffed into the offered/bid footprint. Everything is
-    None/pending-safe until the ``sector_greeks`` job has run (≥2 days for the
-    footprint).
+    A FALLING rr25 (put IV − call IV shrinking) = demand rotating to the call side = the bullish LEAP-call tell.
+    ``rr25_shift`` = the last two sessions; None when either has no skew that can be trusted.
     """
+    rows = _owner_rows(session, symbol)
+    if not rows:
+        return {"rr25": None, "rr25_dte": None, "call_wall": None, "put_wall": None, "rr25_trend": [], "rr25_shift": None, "skew_day": None}
+    last = _num(rows[-1].skew25)
+    prev = _num(rows[-2].skew25) if len(rows) > 1 else None
+    return {
+        "skew_day": rows[-1].date,
+        "rr25": last,
+        "rr25_dte": 30 if last is not None else None,
+        "call_wall": _num(rows[-1].call_wall),
+        "put_wall": _num(rows[-1].put_wall),
+        "rr25_trend": [_num(r.skew25) for r in rows if r.skew25 is not None],
+        "rr25_shift": last - prev if last is not None and prev is not None else None,
+    }
+
+
+def _footprint(session, symbol: str) -> dict:
+    """The fixed-strike footprint: the last two ``sector_snapshots`` strike-IV grids compared (pending until two days)."""
     from sqlalchemy import select
 
     from trading_intel.greeks.skew_walls import fixed_strike_footprint
     from trading_intel.memory.models import SectorSnapshot
 
-    recent = session.execute(
-        select(SectorSnapshot)
-        .where(SectorSnapshot.symbol == symbol)
-        .order_by(SectorSnapshot.as_of.desc())
-        .limit(2)
-    ).scalars().all()
-    if not recent:
-        return {
-            "rr25": None, "rr25_dte": None, "call_wall": None, "put_wall": None,
-            "footprint": {"pending": True, "read": None, "offered": 0, "bid": 0, "flat": 0},
-        }
-    latest = recent[0]
-    prior = recent[1] if len(recent) > 1 else None
-    fp = fixed_strike_footprint(
-        getattr(latest, "strike_iv", None),
-        getattr(prior, "strike_iv", None) if prior is not None else None,
-    )
-    return {
-        "rr25": _num(getattr(latest, "rr25", None)),
-        "rr25_dte": getattr(latest, "rr25_dte", None),
-        "call_wall": _num(getattr(latest, "call_wall", None)),
-        "put_wall": _num(getattr(latest, "put_wall", None)),
-        "footprint": fp,
-    }
+    got = session.execute(
+        select(SectorSnapshot.as_of, SectorSnapshot.strike_iv).where(SectorSnapshot.symbol == symbol)
+        .order_by(SectorSnapshot.as_of.desc()).limit(2)).all()
+    grids = [g for _, g in got]
+    return {"footprint": fixed_strike_footprint(*([*grids, None, None][:2])), "grid_day": got[0][0] if got else None}
+
+
+def late_parts(rows: list[dict], day: Any) -> list[str]:
+    """What is older than the session the report is about, in plain words (2026-12-24: never show another day's number unmarked)."""
+    out = []
+    for key, what in (("skew_day", "skew and walls"), ("grid_day", "same-strike vol")):
+        old = sorted({r[key] for r in rows if r.get(key) and day and r[key] < day})
+        if old:
+            n = sum(1 for r in rows if r.get(key) and r[key] < day)
+            out.append(f"{what} of {n} of {len(rows)} sectors are from {old[0]:%m/%d}, the {day:%m/%d} numbers are not in yet")
+    return out
 
 
 def assemble_sector(rows: list[dict], *, corr: dict, internals: dict, as_of: str | None,
@@ -295,8 +296,8 @@ def build_sector(session, settings=None) -> dict:
             "ret_21d": _ret(closes, 21),
             "ret_63d": _ret(closes, 63),
         }
-        row.update(_latest_sector_extras(session, sym))  # rr25 + walls + fixed-strike footprint
-        row.update(_rr25_trend(session, sym))  # rr25 history + day-over-day shift
+        row.update(_skew_and_walls(session, sym))
+        row.update(_footprint(session, sym))
         rows.append(row)
         gex_hist[sym] = _gex_history(session, sym)  # for the cyclical/defensive gamma-split sparklines
         if g.get("ts") is not None and (latest_ts is None or g["ts"] > latest_ts):
@@ -314,4 +315,5 @@ def build_sector(session, settings=None) -> dict:
     as_of = (latest_ts.isoformat() if latest_ts else None) or corr.get("as_of")
     payload = assemble_sector(rows, corr=corr, internals=internals, as_of=as_of, gex_history=gex_hist)
     payload["trends"] = trends
+    payload["late"] = late_parts(rows, latest_ts.date() if latest_ts else None)
     return payload

@@ -419,13 +419,75 @@ def _bars_json(df) -> list:  # noqa: ANN001
     return [[x.d.strftime("%Y-%m-%d"), fnum(x.o), fnum(x.h), fnum(x.l), fnum(x.c), int(x.v or 0)] for x in df.itertuples()]
 
 
-HIST_COLS = ("symbol, date, close, ret1, ret5, iv30, skew25, skew_rank, skew25_60, dark_ratio, gex_flip, ai_read, ai_at, "
+HIST_COLS = ("symbol, date, close, ret1, ret5, iv30, skew25, skew_rank, skew25_60, dark_ratio, gex, gex_flip, ai_read, ai_at, "
              "ai_model, vn_near_oi, vn_z, vn_room")   # vn_*: 2026-12-19 near-dated vanna (trading_intel/greeks/vanna_near.py)
 LAST_COLS = ("symbol, close, ret1, ret5, iv30, skew25, dark_ratio, dark_z, call_share, gex, gex_flip, "
              "auc_open, auc_high, auc_low, auc_close, vwap, poc, vah, val, ib_high, ib_low, day_type, open_vs_value, "
              "close_vs_value, poor_high, poor_low, vp_poc_3m, vp_val_3m, vp_vah_3m, vp_poc_1y, vp_val_1y, vp_vah_1y, "
              "tc_c512_d, tc_c3450_d, tc_c512_w, tc_c3450_w, tc_swing_hi, tc_swing_lo, tc_fib_pos, tc_fib_near, "
              "tc_fib_near_px, tc_setup, tc_above200, tc_atr14, tc_relvol, bb_pctb, sa_w, sa_d, sa_stage, sa_mrs, sa_next")
+
+
+_ST = """SELECT c.symbol, c.strike,
+         sum(oi) FILTER (WHERE cp='C' AND {dte}<=7) c_w, sum(oi) FILTER (WHERE cp='P' AND {dte}<=7) p_w,
+         sum(gxoi) FILTER (WHERE cp='C' AND {dte}<=7) gc_w, sum(gxoi) FILTER (WHERE cp='P' AND {dte}<=7) gp_w,
+         sum(oi) FILTER (WHERE cp='C' AND {dte}<=35) c_m, sum(oi) FILTER (WHERE cp='P' AND {dte}<=35) p_m,
+         sum(gxoi) FILTER (WHERE cp='C' AND {dte}<=35) gc_m, sum(gxoi) FILTER (WHERE cp='P' AND {dte}<=35) gp_m,
+         sum(oi) FILTER (WHERE cp='C') c_t, sum(oi) FILTER (WHERE cp='P') p_t,
+         sum(gxoi) FILTER (WHERE cp='C') gc_t, sum(gxoi) FILTER (WHERE cp='P') gp_t FROM {src} GROUP BY 1, 2"""
+# the walls of each expiry: SQL twin of greeks/wall_def.py (open interest only, call wall at or above the close, put wall at or
+# below it, ties to the nearer strike), kept equal by tests/test_full_chain_walls.py
+_FW = """SELECT symbol, expiry, cp, strike, g, n FROM (
+         SELECT x.symbol, x.expiry, x.cp, x.strike, x.g, row_number() OVER (PARTITION BY x.symbol, x.expiry, x.cp
+                ORDER BY x.g DESC NULLS LAST, abs(x.strike - p.close)) n
+         FROM (SELECT c.symbol, c.expiry, c.cp, c.strike, sum(c.gxoi) g FROM {src} AND {dte} BETWEEN 0 AND 120 GROUP BY 1, 2, 3, 4) x
+         JOIN compass_daily p ON p.symbol = x.symbol AND p.date = :day AND ((x.cp = 'C' AND x.strike >= p.close)
+              OR (x.cp = 'P' AND x.strike <= p.close))) w WHERE n <= 2 ORDER BY symbol, expiry, cp, n"""
+
+
+def one_wall_each(rows) -> list[tuple]:  # noqa: ANN001
+    """The best strike per name, expiry and side from ``_FW``'s best two. Price exactly on a strike can put both walls on it: the
+    side with more gamma keeps it, the other takes its next one, so the put wall is always below the call wall (wall_def rule 3)."""
+    top: dict[tuple, list] = {}
+    for sym, exp, cp, k, g, _n in rows:
+        top.setdefault((sym, exp, cp), []).append((k, g or 0.0))
+    out = []
+    for (sym, exp, cp), best in top.items():
+        other = top.get((sym, exp, "P" if cp == "C" else "C"))
+        clash = other and other[0][0] == best[0][0]
+        loses = clash and (other[0][1] > best[0][1] if cp == "C" else other[0][1] >= best[0][1])
+        pick = best[1:2] if loses else best[:1]
+        out += [(sym, exp, cp, k) for k, _ in pick]
+    return out
+
+
+def strike_books(s, syms: list[str], day: date):  # noqa: ANN001, ANN201
+    """(open interest and gamma by strike for 7 days / 35 days / all, walls per expiry). 2026-12-23: a stock from its full
+    closing chain, same rule as the index; SPY / QQQ, and a stock whose full chain is missing that day, from the evening pull."""
+    import pandas as pd
+
+    from trading_intel.chain_bank.closing import FULL_SQL, INDEX3, full_days
+
+    d0 = datetime.combine(day, datetime.min.time())
+    st, fw = [], []
+    stamp = full_days(s, day)
+    stocks = [x for x in syms if x not in INDEX3] if stamp else []
+    if stocks:
+        kw = {"syms": stocks, "full": stamp[0], "day": day}
+        st.append(_df(s, _ST.format(dte="(c.expiry - CAST(:day AS date))", src=FULL_SQL), **kw))
+        fw.append(_df(s, _FW.format(dte="(c.expiry - CAST(:day AS date))", src=FULL_SQL), **kw))
+    done = set(st[0].symbol) if st and len(st[0]) else set()
+    if rest := [x for x in syms if x not in done]:
+        src = ("oi_chain_eod c WHERE c.ts >= :d0 AND c.ts < :d1 AND c.source = 'convex_eod' AND c.symbol = ANY(:syms) "
+               "AND c.oi > 0")
+        kw = {"syms": rest, "d0": d0, "d1": d0 + timedelta(days=1)}
+        st.append(_df(s, _ST.format(dte="c.dte", src=src), **kw))
+        fw.append(_df(s, _FW.format(dte="c.dte", src=src), **kw, day=day))
+    keep = [[x for x in part if len(x)] or part[:1] for part in (st, fw)]
+    fwd = pd.concat(keep[1], ignore_index=True)
+    walls = pd.DataFrame(one_wall_each(fwd[["symbol", "expiry", "cp", "strike", "g", "n"]].itertuples(index=False)),
+                         columns=["symbol", "expiry", "cp", "strike"])
+    return pd.concat(keep[0], ignore_index=True), walls
 
 
 def read_chunk(s, syms: list[str], day: date) -> dict:  # noqa: ANN001
@@ -439,8 +501,8 @@ def read_chunk(s, syms: list[str], day: date) -> dict:  # noqa: ANN001
     comp = _df(s, f"SELECT {HIST_COLS} FROM compass_daily WHERE symbol = ANY(:syms) AND date >= :f AND date <= :d "
                   "ORDER BY symbol, date", syms=syms, f=HIST_FROM - timedelta(days=380), d=day)
     last = _df(s, f"SELECT {LAST_COLS} FROM compass_daily WHERE symbol = ANY(:syms) AND date = :d", syms=syms, d=day)
-    ch = _df(s, """SELECT symbol, ts::date AS date, spot, call_wall, put_wall, net_gxoi, call_oi_change,
-                   put_oi_change, atm_iv_30d FROM oi_chain_daily WHERE source = 'convex_eod'
+    ch = _df(s, """SELECT symbol, ts::date AS date, spot, call_wall, put_wall, call_oi_change,
+                   put_oi_change, atm_iv_30d FROM oi_chain_daily WHERE source IN ('convex_eod', 'cvforge_bank')
                    AND symbol = ANY(:syms) AND ts >= :f AND ts < :d1""", syms=syms, f=datetime.combine(HIST_FROM, datetime.min.time()), d1=d1)
     fl = _df(s, """SELECT trade_date AS date, root AS symbol, call_notional, put_notional, buy_notional,
                    sell_notional FROM tas_daily_flow WHERE trade_date >= :f AND trade_date <= :d
@@ -461,18 +523,7 @@ def read_chunk(s, syms: list[str], day: date) -> dict:  # noqa: ANN001
              GROUP BY symbol, date_trunc('{u}', date) ORDER BY 1, 2"""
     wk = _df(s, agg.format(u="week"), syms=syms, f=date(2021, 1, 1), d=day)
     mo = _df(s, agg.format(u="month"), syms=syms, f=date(2014, 1, 1), d=day)
-    st = _df(s, """SELECT symbol, strike,
-         sum(oi) FILTER (WHERE cp='C' AND dte<=7) c_w, sum(oi) FILTER (WHERE cp='P' AND dte<=7) p_w,
-         sum(gxoi) FILTER (WHERE cp='C' AND dte<=7) gc_w, sum(gxoi) FILTER (WHERE cp='P' AND dte<=7) gp_w,
-         sum(oi) FILTER (WHERE cp='C' AND dte<=35) c_m, sum(oi) FILTER (WHERE cp='P' AND dte<=35) p_m,
-         sum(gxoi) FILTER (WHERE cp='C' AND dte<=35) gc_m, sum(gxoi) FILTER (WHERE cp='P' AND dte<=35) gp_m,
-         sum(oi) FILTER (WHERE cp='C') c_t, sum(oi) FILTER (WHERE cp='P') p_t,
-         sum(gxoi) FILTER (WHERE cp='C') gc_t, sum(gxoi) FILTER (WHERE cp='P') gp_t
-         FROM oi_chain_eod WHERE ts >= :d0 AND ts < :d1 AND source = 'convex_eod' AND symbol = ANY(:syms) AND oi > 0
-         GROUP BY 1, 2""", syms=syms, d0=d0, d1=d1)
-    fw = _df(s, """SELECT DISTINCT ON (symbol, expiry, cp) symbol, expiry, cp, strike FROM oi_chain_eod
-         WHERE ts >= :d0 AND ts < :d1 AND source = 'convex_eod' AND symbol = ANY(:syms) AND dte BETWEEN 0 AND 120 AND oi > 0
-         ORDER BY symbol, expiry, cp, gxoi DESC NULLS LAST""", syms=syms, d0=d0, d1=d1)
+    st, fw = strike_books(s, syms, day)
     for df, col in ((comp, "date"), (ch, "date"), (fl, "date"), (uc, "trade_date"), (ee, "date")):
         if len(df):
             df[col] = pd.to_datetime(df[col])
@@ -534,7 +585,7 @@ def one_symbol(sym: str, liq: bool, G: dict, H4: dict, day: date):  # noqa: ANN2
     else:   # no chain stored for this name: price / skew / dark rows from compass alone (OI columns empty)
         cx = cs[cs.date >= pd.Timestamp(HIST_FROM)]
         ds = pd.DataFrame({"symbol": sym, "date": cx.date.values, "spot": cx.close.values, "call_wall": None,
-                           "put_wall": None, "net_gxoi": None, "call_oi_change": None, "put_oi_change": None,
+                           "put_wall": None, "call_oi_change": None, "put_oi_change": None,
                            "atm_iv_30d": cx.iv30.values})
     days_in = [{"spot": fnum(x.spot, 4), "coc": fnum(x.call_oi_change, 0), "poc": fnum(x.put_oi_change, 0),
                 "skr": skr_by.get(x.date)} for x in ds.itertuples()]
@@ -556,7 +607,7 @@ def one_symbol(sym: str, liq: bool, G: dict, H4: dict, day: date):  # noqa: ANN2
         skr = skr_by.get(x.date)
         rows.append([x.date.strftime("%Y-%m-%d"), fnum(x.spot), fnum(x.call_wall), fnum(x.put_wall),
                      fnum(cr.gex_flip) if cr is not None else None, fnum(x.call_oi_change, 0),
-                     fnum(x.put_oi_change, 0), fnum(x.net_gxoi, 1),
+                     fnum(x.put_oi_change, 0), fnum(cr.gex, 1) if cr is not None else None,   # the full chain; net_gxoi is near-price strikes only
                      fnum(x.atm_iv_30d * 100, 1) if x.atm_iv_30d is not None else None,
                      fnum(cr.skew25 * 100, 1) if cr is not None and cr.skew25 is not None else None,
                      fnum(cr.skew25_60 * 100, 1) if cr is not None and cr.skew25_60 is not None else None,

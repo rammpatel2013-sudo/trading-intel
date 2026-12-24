@@ -275,6 +275,18 @@ def chain_homes_issues(session: Session, d: date) -> list[str]:
         return []
 
 
+def mirror_issues(session: Session, d: date) -> list[str]:
+    """2026-12-23: tables that carry an owner's number beside their own columns still show the owner's value."""
+    from trading_intel.memory import number_owners
+
+    try:
+        return number_owners.mirror_check(session, d)
+    except Exception as exc:  # noqa: BLE001 - the watch page must come out either way
+        session.rollback()
+        log.warning("data_watch.mirror_check_failed", error=str(exc)[:200])
+        return []
+
+
 def run(session: Session, *, day: date | None = None, now: datetime | None = None) -> dict:
     now = now or eastern_now()
     day = day or last_session(now)
@@ -287,7 +299,7 @@ def run(session: Session, *, day: date | None = None, now: datetime | None = Non
     tape["filled_by"] = "tape daemon (run_tas_daemon.sh) -> tas_daily_rollup 17:05"
     out["tables"].append(tape)
     out["failed_jobs"] = failed_runs(session, day)
-    out["coverage"] = coverage_issues(session, day) + chain_homes_issues(session, day)
+    out["coverage"] = coverage_issues(session, day) + chain_homes_issues(session, day) + mirror_issues(session, day)
     out["stale"] = [t["table"] for t in out["tables"] if t["status"] != "ok"]
     out["ok"] = not out["stale"]
     return out

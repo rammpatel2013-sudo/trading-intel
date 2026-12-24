@@ -308,7 +308,7 @@ function drawPrice(){
 /* ---------- strike panel ---------- */
 function drawStr(){
   const el=$("fStr"),f=frame(el,{l:44,r:8,t:8,b:8}),S=DET.strikes||[];
-  if(!S.length){f.s.innerHTML="";$("strSub").textContent="No per-strike chain stored for this stock (we keep it for ~190 of the liquid names).";return;}
+  if(!S.length){f.s.innerHTML="";$("strSub").textContent="No option chain stored for this stock on this day.";return;}
   const b0={w:1,m:5,t:9}[BK],o=b0+(MS==="g"?2:0),vals=S.map(s=>[s[0],s[o]||0,s[o+1]||0]);
   const sp0=scr().px,near=vals.filter(v=>v[0]>=sp0*.75&&v[0]<=sp0*1.25&&(v[1]||v[2])),use=near.length>4?near:vals,lo=Math.min(...use.map(v=>v[0])),hi=Math.max(...use.map(v=>v[0])),Y=yS(lo,hi,f.H,f.pad,.03),vis=use;
   const mx=Math.max(1,...vis.map(v=>Math.max(v[1],v[2]))),mid=f.pad.l+(f.W-f.pad.l-f.pad.r)/2,half=(f.W-f.pad.l-f.pad.r)/2,step=vis.length>1?Math.abs(Y(vis[1][0])-Y(vis[0][0])):8,bh=Math.max(2,Math.min(14,step*.8));let g="";

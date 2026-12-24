@@ -105,7 +105,7 @@ def _rows(session, sql: str, **p):  # noqa: ANN001, ANN202
 
 def universe(session, day: date) -> list[str]:  # noqa: ANN001
     """Names with a closing chain stored for the session + the index funds."""
-    syms = {r[0] for r in _rows(session, "SELECT symbol FROM oi_chain_daily WHERE ts = :d AND source = 'convex_eod'", d=day)}
+    syms = {r[0] for r in _rows(session, "SELECT symbol FROM oi_chain_daily WHERE ts = :d AND source IN ('convex_eod', 'cvforge_bank')", d=day)}
     return sorted(syms | set(INDEX_FALLBACK))
 
 

@@ -127,7 +127,7 @@ def extras(s, day: date) -> dict:  # noqa: ANN001
         "short": ("SELECT symbol, short_interest, settlement_date FROM short_interest_snapshots WHERE source = "
                   "'finra_si_all' AND ts = (SELECT max(ts) FROM short_interest_snapshots WHERE source = 'finra_si_all' "
                   "AND ts <= :d)", {"d": day}),
-        "walls": ("SELECT symbol, call_wall, put_wall, ts FROM oi_chain_daily WHERE source = 'convex_eod' AND ts >= :a "
+        "walls": ("SELECT symbol, call_wall, put_wall, ts FROM oi_chain_daily WHERE source IN ('convex_eod', 'cvforge_bank') AND ts >= :a "
                   "AND ts < :b ORDER BY ts", {"a": since, "b": day + timedelta(days=1)}),
         "flip": ("SELECT symbol, gex_flip, date FROM compass_daily WHERE date >= :a AND date <= :d AND gex_flip IS NOT "
                  "NULL ORDER BY date", {"a": since, "d": day}),

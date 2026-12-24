@@ -644,8 +644,8 @@ select.strike{background:var(--pane);border:1px solid var(--rule);border-radius:
 .tftile b{display:block;font-size:28px;color:#fff;font-variant-numeric:tabular-nums} .tfnote{font-size:15px;color:#C9D5E3;margin:4px 2px 8px}
 .tfgrid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1fr);gap:10px} .tfgrid h3{font-size:18px;margin:6px 0 4px;color:#fff}
 .tfleg{font-size:15px;color:#E6EDF5} .tfleg i{display:inline-block;width:18px;height:4px;border-radius:2px;vertical-align:middle;margin:0 5px 0 10px}
-#tfPxC{width:100%;height:240px;display:block} #tabSkew:not(.skoldon) .skewgrid,#tabSkew:not(.skoldon) #smileCmp,#tabSkew:not(.skoldon) #smileX{display:none!important}
-#tfTiltC{width:100%;height:380px;display:block} #tfFlexC{width:100%;height:420px;display:block} #skTf canvas{background:#000;border-radius:6px} #skTf .tfgrid h3{font-size:20px;font-weight:700} #tfQuadC{width:100%;height:300px;display:block}
+#tfPxC{width:100%;height:230px;display:block} #tabSkew:not(.skoldon) .skewgrid,#tabSkew:not(.skoldon) #smileCmp,#tabSkew:not(.skoldon) #smileX{display:none!important}
+#tfTiltC{width:100%;height:270px;display:block} #tfFlexC{width:100%;height:170px;display:block} #tfRpC{width:100%;height:270px;display:block} #skTf h3 .seg{font-size:14px;font-weight:600;vertical-align:middle;margin:0 6px} #skTf canvas{background:#000;border-radius:6px} #skTf .tfgrid h3{font-size:20px;font-weight:700} #tfQuadC{width:100%;height:300px;display:block}
 #tfCard{position:absolute;z-index:5;pointer-events:none;background:#0a0f16ee;border:1px solid #3a4c66;border-radius:9px;padding:9px 12px;font-size:15px;line-height:1.45;color:#fff;min-width:230px}
 .skread .quad{font-size:15px}
 #pageTabs button{font-weight:600}
@@ -1522,13 +1522,14 @@ main.clhas > iframe{height:calc(100% - 44px)!important}
     <div id="skTf" hidden>
       <div id="tfRead"></div>
       <div class="tfgrid">
-        <div><h3><span class="tfSym">SPX</span> price <span class="tfleg"><i style="background:#fff;height:3px"></i>price · <i style="background:#FFE14D"></i>alert</span></h3>
+        <div><h3><span class="tfSym">SPX</span> price <span class="seg" role="group" aria-label="How much time the left charts show" id="tfWin"><button data-v="0" aria-pressed="true">Day</button><button data-v="60" aria-pressed="false">Last hour</button><button data-v="30" aria-pressed="false">30 min</button><button data-v="15" aria-pressed="false">15 min</button></span> <span class="tfleg"><b style="color:#FFE14D">┆</b> alert · ● dealers re-priced (SPX) · <b style="color:#7CFC00">━</b> most long gamma <b style="color:#FF8C00">━</b> most short gamma <b style="color:#AABED7">━</b> flip</span></h3>
           <canvas id="tfPxC"></canvas>
-          <h3>How rich are calls and puts vs normal for this minute <span class="tfleg"><i style="background:#7CFC00"></i>calls<i style="background:#B266FF"></i>puts · dotted = ±2 sigma (unusual) · shaded = above +2 · <b style="color:#FFE14D">①</b> = alert, hover it for what it was</span></h3>
-          <div class="seg" role="group" aria-label="Tilt view" id="tfMode"><button data-v="z" aria-pressed="true">vs normal</button><button data-v="raw" aria-pressed="false">raw tilt</button></div>
+          <h3>How rich are calls and puts vs normal? <span class="seg" role="group" aria-label="Tilt view" id="tfMode"><button data-v="z" aria-pressed="true">vs normal</button><button data-v="raw" aria-pressed="false">raw tilt</button></span> <span class="tfleg"><i style="background:#7CFC00"></i>calls<i style="background:#B266FF"></i>puts · past dotted = unusual · <b style="color:#FFE14D">①</b> alert, hover it</span></h3>
           <canvas id="tfTiltC"></canvas>
-          <h3>Who is buying, and when dealers re-price <span class="tfleg"><i style="background:#7CFC00"></i>calls<i style="background:#B266FF"></i>puts · top: buying vs normal · bottom: re-price spikes (bars), dotted = 6× signal · map levels: <b style="color:#7CFC00">■</b> biggest long gamma <b style="color:#FFD23F">■</b> biggest short gamma <b>■</b> flip</span></h3>
-          <canvas id="tfFlexC"></canvas></div>
+          <h3>Who is buying? <span class="tfleg"><i style="background:#7CFC00"></i>calls<i style="background:#B266FF"></i>puts · 10-min buying vs normal · purple strip = puts lead</span></h3>
+          <canvas id="tfFlexC"></canvas>
+          <h3>When did dealers re-price? <span class="seg" role="group" aria-label="Which index the re-price chart shows" id="tfRpSeg"><button data-v="SPX" aria-pressed="true">SPX</button><button data-v="NDX" aria-pressed="false">NDX</button></span> <span class="tfleg"><i style="background:#fff;height:3px"></i>price<i style="background:#7CFC00"></i>calls<i style="background:#B266FF"></i>puts<i style="background:#35E0FF"></i>both at once · ● set live, never moved</span></h3>
+          <canvas id="tfRpC"></canvas></div>
         <div><canvas id="tfQuadC" hidden></canvas><!-- 2026-12-14: "Where we are now" removed -->
           <h3 class="tfsub">Fuel: how big can moves get?</h3><div id="tfFuel"></div>
           <h3 class="tfsub" id="tfLeftH">Left to the close</h3><canvas id="tfLeftC"></canvas><div id="tfLeftF"></div>
@@ -1911,7 +1912,10 @@ main.clhas > iframe{height:calc(100% - 44px)!important}
           <dt>25&Delta; put / at the money / 25&Delta; call</dt><dd>Today&rsquo;s 0DTE implied volatility at those three points.</dd>
           <dt>Price chart</dt><dd>The symbol&rsquo;s price, the day&rsquo;s high marked, yellow dotted lines at each alert.</dd>
           <dt>How rich are calls and puts (PRICE)</dt><dd>How expensive calls a bit above price and puts a bit below price are <b>compared with the at-the-money option</b>, measured against the same minute on the last ~25&ndash;30 days. Up = richer for both lines, in both views: <b>vs normal</b> shows sigma from normal (dotted lines = &plusmn;2 sigma, unusual; shaded = above +2); <b>raw tilt</b> shows the raw number with the dashed normal and its &plusmn;2 sigma band shaded behind it (the puts line was upside down here before 2026-12-02). Numbered yellow circles = alerts, explained in <b>Today&rsquo;s alerts</b>. It shows the <b>shape</b> of pricing: if every option gets dearer together, both lines stay flat &mdash; the overall level is in the Fuel tile.</dd>
-          <dt>Who is buying (VOLUME)</dt><dd>Top: contracts bought near the money in the last 10 minutes, compared with normal for this minute (1&times; = normal). Bottom bars: dealer <b>re-price spikes</b> &mdash; trades suddenly priced away from where the same option traded 2 minutes earlier (calls green, puts purple; dotted 6&times; = counts as a signal). Spikes say prices were reset, not which way. <b>Careful:</b> a &ldquo;buy&rdquo; is a trade at the ask &mdash; a credit-spread seller buying back for profit prints the same as a new buyer. Open vs close only shows in tomorrow&rsquo;s open interest, so trust the PRICE lines over the buying lines. Tested 12/02 (11 days): calls rich near the high, then puts turn up from their low &rarr; SPX was lower 30 min later only 8 of 26 times. Not a sell signal.</dd>
+          <dt>Day &middot; Last hour &middot; 30 min &middot; 15 min</dt><dd>How much time the four left charts show. All four share one clock, so the same minute lines up top to bottom. Short windows draw the price every 10 seconds from the trade tape when it is stored.</dd>
+          <dt>When did dealers re-price? (SPX or NDX)</dt><dd>White line = price. Bars = how far trades were suddenly priced away from where the same option traded in the 2 minutes before (1&times; = normal, 6&times; dotted line = counts as a signal); one bar per 10 seconds on SPX, 30 seconds on NDX, which trades less. Green = calls, purple = puts, <b>light blue = both in the same bar</b>. The bar scale is squeezed so a 50&times; bar does not hide a 6&times; one. <b>The dot looks backward only:</b> it is set when the first 6&times; bar ends, using trades up to that second, then stays put. The next one comes after 10 minutes, or sooner if a jump is twice as big. &ldquo;+6 pts in 10 min&rdquo; is what happened <b>after</b> it, filled in 10 minutes later. <b>Direction is not proven:</b> over 17 days (12/01&ndash;12/23, 209 SPX dots) SPX was higher 10 minutes later 56% of the time against 51% for any minute, and 30 minutes later 52% against 52%. That is inside luck. Very big ones (15&times;+) were followed by a rise 23 of 33 times, on 12 days only: worth watching, not a rule. NDX has no record yet.</dd>
+          <dt>Lines on the price chart</dt><dd>Green = strike area where dealers are most long gamma, orange = most short, grey-blue = flip. Yellow dotted = alert. An alert is marked once per spell: if calls simply stay rich it is not marked again until they first drop under +1 sigma.</dd>
+          <dt>Who is buying (VOLUME)</dt><dd>Contracts bought near the money in the last 10 minutes, compared with normal for this minute (1&times; = normal). Calls green, puts purple. <b>Careful:</b> a &ldquo;buy&rdquo; is a trade at the ask &mdash; a credit-spread seller buying back for profit prints the same as a new buyer. Open vs close only shows in tomorrow&rsquo;s open interest, so trust the PRICE lines over the buying lines. Tested 12/02 (11 days): calls rich near the high, then puts turn up from their low &rarr; SPX was lower 30 min later only 8 of 26 times. Not a sell signal.</dd>
           <dt>Where we are now</dt><dd>Calls rich/cheap &times; puts rich/cheap, with the last 30 minutes as a trail.</dd>
           <dt>Fuel</dt><dd>Is 0DTE at-the-money IV cheap, normal or rich for this minute, and how many points options price for the next hour. Rich (+1 sigma) meant a ~53 pt hourly range vs ~29 normal in our test: it tells <b>size, not direction</b>.</dd>
           <dt>Left to the close</dt><dd>What the 0DTE straddle still prices from now to 4:00 (green band), with the day&rsquo;s high and low. A move past the band is unusual. <b>From 60 min before the close</b>, the line under it shows the <b>forced flow into the close</b>: leveraged ETFs (all stock groups) netted against vol-control funds, the S&amp;P (or Nasdaq for QQQ) group in futures, and the biggest group. The band says how much room is left; this says which way forced money pushes at 3:50&ndash;4:00. HEAVY or EXTREME one way = a pin is less likely to hold. Seen once so far (12/02: net SELL &minus;$2.2B, the pin held to 3:50 then broke); not scored yet. Full detail: <a href="close_flow.html" target="_blank">close_flow.html</a>.</dd>
@@ -2541,13 +2545,13 @@ main.clhas > iframe{height:calc(100% - 44px)!important}
         <h3 class="pg" id="h-walls">Walls (call wall and put wall)</h3>
         <p class="what">The call wall is the strike with the most dealer gamma on the call side, the put wall the same on the put side. They are price levels that price has to go through, not a forecast of where it will stop. One rule set is used everywhere (since 12/11): the same code feeds the Stock tab, the watchlist, the Walls history, the Compass, the Focus card, the sector walls, wall conviction and the MCP tools.</p>
         <dl>
-          <dt>Net open interest (always on)</dt><dd>Open interest held on <b>both</b> the call and the put at the same strike and expiry is box or conversion financing, not a view. It is taken off both sides before the walls are picked. Without this, a financing pile such as SPX 7,000 won both walls.</dd>
-          <dt>Side of price</dt><dd>The call wall is at or above the price, the put wall at or below it. The biggest pile on either side, wherever it sits, is shown separately as the <b>magnet</b>.</dd>
-          <dt>Days to expiry (default 60)</dt><dd>Walls are picked from expiries up to <b>60 days</b> out unless the list below says another window applies. The strike tile&rsquo;s Weekly (7 days), Monthly (35 days) and Total buttons are their own windows.</dd>
-          <dt>Where each screen gets its walls</dt><dd><b>Same rules, 60 days:</b> Stock tab wall history, watchlist table, Walls history, Exposure tab, Focus card, sector walls, wall conviction, EM-break re-entry, the MCP tools and the morning AM feed. <b>Same rules, own window:</b> the Compass (45 days) and the 0DTE card (same day). <b>Own live book, not changed by this:</b> Map, ES Map and Auction (live 0DTE or Week book), Levels (open interest up to 45 days) and the VIX tab&rsquo;s dealer walls and support lines (VIX options). The Stock tab&rsquo;s forward walls are one expiry at a time.</dd>
+          <dt>Open interest only</dt><dd>Each strike is weighed by gamma times the open interest there. Today&rsquo;s volume does not move a wall, except the live same-day (0DTE) book. Open interest held on both the call and the put at one strike counts; the view without it is stored beside the wall.</dd>
+          <dt>Side of price</dt><dd>The call wall is at or above the price, the put wall at or below it, and the put wall is always below the call wall. The biggest pile on either side, wherever it sits, is shown separately as the <b>magnet</b>.</dd>
+          <dt>Days to expiry change the wall</dt><dd>The window you pick decides which expiries count, so the 7-day wall and the 60-day wall can be different strikes. The house window is <b>60 days</b> unless the list below says another applies. The strike tile&rsquo;s Weekly (7 days), Monthly (35 days) and Total buttons are their own windows.</dd>
+          <dt>Where each screen gets its walls</dt><dd><b>Same rules, 60 days:</b> Stock tab wall history, watchlist table, Walls history, Exposure tab, Focus card, sector walls, wall conviction, EM-break re-entry, the Compass, the MCP tools and the morning AM feed. <b>Same rules, own window:</b> the 0DTE card (same day). <b>Own live book, not changed by this:</b> Map, ES Map and Auction (live 0DTE or Week book), Levels (open interest up to 45 days) and the VIX tab&rsquo;s dealer walls and support lines (VIX options). The Stock tab&rsquo;s forward walls are one expiry at a time.</dd>
           <dt>0DTE card</dt><dd>Its levels leave out matched call and put open interest. The overnight open-interest check compares the same kind of book (08:35 pull with the earlier 08:35 pull, closing book with closing book) and says <b>OI not updated</b> only when fewer than 15% of contracts 7+ days out changed.</dd>
-          <dt>What we hold</dt><dd>Stocks: the end-of-day chain about 180 days out. SPX: every expiry within &plusmn;50% of price. A window longer than the chain we keep cannot be built.</dd>
-          <dt>Stored</dt><dd>One table, <b>wall_levels</b>: per name, day, book (08:35 or end of day) and window (0, 7, 30, 60 days), with the matched open interest removed. DTE buttons on the screens will read it; until they are added the screens use the 60-day window.</dd>
+          <dt>What we hold</dt><dd>Stocks (since 12/23): the <b>full closing chain</b>, every strike and every expiry, the same way as the index. Before, only strikes near the price were read, about 42% of a stock&rsquo;s open interest. SPX: every expiry within &plusmn;50% of price.</dd>
+          <dt>Stored</dt><dd>One table, <b>wall_levels</b>: per name, day, book (08:35 or end of day) and window (0, 7, 30, 60 days). DTE buttons on the screens will read it; until they are added the screens use the 60-day window.</dd>
           <dt>Limits</dt><dd>End-of-day open interest, so a wall is where positions stood at the last book. The nightly job uses the day&rsquo;s close as price; the live tools use the latest price. Dealer sides are assumed, not measured. A descriptor, not a signal.</dd>
         </dl>
 
@@ -4051,7 +4055,8 @@ function tfFetch(){ const now=Date.now();
   if(now-TF.normAt>30*60e3){ TF.normAt=now; fetch("skew_norm.json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).then(j=>{ if(j){ TF.norm=j; TF.key=""; if(st.tab==="skew") render(); } }).catch(()=>{}); }
   const day=(liveClock().date||"").replace(/-/g,""), mc=minsToClose(liveClock());
   if(mc<=245&&mc>=-10&&now-TF.cfAt>60e3){ TF.cfAt=now; fetch("close_flow.json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).then(j=>{ TF.cf=j; if(st.tab==="skew") tfDrawLeftFlow(); }).catch(()=>{}); }   // 2026-12-02 close-flow line
-  if(day&&(now-TF.rpAt>60e3||TF.rpDay!==day)){ TF.rpAt=now; TF.rpDay=day; fetch("reprice_"+day+".json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).then(j=>{ TF.rp=j; if(st.tab==="skew") render(); }).catch(()=>{ TF.rp=null; }); } }
+  if(day&&(now-TF.rpAt>60e3||TF.rpDay!==day)){ TF.rpAt=now; TF.rpDay=day; fetch("reprice_"+day+".json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).then(j=>{ TF.rp=j; if(st.tab==="skew") render(); }).catch(()=>{ TF.rp=null; }); }
+  if(day&&TF.rpSym==="NDX"&&now-TF.rpNAt>60e3){ TF.rpNAt=now; fetch("reprice_NDX_"+day+".json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).then(j=>{ TF.rpN=j; if(st.tab==="skew") render(); }).catch(()=>{ TF.rpN=null; }); } }
 function tfInterp(ks,vs,x){ let pa=null; for(let i=0;i<ks.length;i++){ const v=vs[i]; if(!(v>0.01&&v<3)) continue; const p=[ks[i],v];
     if(pa&&pa[0]<=x&&x<=p[0]) return p[0]===pa[0]?pa[1]:pa[1]+(p[1]-pa[1])*(x-pa[0])/(p[0]-pa[0]); pa=p; } return null; }
 function tfMed(a){ const b=[...a].sort((x,y)=>x-y); return b[Math.floor(b.length/2)]; }
@@ -4111,19 +4116,47 @@ function tfBadge(pts,i,ev){ const p=pts[i]; let zc=-9,pr=-9; for(let j=i;j>=0&&p
   if(e0) return {b:"Setup still running",c:"#FFB020",w:`Calls were rich at ${tlabel(e0.m)} (${TF_KIND[e0.kind]||e0.kind}). SPX since then: ${(p.S-e0.S>=0?"+":"")+(p.S-e0.S).toFixed(1)} pts. Now calls ${f(p.zc)}, puts ${f(p.pr)} sigma vs normal.`};
   return {b:"Normal pricing - no skew signal",c:"#F2F6FB",w:`Calls ${f(p.zc)}, puts ${f(p.pr)} sigma vs normal for ${tlabel(p.m)} (up = richer).`}; }
 const TF_X0=9*60+30, TF_X1=16*60;
-function tfAxisX(w,pl,pr){ return m=>pl+(m-TF_X0)/(TF_X1-TF_X0)*(w-pl-pr); }
+/* 2026-12-23 (gexbot NDX Flex screenshot, Mithil "check ours and improve visual"): one clock for the four left charts, whole day
+   or the last 60 / 30 / 15 minutes; dealer re-price got its own panel in 10-second bars with the price on it. Display only. */
+TF.win=+load("skTfWin","0")||0; TF.x0=TF_X0; TF.x1=TF_X1;
+function tfClock(P){ const L=P&&P.length?P[P.length-1].m+1:TF_X1; if(TF.win>0){ TF.x1=Math.max(L,TF_X0+TF.win); TF.x0=TF.x1-TF.win; } else { TF.x0=TF_X0; TF.x1=TF_X1; } }
+function tfInWin(P){ return TF.win>0?P.filter(p=>p.m>=TF.x0&&p.m<=TF.x1):P; }
+function tfAxisX(w,pl,pr,day){ const a=day?TF_X0:TF.x0, b=day?TF_X1:TF.x1; return m=>pl+(m-a)/(b-a)*(w-pl-pr); }
+function tfSec(t){ const a=String(t).split(":"); return +a[0]*60+(+a[1])+(+(a[2]||0))/60; }   // minutes with the seconds kept
+TF.rpSym=load("skTfRp","SPX")==="NDX"?"NDX":"SPX"; TF.rpN=null; TF.rpNAt=0;   // 2026-12-23 18:13 Mithil "we can add ndx": which index the re-price chart shows
+function tfRp(sym){ const R=sym==="NDX"?TF.rpN:TF.rp; return R&&R.b&&R.day===liveClock().date?R:null; }
+function tfTape(sym,P){ // price from the trade tape, one point per bucket (each point = the last trade of that bucket)
+  const R=tfRp(sym); if(!R) return []; const w=(+R.bucket_s||10)/60, end=P.length?P[P.length-1].m+1:0; return R.b.filter(b=>b.s>0).map(b=>({m:tfSec(b.t)+w,S:+b.s})).filter(p=>p.m<=end); }
+function tfPx(sym,P){ return sym===st.sym?P:tfTape(sym,P); }
+function tfFine(P,sym){ sym=sym||st.sym; const cut=Q=>Q.filter(p=>p.m>=TF.x0&&p.m<=TF.x1); if(sym!==st.sym) return cut(tfTape(sym,P));
+  if(!(TF.win>0)||sym!=="SPX") return tfInWin(P); const Q=cut(tfTape(sym,P)); return Q.length>=TF.win?Q:tfInWin(P); }
+/* Re-price dots, live rule (2026-12-23 18:13, Mithil "is this backward looking or forward looking"): a dot is set at the END of the
+   first bucket of 6x+, then the next 10 minutes stay quiet unless a jump twice as big comes. Only trades up to that second count, so a dot never moves and never
+   disappears; the size keeps growing while the burst runs and "in 10 min" is filled in only after the 10 minutes are over.
+   17 days (12/01-12/23, 209 dots, entry a minute later): SPX up 10 min later 103 of 184 (56%) vs 51% for any minute, 30 min later
+   52% vs 52% - inside chance. 15x+ dots: up 23 of 33 on 12 days, not proven, found by looking at slices: needs new days. */
+function tfDots(sym,P){ const R=tfRp(sym); if(!R||!P.length) return []; const end=P[P.length-1].m+1;   // the feed finds the dots (reprice_feed.dots), the page only draws them
+  const out=(R.dots||[]).filter(g=>g.m<=end+1e-6).map(g=>({...g,col:g.side==="both"?"#35E0FF":g.side==="c"?"#7CFC00":"#B266FF"}));
+  const Q=tfPx(sym,P), at=m=>{ let q=null; for(const x of Q){ if(x.m>m+1e-6) break; q=x; } return q; };
+  for(const o of out){ const a=at(o.m), z=Q.length&&Q[Q.length-1].m>=o.m+10?at(o.m+10):null; o.S=a?a.S:null; o.d=a&&z?z.S-a.S:null; }
+  return out; }
+function tfTop(P,sym){ return tfDots(sym||"SPX",P).filter(o=>o.b>=TF.x0&&o.m<=TF.x1); }
+function tfBands(ctx,T,X,top,bot){ for(const o of T){ const a=X(o.a), b=Math.max(X(o.b),a+3); ctx.fillStyle=o.col+"38"; ctx.fillRect(a,top,b-a,bot-top); } }
+function tfClip(ctx,pl,top,w,pr,bot){ ctx.save(); ctx.beginPath(); ctx.rect(pl,top,w-pl-pr,bot-top); ctx.clip(); }
+function tfNoData(ctx,pl,top,t){ ctx.font="16px "+C("--font"); ctx.fillStyle="#C9D5E3"; ctx.fillText(t,pl+12,top+30); }
 function tfTimeAxis(ctx,X,w,h,top,bot){ ctx.font="14px "+C("--font"); ctx.fillStyle="#C9D5E3"; ctx.strokeStyle="rgba(255,255,255,.07)"; ctx.lineWidth=1;
-  for(let m=600;m<=960;m+=30){ const x=X(m); ctx.beginPath(); ctx.moveTo(x,top); ctx.lineTo(x,bot); ctx.stroke(); if(w>520||m%60===0) ctx.fillText(tlabel(m),x-17,h-6); } }
+  const sp={60:10,30:5,15:3}[TF.win]||30; for(let m=Math.ceil(TF.x0/sp)*sp;m<=TF.x1;m+=sp){ if(!TF.win&&m===TF_X0) continue; const x=X(m); ctx.beginPath(); ctx.moveTo(x,top); ctx.lineTo(x,bot); ctx.stroke(); if(w>520||TF.win||m%60===0) ctx.fillText(tlabel(m),x-17,h-6); } }
 function tfLine(ctx,pts,col,wd,dash){ ctx.strokeStyle=col; ctx.lineWidth=wd; ctx.setLineDash(dash||[]); polyline(ctx,pts); ctx.setLineDash([]); }
 function tfSpot(ctx,P,X,w,pr,top,bot){ let hi=-1e18,lo=1e18; for(const p of P){ hi=Math.max(hi,p.S); lo=Math.min(lo,p.S); } if(!(hi>lo)) return null; const pad=(hi-lo)*0.06; hi+=pad; lo-=pad;
   const Y=v=>top+(hi-v)/(hi-lo)*(bot-top); tfLine(ctx,P.map(p=>[X(p.m),Y(p.S)]),"rgba(255,255,255,.6)",1.5);
   const L=P[P.length-1]; ctx.font="bold 15px "+C("--font"); const y=Y(L.S); ctx.fillStyle="#fff"; ctx.fillRect(w-pr+2,y-10,pr-4,20); ctx.fillStyle="#000"; ctx.fillText(fmtN(L.S,0),w-pr+6,y+5);
   ctx.fillStyle="#C9D5E3"; ctx.font="13px "+C("--font"); ctx.fillText(fmtN(hi,0),w-pr+6,top+12); ctx.fillText(fmtN(lo,0),w-pr+6,bot-2); return Y; }
-function tfDrawTilt(P,ev){ const cv=document.getElementById("tfTiltC"); if(!cv) return; const {ctx,w,h}=fitCanvas(cv); ctx.clearRect(0,0,w,h); ctx.fillStyle="#000"; ctx.fillRect(0,0,w,h);
+function tfDrawTilt(P0,ev){ const P=tfInWin(P0), cv=document.getElementById("tfTiltC"); if(!cv) return; const {ctx,w,h}=fitCanvas(cv); ctx.clearRect(0,0,w,h); ctx.fillStyle="#000"; ctx.fillRect(0,0,w,h);
   const pl=50,pr=70,top=10,bot=h-24,X=tfAxisX(w,pl,pr); TF.geo.tilt={X,pl,pr,w}; tfTimeAxis(ctx,X,w,h,top,bot);
-  if(TF.mode==="z"){ const R=4.5, Y=v=>top+(R-Math.max(-R,Math.min(R,v)))/(2*R)*(bot-top);   // 2026-12-02 dotted ±2 sigma, shade above +2
+  if(!P.length){ tfNoData(ctx,pl,top,"No minutes in this window yet"); return; }
+  if(TF.mode==="z"){ let R=4.5; for(const p of P0) R=Math.max(R,Math.min(Math.abs(p.zc||0),9),Math.min(Math.abs(p.pr||0),9)); R=Math.min(Math.ceil(R*2)/2+.5,9); let RL=2.8; for(const p of P0) RL=Math.max(RL,.4-Math.min(p.zc||0,p.pr||0)); RL=Math.min(RL,9); const Y=v=>top+(R-Math.max(-RL,Math.min(R,v)))/(R+RL)*(bot-top);   // 2026-12-02 dotted ±2 sigma, shade above +2
     tfLine(ctx,[[pl,Y(0)],[w-pr,Y(0)]],"#555",1); for(const v of [2,-2]) tfLine(ctx,[[pl,Y(v)],[w-pr,Y(v)]],"#AAAAAA",2,[2,4]);
-    ctx.font="15px "+C("--font"); ctx.fillStyle="#E6EDF5"; for(const v of [-4,-2,0,2,4]) ctx.fillText((v>0?"+":"")+v+"σ",6,Y(v)+5);
+    ctx.font="15px "+C("--font"); ctx.fillStyle="#E6EDF5"; for(const v of [-8,-6,-4,-2,0,2,4,6,8]) if(v<R&&v>-RL) ctx.fillText((v>0?"+":"")+v+"σ",6,Y(v)+5);
     ctx.fillStyle="#DDDDDD"; ctx.fillText("+2 sigma (unusual)",pl+6,Y(2)-6); ctx.fillText("−2 sigma",pl+6,Y(-2)+18);
     for(const [key,col,fill] of [["pr","#B266FF","rgba(178,102,255,.35)"],["zc","#7CFC00","rgba(124,252,0,.35)"]]){ const Q=P.filter(p=>p[key]!=null); if(!Q.length) continue;
       ctx.fillStyle=fill; ctx.beginPath(); ctx.moveTo(X(Q[0].m),Y(2)); for(const p of Q) ctx.lineTo(X(p.m),Y(Math.max(p[key],2))); ctx.lineTo(X(Q[Q.length-1].m),Y(2)); ctx.closePath(); ctx.fill();
@@ -4138,20 +4171,26 @@ function tfDrawTilt(P,ev){ const cv=document.getElementById("tfTiltC"); if(!cv) 
     tfSpot(ctx,P,X,w,pr,top,bot); }
   // 2026-12-02 14:22 (Mithil: labels overcrowded): numbered yellow markers only; the words are in "Today's alerts" (same numbers)
   const tfSideCol=k=>/^calls_rich/.test(k)?"#7CFC00":/puts_rich|cheap_calls_rich_puts|quad_calls_cheap_puts_rich/.test(k)?"#B266FF":"#FFE14D";   // 2026-12-14: green = calls rich, purple = puts rich (the chart's own colours)
-  let lastX=-1e9, row=0; tfEvList(ev).forEach((e,n)=>{ const x=X(e.m), col=tfSideCol(e.kind); tfLine(ctx,[[x,top+30],[x,bot]],col+"BF",1.5,[3,3]);
+  let lastX=-1e9, row=0; tfEvList(ev).forEach((e,n)=>{ if(e.m<TF.x0||e.m>TF.x1) return; const x=X(e.m), col=tfSideCol(e.kind); tfLine(ctx,[[x,top+30],[x,bot]],col+"BF",1.5,[3,3]);
     row=x-lastX<26?1-row:0; lastX=x; const cy=top+14+row*24; ctx.fillStyle=col; ctx.beginPath(); ctx.arc(x,cy,11,0,Math.PI*2); ctx.fill();
     ctx.fillStyle="#120a00"; ctx.font="bold 13px "+C("--font"); ctx.textAlign="center"; ctx.fillText(String(n+1),x,cy+5); ctx.textAlign="left"; });
   if(TF.hov!=null){ const x=X(TF.hov); tfLine(ctx,[[x,top],[x,bot]],"rgba(255,255,255,.7)",1); } }
-function tfDrawPx(P,ev){ const cv=document.getElementById("tfPxC"); if(!cv) return; const {ctx,w,h}=fitCanvas(cv); ctx.clearRect(0,0,w,h);   // 2026-12-02 price on the same clock
+function tfDrawPx(P0,ev,L){ const cv=document.getElementById("tfPxC"); if(!cv) return; const {ctx,w,h}=fitCanvas(cv); ctx.clearRect(0,0,w,h);   // 2026-12-02 price on the same clock; 12/23 map levels + re-price marks moved here
   ctx.fillStyle="#000"; ctx.fillRect(0,0,w,h); const pl=50,pr=70,top=10,bot=h-24,X=tfAxisX(w,pl,pr); TF.geo.px={X,pl,pr,w}; tfTimeAxis(ctx,X,w,h,top,bot);
-  if(!P.length) return; let hi=-1e18,lo=1e18; for(const p of P){ hi=Math.max(hi,p.S); lo=Math.min(lo,p.S); } const pad=Math.max((hi-lo)*0.08,2); hi+=pad; lo-=pad;
-  const Y=v=>top+(hi-v)/(hi-lo)*(bot-top); ctx.font="14px "+C("--font"); ctx.fillStyle="#E6EDF5";
-  for(let q=0;q<=3;q++){ const v=lo+(hi-lo)*q/3; ctx.fillText(fmtN(v,0),w-pr+6,Y(v)+5); }
-  for(const e of ev){ if(!/_(high|low|mid|late)$/.test(e.kind)) continue; tfLine(ctx,[[X(e.m),top],[X(e.m),bot]],"rgba(255,225,77,.55)",1.5,[3,3]); }
-  tfLine(ctx,P.map(p=>[X(p.m),Y(p.S)]),"#FFFFFF",2.2);
-  let hp=P[0]; for(const p of P) if(p.S>hp.S) hp=p; ctx.fillStyle="#FFE14D"; ctx.beginPath(); ctx.arc(X(hp.m),Y(hp.S),4,0,Math.PI*2); ctx.fill();
-  ctx.font="bold 14px "+C("--font"); ctx.fillText("high "+fmtN(hp.S,0)+" "+tlabel(hp.m),Math.min(X(hp.m)+6,w-pr-140),Math.max(Y(hp.S)-6,top+12));
-  const L=P[P.length-1], y=Y(L.S); ctx.font="bold 15px "+C("--font"); ctx.fillStyle="#fff"; ctx.fillRect(w-pr+2,y-10,pr-4,20); ctx.fillStyle="#000"; ctx.fillText(fmtN(L.S,0),w-pr+6,y+5);
+  const P=tfFine(P0); if(!P.length) return; let hi=-1e18,lo=1e18; for(const p of P){ hi=Math.max(hi,p.S); lo=Math.min(lo,p.S); } const u=(TF_STEP[st.sym]||5)/5, pad=Math.max((hi-lo)*0.12,1.5*u); hi+=pad; lo-=pad;
+  const Y=v=>top+(hi-v)/(hi-lo)*(bot-top), dg=hi-lo<12?1:0, T=st.sym==="SPX"?tfTop(P0):[], F=P[P.length-1], y=Y(F.S);
+  ctx.font="14px "+C("--font"); ctx.fillStyle="#E6EDF5"; for(let q=0;q<=3;q++){ const v=lo+(hi-lo)*q/3, yy=Math.min(Math.max(Y(v)+5,top+12),bot-2); if(Math.abs(yy-5-y)>18) ctx.fillText(fmtN(v,dg),w-pr+6,yy); }
+  tfClip(ctx,pl,top,w,pr,bot); tfBands(ctx,T,X,top,bot);
+  if(L){ const cw=Math.max(3,X(TF.x0+1)-X(TF.x0)+.5), seg=(t,v,col)=>{ if(v==null||v<lo||v>hi||t<TF.x0-1||t>TF.x1) return; ctx.fillStyle=col; ctx.fillRect(X(t),Y(v)-1.5,cw,3); };
+    for(const o of L){ seg(o.t,o.pk,"rgba(124,252,0,.75)"); seg(o.t,o.tr,"rgba(255,140,0,.85)"); seg(o.t,o.z,"rgba(170,190,215,.9)"); } }
+  for(const e of tfEvList(ev)) tfLine(ctx,[[X(e.m),top],[X(e.m),bot]],"rgba(255,225,77,.55)",1.5,[3,3]);
+  tfLine(ctx,P.map(p=>[X(p.m),Y(p.S)]),"#FFFFFF",2.4);
+  const near=m=>{ let a=P[0]; for(const p of P){ if(p.m>=m) return {S:p.m>a.m?a.S+(p.S-a.S)*(m-a.m)/(p.m-a.m):p.S}; a=p; } return a; };
+  for(const o of T){ const q=near(o.m); ctx.beginPath(); ctx.arc(X(o.m),Y(q.S),6,0,Math.PI*2); ctx.fillStyle=o.col; ctx.fill(); ctx.lineWidth=2; ctx.strokeStyle="#000"; ctx.stroke(); }
+  ctx.restore();
+  let hp=P[0],lp=P[0]; for(const p of P){ if(p.S>hp.S) hp=p; if(p.S<lp.S) lp=p; } ctx.font="bold 14px "+C("--font"); ctx.fillStyle="#FFE14D";
+  for(const [q,t,dy] of [[hp,"high",-8],[lp,"low",18]]){ const s=t+" "+fmtN(q.S,dg)+" "+tlabel(Math.floor(q.m)), tw=ctx.measureText(s).width; ctx.fillText(s,Math.max(pl+4,Math.min(X(q.m)-tw/2,w-pr-tw-6)),Math.min(Math.max(Y(q.S)+dy,top+12),bot-4)); }
+  ctx.font="bold 15px "+C("--font"); ctx.fillStyle="#fff"; ctx.fillRect(w-pr+2,y-10,pr-4,20); ctx.fillStyle="#000"; ctx.fillText(fmtN(F.S,dg),w-pr+6,y+5);
   if(TF.hov!=null){ const x=X(TF.hov); tfLine(ctx,[[x,top],[x,bot]],"rgba(255,255,255,.7)",1); } }
 /* 2026-12-02 right column (Mithil 13:05): Fuel / Left to the close / ATM IV vs normal / Today's alerts. Display only.
    Fuel = the only vol read our data backs: 12/01 test, 0DTE ATM IV +1 sigma vs its same-minute normal -> next-hour range
@@ -4207,7 +4246,7 @@ function tfDrawIv(P){ const cv=document.getElementById("tfIvC"); if(!cv) return;
   // (blue below 0 = cheap / smaller moves, orange above = rich / bigger moves); bottom = change over the last 10 min in sigma, lit past +-0.5
   // (18 SPX days: next-15-min move ~2x the flat-IV minutes, direction 50/50 - size, not direction). Click the tile = full page.
   const big=!!(cv.parentElement&&cv.parentElement.classList.contains("big")), fs=big?16:13;
-  const pl=big?54:40,pr=8,top=12,mid=Math.round(h*0.6),bot=h-22,X=tfAxisX(w,pl,pr), Q=P.filter(p=>p.za!=null);
+  const pl=big?54:40,pr=8,top=12,mid=Math.round(h*0.6),bot=h-22,X=tfAxisX(w,pl,pr,true), Q=P.filter(p=>p.za!=null);
   ctx.font=fs+"px "+C("--font"); ctx.fillStyle="#C9D5E3"; for(let m=600;m<=960;m+=(big?30:60)) ctx.fillText(big?tlabel(m):tlabel(m).replace(":00",""),X(m)-(big?17:6),h-6);
   if(!Q.length){ ctx.fillText("waiting for the normal (skew_norm.json)",pl+6,top+20); return; }
   let R=1.2; for(const p of Q) R=Math.max(R,Math.abs(p.za)); R=Math.min(Math.ceil(R*1.15*2)/2,5);
@@ -4226,8 +4265,11 @@ function tfDrawIv(P){ const cv=document.getElementById("tfIvC"); if(!cv) return;
   tfLine(ctx,[[pl,y0],[w-pr,y0]],"#666",1); for(const v of [0.5,-0.5]) tfLine(ctx,[[pl,Y2(v)],[w-pr,Y2(v)]],"#AAAAAA",1.5,[2,4]);
   ctx.font=fs+"px "+C("--font"); ctx.fillStyle="#E6EDF5"; ctx.fillText("+0.5",2,Y2(0.5)+4); ctx.fillText("−0.5",2,Y2(-0.5)+4);
   ctx.fillStyle="#C9D5E3"; ctx.fillText("10-min change (σ) · past ±0.5 = bigger move likely, direction unknown",pl+6,mid+fs);
+  if(TF.win>0){ ctx.fillStyle="rgba(255,255,255,.08)"; ctx.fillRect(X(TF.x0),top,X(TF.x1)-X(TF.x0),bot-top); }   // the window the left charts show
   if(TF.hov!=null) tfLine(ctx,[[X(TF.hov),top],[X(TF.hov),bot]],"rgba(255,255,255,.7)",1); }
-function tfEvList(ev){ return ev.filter(e=>/_(high|low|mid|late)$/.test(e.kind)); }   // numbered on the How-rich chart + in Today's alerts
+function tfEvList(ev){ // 2026-12-23: a side that simply STAYED rich re-fired every 30 min (16 markers on 12/23). One marker per spell: a new one needs a drop under +1 sigma first. The nightly record still counts every event.
+  const P=TF.last?TF.last.P:TF.pts||[], last={}; return ev.filter(e=>{ if(!/_(high|low|mid|late)$/.test(e.kind)) return false; const s=/^(calls|puts)_rich/.exec(e.kind); if(!s||/_late$/.test(e.kind)) return true;
+    const k=s[1]==="calls"?"zc":"pr", a=last[s[1]]; last[s[1]]=e.m; return a==null||P.some(p=>p.m>a&&p.m<e.m&&p[k]!=null&&p[k]<1); }); }   // numbered on the How-rich chart + in Today's alerts
 function tfAlerts(P,ev){ const el=document.getElementById("tfAlerts"); if(!el) return; const L=P[P.length-1];
   const all=tfEvList(ev), rows=all.map((e,n)=>Object.assign({n:n+1},e)).slice(-10); if(!rows.length){ el.innerHTML=`<div><span class="n" style="color:#C9D5E3">No alerts yet today</span></div>`; return; }
   el.innerHTML=rows.map(e=>{ const d=L.S-e.S; return `<div><span class="t"><b style="display:inline-block;width:20px;height:20px;border-radius:10px;background:#FFE14D;color:#120a00;text-align:center;font-size:13px;line-height:20px;margin-right:4px">${e.n}</b>${tlabel(e.m)}</span><span class="n">${TF_KIND[e.kind]||e.kind}</span><span class="v" style="color:${d>=0?"#7CFC00":"#FF6B6B"}">${(d>=0?"+":"")+d.toFixed(1)}</span></div>`; }).join(""); }
@@ -4235,30 +4277,40 @@ function tfMapLevels(se,d){ try{ const m=buildMap("gamma",se,d,"0dte"); if(!m||!
     m.grid.forEach((col,j)=>{ let iP=-1,iN=-1; col.forEach((v,i)=>{ if(v>0&&(iP<0||v>col[iP])) iP=i; if(v<0&&(iN<0||v<col[iN])) iN=i; });
       const f=m.feats&&m.feats[j]; out.push({t:m.times[j],pk:iP>=0?m.prices[iP]:null,tr:iN>=0?m.prices[iN]:null,z:f&&f.z&&f.z.length?m.prices[0]+f.z[0]*m.dp:null}); });
     return out; }catch(e){ return null; } }
-function tfDrawFlex(P,spikes,L){ const cv=document.getElementById("tfFlexC"); if(!cv) return; const {ctx,w,h}=fitCanvas(cv); ctx.clearRect(0,0,w,h); ctx.fillStyle="#000"; ctx.fillRect(0,0,w,h);
-  const pl=50,pr=70,top=10,mid=Math.round(h*0.5),bot=h-24,X=tfAxisX(w,pl,pr); TF.geo.flex={X,pl,pr,w}; tfTimeAxis(ctx,X,w,h,top,bot);
-  let mx=3; for(const p of P){ if(p.txc!=null) mx=Math.max(mx,p.txc); if(p.txp!=null) mx=Math.max(mx,p.txp); } mx=Math.min(mx,6);
-  const Y=v=>top+(mx-Math.min(v,mx))/mx*(mid-top-10);
-  for(let i=1;i<P.length;i++){ const p=P[i]; if(p.txp!=null&&p.txc!=null&&p.txp>1.2*p.txc&&p.txp>1.2){ ctx.fillStyle="rgba(178,102,255,.6)"; ctx.fillRect(X(P[i-1].m),mid-12,X(p.m)-X(P[i-1].m)+.5,6); } }
-  ctx.font="14px "+C("--font"); ctx.fillStyle="#E6EDF5"; for(const v of [0,1,2,3,4,5,6]) if(v<=mx) ctx.fillText(v+"×",8,Y(v)+5);
-  tfLine(ctx,[[pl,Y(1)],[w-pr,Y(1)]],"#6b7c92",1,[5,4]); ctx.fillStyle="#C9D5E3"; ctx.fillText("normal",pl+6,Y(1)-6);
-  for(const [k,col,f] of [["txc","#7CFC00","rgba(124,252,0,.16)"],["txp","#B266FF","rgba(178,102,255,.18)"]]){ const Q=P.filter(p=>p[k]!=null); if(!Q.length) continue;
+function tfDrawFlex(P0){ const cv=document.getElementById("tfFlexC"); if(!cv) return; const {ctx,w,h}=fitCanvas(cv); ctx.clearRect(0,0,w,h); ctx.fillStyle="#000"; ctx.fillRect(0,0,w,h);
+  const pl=50,pr=70,top=10,bot=h-24,X=tfAxisX(w,pl,pr), P=tfInWin(P0); TF.geo.flex={X,pl,pr,w}; tfTimeAxis(ctx,X,w,h,top,bot);
+  let mx=2; for(const p of P){ if(p.txc!=null) mx=Math.max(mx,p.txc); if(p.txp!=null) mx=Math.max(mx,p.txp); } mx=Math.min(mx*1.08,6);
+  const Y=v=>top+(mx-Math.min(v,mx))/mx*(bot-top-10); tfClip(ctx,pl,top,w,pr,bot); if(st.sym==="SPX") tfBands(ctx,tfTop(P0),X,top,bot);
+  for(let i=1;i<P.length;i++){ const p=P[i]; if(p.txp!=null&&p.txc!=null&&p.txp>1.2*p.txc&&p.txp>1.2){ ctx.fillStyle="#B266FF"; ctx.fillRect(X(P[i-1].m),bot-6,X(p.m)-X(P[i-1].m)+.5,6); } }
+  for(const [k,col,f] of [["txc","#7CFC00","rgba(124,252,0,.16)"],["txp","#B266FF","rgba(178,102,255,.20)"]]){ const Q=P.filter(p=>p[k]!=null); if(!Q.length) continue;
     ctx.fillStyle=f; ctx.beginPath(); ctx.moveTo(X(Q[0].m),Y(0)); for(const p of Q) ctx.lineTo(X(p.m),Y(p[k])); ctx.lineTo(X(Q[Q.length-1].m),Y(0)); ctx.closePath(); ctx.fill();
-    tfLine(ctx,Q.map(p=>[X(p.m),Y(p[k])]),col,2.2); }
-  if(L&&P.length){ let hi=-1e18,lo=1e18; for(const p of P){ hi=Math.max(hi,p.S); lo=Math.min(lo,p.S); } const pad=Math.max((hi-lo)*0.35,10); hi+=pad; lo-=pad;
-    const Yp=v=>top+(hi-v)/(hi-lo)*(mid-top-10), seg=(t,v,col)=>{ if(v==null||v<lo||v>hi||t<TF_X0) return; ctx.fillStyle=col; ctx.fillRect(X(t)-1,Yp(v)-1.5,4,3); };
-    for(const o of L){ seg(o.t,o.pk,"#7CFC00"); seg(o.t,o.tr,"#FFD23F"); seg(o.t,o.z,"#FFFFFF"); }
-    tfLine(ctx,P.map(p=>[X(p.m),Yp(p.S)]),"rgba(255,255,255,.35)",1.2); }
-  ctx.font="bold 15px "+C("--font"); ctx.fillStyle="#FFE14D"; ctx.fillText(st.sym==="SPX"?"Dealer re-price spikes (× normal, from trades)":"re-price spikes: SPX only",pl+6,mid+16);
-  const R=TF.rp;   // 2026-12-02 re-price spikes as bars per minute: calls green, puts purple, dotted 6x = signal
-  if(st.sym==="SPX"&&R&&R.b&&R.day===liveClock().date){ const last=P.length?P[P.length-1].m:960, by=new Map();
-    for(const b of R.b){ const m=tmin(b.t); if(m>last+1) continue; const o=by.get(m)||{c:0,p:0}; o.c=Math.max(o.c,+b.xc||0); o.p=Math.max(o.p,+b.xp||0); by.set(m,o); }
-    let top2=10; for(const o of by.values()) top2=Math.max(top2,o.c,o.p); top2=Math.min(Math.ceil(top2/5)*5,40); const qb=v=>bot-Math.min(v,top2)/top2*(bot-mid-22);
-    const bw=Math.max(1.5,(X(TF_X0+1)-X(TF_X0))*0.42);
-    for(const [m,o] of by){ const x=X(m); if(o.c>0){ ctx.fillStyle="#7CFC00"; ctx.fillRect(x-bw,qb(o.c),bw,bot-qb(o.c)); } if(o.p>0){ ctx.fillStyle="#B266FF"; ctx.fillRect(x,qb(o.p),bw,bot-qb(o.p)); }
-      if(Math.max(o.c,o.p)>=TF_STRONG) tfLine(ctx,[[x,top],[x,mid]],"rgba(255,225,77,.35)",1,[2,3]); }
-    tfLine(ctx,[[pl,qb(TF_STRONG)],[w-pr,qb(TF_STRONG)]],"#AAAAAA",2,[2,4]); ctx.font="14px "+C("--font"); ctx.fillStyle="#DDDDDD"; ctx.fillStyle="#000"; ctx.fillRect(pl+4,qb(TF_STRONG)-20,182,17); ctx.fillStyle="#DDDDDD"; ctx.fillText("6× = counts as a signal",pl+8,qb(TF_STRONG)-6);
-    ctx.fillStyle="#E6EDF5"; ctx.fillText(top2+"×",8,qb(top2)+12); ctx.fillText(TF_STRONG+"×",8,qb(TF_STRONG)+5); }
+    tfLine(ctx,Q.map(p=>[X(p.m),Y(p[k])]),col,2.6); }
+  tfLine(ctx,[[pl,Y(1)],[w-pr,Y(1)]],"#C9D5E3",1.5,[5,4]); ctx.restore();
+  ctx.font="14px "+C("--font"); ctx.fillStyle="#E6EDF5"; for(const v of [0,1,2,3,4,5,6]) if(v<=mx) ctx.fillText(v+"×",14,Y(v)+5); ctx.fillText("normal",w-pr+6,Y(1)+5);
+  const E=P[P.length-1]; if(E) for(const [k,o,col] of [["txc","txp","#7CFC00"],["txp","txc","#B266FF"]]) if(E[k]!=null){ let y=Y(E[k]), z=E[o]!=null?Y(E[o]):-99; if(Math.abs(y-z)<16) y+=y<z||(y===z&&k==="txc")?-8:8; if(Math.abs(y-Y(1))<14) y=Y(1)+(y<Y(1)?-16:16); ctx.font="bold 15px "+C("--font"); ctx.fillStyle=col; ctx.fillText(E[k].toFixed(1)+"×",w-pr+6,Math.max(y+5,top+12)); }
+  if(!P.length) tfNoData(ctx,pl,top,"No minutes in this window yet");
+  if(TF.hov!=null){ const x=X(TF.hov); tfLine(ctx,[[x,top],[x,bot]],"rgba(255,255,255,.7)",1); } }
+function tfDrawRp(P0){ // 2026-12-23 dealer re-price in 10-second bars, price above them (gexbot Flex look, our numbers)
+  const cv=document.getElementById("tfRpC"); if(!cv) return; const {ctx,w,h}=fitCanvas(cv); ctx.clearRect(0,0,w,h); ctx.fillStyle="#000"; ctx.fillRect(0,0,w,h);
+  const pl=50,pr=70,top=10,bot=h-24,cut=top+Math.round((bot-top)*0.36),X=tfAxisX(w,pl,pr); TF.geo.rp={X,pl,pr,w}; tfTimeAxis(ctx,X,w,h,top,bot);
+  const sym=TF.rpSym, R=tfRp(sym); if(!R||!P0.length){ tfNoData(ctx,pl,top,sym==="NDX"?"No NDX re-price file yet: it starts with the first session after the 12/23 ship":"Waiting for today's re-price file"); return; }
+  const end=P0[P0.length-1].m+1, B=R.b.map(b=>({m:tfSec(b.t),c:+b.xc||0,p:+b.xp||0})).filter(b=>b.m>=TF.x0-.2&&b.m<=Math.min(end,TF.x1)), T=tfTop(P0,sym), bw=(+R.bucket_s||10)/60;
+  let mx=12; for(const b of B) mx=Math.max(mx,b.c,b.p); mx*=1.05; const by=cut+30, q=v=>bot-Math.sqrt(Math.min(v,mx)/mx)*(bot-by);   // square-root scale: a 50x bar must not hide a 6x one
+  tfClip(ctx,pl,top,w,pr,bot); tfBands(ctx,T,X,top,bot);
+  const slot=X(TF.x0+bw)-X(TF.x0), wide=slot>=5; for(const b of B){ const x=X(b.m), L=[["#7CFC00",b.c,0],["#B266FF",b.p,1]]; if(!wide) L.sort((a,z)=>z[1]-a[1]);
+    for(const [col,v,n] of L){ if(!(v>0)) continue; ctx.globalAlpha=v>=TF_STRONG?1:.5; ctx.fillStyle=col; const y=q(v); if(wide) ctx.fillRect(x+slot*(n?.5:.08),y,slot*.42,bot-y); else ctx.fillRect(x,y,v>=TF_STRONG?Math.max(slot,1.8):Math.max(slot,1),bot-y); } } ctx.globalAlpha=1;
+  const S=tfFine(P0,sym); if(S.length){ let hi=-1e18,lo=1e18; for(const p of S){ hi=Math.max(hi,p.S); lo=Math.min(lo,p.S); } if(!(hi>lo)) hi=lo+1; const Ys=v=>top+6+(hi-v)/(hi-lo)*(cut-top-12); tfLine(ctx,S.map(p=>[X(p.m),Ys(p.S)]),"#FFFFFF",2.2);
+    ctx.restore(); ctx.font="14px "+C("--font"); ctx.fillStyle="#E6EDF5"; const dg=hi-lo<12?1:0; ctx.fillText(fmtN(hi,dg),w-pr+6,top+12); ctx.fillText(fmtN(lo,dg),w-pr+6,cut); } else ctx.restore();
+  tfLine(ctx,[[pl,q(TF_STRONG)],[w-pr,q(TF_STRONG)]],"#E6EDF5",1.5,[2,4]); ctx.font="14px "+C("--font"); ctx.fillStyle="#E6EDF5";
+  let ly=1e9; for(const v of [0,1,6,20,50,100]) if(v<=mx&&ly-q(v)>=15){ ly=q(v); ctx.fillText(v+"×",v>9?8:14,ly+5); } ctx.fillText("6× signal",w-pr+4,q(TF_STRONG)+5);
+  const near=m=>{ let a=S[0]; for(const p of S){ if(p.m>=m) return p.m>a.m?a.S+(p.S-a.S)*(m-a.m)/(p.m-a.m):p.S; a=p; } return a.S; };
+  if(S.length){ let hi=-1e18,lo=1e18; for(const p of S){ hi=Math.max(hi,p.S); lo=Math.min(lo,p.S); } if(!(hi>lo)) hi=lo+1; for(const o of T){ if(o.m<TF.x0) continue; ctx.beginPath(); ctx.arc(X(o.m),top+6+(hi-near(o.m))/(hi-lo)*(cut-top-12),6,0,Math.PI*2); ctx.fillStyle=o.col; ctx.fill(); ctx.lineWidth=2; ctx.strokeStyle="#000"; ctx.stroke(); } }
+  const LB=[]; for(const o of [...T].reverse()){ // newest first, a label only where it fits; every dot keeps its band either way
+    const nm=o.side==="both"?`calls ${Math.round(o.c)}× puts ${Math.round(o.p)}×`:(o.side==="c"?"calls ":"puts ")+Math.round(o.side==="c"?o.c:o.p)+"×", a=`${tlabel(Math.floor(o.m))} ${nm}`, b=o.d==null?"":`${o.d>=0?"+":"−"}${Math.abs(o.d).toFixed(0)} pts in 10 min`;
+    ctx.font="bold 14px "+C("--font"); const tw=Math.max(ctx.measureText(a).width,ctx.measureText(b).width)+10, x=Math.max(pl+2,Math.min(X(o.m)-tw/2,w-pr-tw-2)); if(LB.every(l=>x>=l.x+l.tw+4||x+tw+4<=l.x)) LB.push({o,a,b,tw,x}); }
+  for(const {o,a,b,tw,x} of LB){ ctx.fillStyle="rgba(0,0,0,.82)"; ctx.fillRect(x,cut-4,tw,b?34:18); ctx.font="bold 14px "+C("--font");
+    ctx.fillStyle=o.col; ctx.fillText(a,x+5,cut+10); if(b){ ctx.font="14px "+C("--font"); ctx.fillStyle="#fff"; ctx.fillText(b,x+5,cut+26); } }
+  if(!T.length){ ctx.font="15px "+C("--font"); ctx.fillStyle="#C9D5E3"; ctx.fillText("No re-price of 6× or more in this window",pl+10,cut+14); }
   if(TF.hov!=null){ const x=X(TF.hov); tfLine(ctx,[[x,top],[x,bot]],"rgba(255,255,255,.7)",1); } }
 function tfDrawQuad(P){ const cv=document.getElementById("tfQuadC"); if(!cv) return; const {ctx,w,h}=fitCanvas(cv); ctx.clearRect(0,0,w,h);
   const R=3.5, cx=w/2, cy=h/2, s=Math.min(w,h)/2-18, X=v=>cx+Math.max(-R,Math.min(R,v))/R*s, Y=v=>cy-Math.max(-R,Math.min(R,v))/R*s;
@@ -4274,12 +4326,16 @@ function tfDrawQuad(P){ const cv=document.getElementById("tfQuadC"); if(!cv) ret
   tfLine(ctx,tr.map(p=>[X(p.zc),Y(p.pr)]),"rgba(255,255,255,.55)",1.6); const L=Q[Q.length-1];
   ctx.fillStyle="#FFB020"; ctx.beginPath(); ctx.arc(X(L.zc),Y(L.pr),8,0,Math.PI*2); ctx.fill(); ctx.strokeStyle="#000"; ctx.lineWidth=2; ctx.stroke(); }
 function tfCard(P,m,which){ const el=document.getElementById("tfCard"); if(!el) return; if(m==null){ el.hidden=true; return; }
-  let p=null; for(const q of P) if(q.m<=m) p=q; if(!p){ el.hidden=true; return; } const f=x=>x==null?"–":(x>=0?"+":"")+x.toFixed(1);
+  let p=null; for(const q of P) if(q.m<=m) p=q; if(!p){ el.hidden=true; return; }
+  if(which==="rp"){ const sym=TF.rpSym, R=tfRp(sym), g=TF.geo.rp, cv=document.getElementById("tfRpC"); if(!R||!g||!cv){ el.hidden=true; return; } let c=0,u=0,S=null; for(const b of R.b){ const t=tfSec(b.t); if(t>=m&&t<m+1){ c=Math.max(c,+b.xc||0); u=Math.max(u,+b.xp||0); } } for(const q of tfPx(sym,P)) if(q.m<=m+1e-6) S=q.S;
+    const o=tfDots(sym,P).find(o=>m>=Math.floor(o.a)&&m<=o.b); el.innerHTML=`<b>${tlabel(m)}</b>${S?` · ${sym} ${fmtN(S,1)}`:""}<br>Calls ${c.toFixed(1)}× · puts ${u.toFixed(1)}× normal${o?`<br><b style="color:${o.col}">● Dot set ${tlabel(Math.floor(o.m))}</b>${o.d==null?"":`: ${sym} ${o.d>=0?"+":"−"}${Math.abs(o.d).toFixed(1)} pts in the next 10 min`}`:""}`;
+    el.hidden=false; const x=g.X(m); el.style.left=(x>g.w/2?Math.max(8,x-260):x+14)+"px"; el.style.top=(cv.offsetTop+cv.offsetHeight-120)+"px"; return; }
+  const f=x=>x==null?"–":(x>=0?"+":"")+x.toFixed(1);
   const sp=tfSpikes(st.sym).filter(s=>Math.abs(s.m-p.m)<=1).map(s=>s.x).reduce((a,b)=>Math.max(a,b),0);
   const evs=TF.last?tfEvList(TF.last.ev):[], ai=evs.findIndex(e=>Math.abs(e.m-p.m)<=2);   // 12/02 16:33: alert words on hover (alerts tile removed)
   el.innerHTML=`${ai>=0?`<b style="color:#FFE14D">Alert ${ai+1}</b> · ${TF_KIND[evs[ai].kind]||evs[ai].kind} at ${tlabel(evs[ai].m)}<br>`:""}<b>${tlabel(p.m)}</b> · ${st.sym} ${fmtN(p.S,1)}<br>Calls ${f(p.zc)} σ ${p.zc>=1.5?"(rich)":p.zc<=-1.5?"(cheap)":"(normal)"}<br>Puts ${f(p.pr)} σ ${p.pr>=1.5?"(rich)":p.pr<=-1.5?"(cheap)":"(normal)"}<br>`+
     `Put buying ${p.txp!=null?p.txp.toFixed(1)+"×":"–"} · call buying ${p.txc!=null?p.txc.toFixed(1)+"×":"–"} normal<br>${sp?"Re-price spike "+sp.toFixed(1)+"×":"No re-price spike"}`;
-  el.hidden=false; const g=TF.geo[which]; const x=g?g.X(p.m):0; const cv=document.getElementById(which==="flex"?"tfFlexC":which==="px"?"tfPxC":"tfTiltC");
+  el.hidden=false; const g=TF.geo[which]; const x=g?g.X(p.m):0; const cv=document.getElementById(which==="rp"?"tfRpC":which==="flex"?"tfFlexC":which==="px"?"tfPxC":"tfTiltC");
   el.style.left=(x>(g?g.w/2:0)?Math.max(8,x-260):x+14)+"px"; el.style.top=((cv?cv.offsetTop:0)+12)+"px"; }
 function tfRender(se,d){ const box=document.getElementById("skTf"), btn=document.getElementById("skTfBtn"), tab=document.getElementById("tabSkew");
   if(btn) btn.setAttribute("aria-pressed",!!st.skTf); if(tab){ tab.classList.toggle("tfon",!!st.skTf); tab.classList.toggle("skoldon",!!st.skOld); } { const ob=document.getElementById("skOldBtn"); if(ob) ob.setAttribute("aria-pressed",!!st.skOld); } if(!box) return; box.hidden=!st.skTf; if(!st.skTf) return;
@@ -4290,7 +4346,8 @@ function tfRender(se,d){ const box=document.getElementById("skTf"), btn=document
   const chips=[["1 Calls rich",ch[0]],["2 Dealers re-price",ch[1]],["3 Put buying > call buying",ch[2]],["4 Price turning down",ch[3]]].map(([t,on])=>`<span class="tfchip${on?" on":""}">${on?"✓ ":""}${t}</span>`).join("");
   const sk=se?skewSeries(se):null, j=se?se.m-1:-1, pc=v=>v!=null&&v>0?(v*100).toFixed(1)+"%":"–";
   // 2026-12-14 clean-up Part B: a sparkline of today's line inside each tile (same skewSeries data, 9:30 to now)
-  const spk=(arr,col)=>{ const v=[]; for(let q=0;q<=j;q++){ const x=arr[q]; if(x>0&&!(se.T&&se.T[q]<575)) v.push([q,x]); }   // from 9:35: the first minutes print wide quotes if(v.length<2) return "";
+  const spk=(arr,col)=>{ const v=[]; for(let q=0;q<=j;q++){ const x=arr[q]; if(x>0&&!(se.T&&se.T[q]<575)) v.push([q,x]); }   // from 9:35: the first minutes print wide quotes
+    if(v.length<2) return "";   // 2026-12-23: this guard was inside the comment, so the tab stopped drawing before 9:36
     const lo=Math.min(...v.map(a=>a[1])), hi=Math.max(...v.map(a=>a[1])), rg=hi-lo||1e-9, W=220, H=44;
     const q0=v[0][0], pts=v.map(([q,x])=>`${(W*(q-q0)/Math.max(1,j-q0)).toFixed(1)},${(H-3-(x-lo)/rg*(H-6)).toFixed(1)}`).join(" ");
     const d=(v[v.length-1][1]-v[0][1])*100;
@@ -4300,20 +4357,22 @@ function tfRender(se,d){ const box=document.getElementById("skTf"), btn=document
   rd.innerHTML=`<div class="tfrow"><div><div class="tfb" style="color:${B.c}">${B.b}</div><div class="tfw">${B.w}</div></div><div class="tfchips">${chips}</div></div>
     <div class="tftiles">${tiles}</div><div class="tfnote">${tlabel(P[i].m)} ET · "normal" = the same minute over the last ${nd||"–"} stored sessions${nd&&nd<30?" (30 when history allows)":""} · up = richer for both lines · rule tilt-v0, not proven yet · runs to the 4:00 close.</div>`;
   const L=tfMapLevels(se,d); TF.last={P,ev,sp,L};
-  tfDrawPx(P,ev); tfDrawTilt(P,ev); tfDrawQuad(P); tfDrawFlex(P,sp,L); tfCard(P,TF.hov,TF.hovW);
+  tfClock(P); syncSeg("tfWin",String(TF.win)); syncSeg("tfRpSeg",TF.rpSym); tfDrawPx(P,ev,L); tfDrawTilt(P,ev); tfDrawQuad(P); tfDrawFlex(P); tfDrawRp(P); tfCard(P,TF.hov,TF.hovW);
   const ix=tfPick(P); tfDrawFuel(P,ix); tfDrawLeft(P,ix); tfDrawIv(P); tfAlerts(P,ev); }
-function tfHoverDraw(){ const T=TF.last; if(!T||!st.skTf) return; { const ix=tfPick(T.P); tfDrawFuel(T.P,ix); tfDrawLeft(T.P,ix); tfDrawIv(T.P); } tfDrawPx(T.P,T.ev); tfDrawTilt(T.P,T.ev); tfDrawFlex(T.P,T.sp,T.L); tfCard(T.P,TF.hov,TF.hovW); }
+function tfHoverDraw(){ const T=TF.last; if(!T||!st.skTf) return; { const ix=tfPick(T.P); tfDrawFuel(T.P,ix); tfDrawLeft(T.P,ix); tfDrawIv(T.P); } tfDrawPx(T.P,T.ev,T.L); tfDrawTilt(T.P,T.ev); tfDrawFlex(T.P); tfDrawRp(T.P); tfCard(T.P,TF.hov,TF.hovW); }
 function tfBind(){ const btn=document.getElementById("skTfBtn"); if(btn) btn.addEventListener("click",()=>{ st.skTf=!st.skTf; save("skTf",st.skTf?"1":"0"); render(); });
   { const ob=document.getElementById("skOldBtn"); if(ob) ob.addEventListener("click",()=>{ st.skOld=!st.skOld; save("skOld",st.skOld?"1":"0"); render(); }); }
+  document.querySelectorAll("#tfWin button").forEach(b=>b.addEventListener("click",()=>{ TF.win=+b.dataset.v||0; TF.hov=null; save("skTfWin",String(TF.win)); render(); }));   // 2026-12-23
+  document.querySelectorAll("#tfRpSeg button").forEach(b=>b.addEventListener("click",()=>{ TF.rpSym=b.dataset.v; TF.rpNAt=0; TF.hov=null; save("skTfRp",TF.rpSym); render(); }));
   document.querySelectorAll("#tfMode button").forEach(b=>b.addEventListener("click",()=>{ TF.mode=b.dataset.v; save("skTfMode",TF.mode); render(); }));
   { const bx=document.getElementById("tfIvBox"); if(bx){ const tg=on=>{ bx.classList.toggle("big",on); bx.title=on?"Click or Esc to close":"Click to open full page (Esc or click again to close)"; tfHoverDraw(); };   // 12/02 16:33 click = full page
     bx.addEventListener("click",()=>tg(!bx.classList.contains("big"))); document.addEventListener("keydown",e=>{ if(e.key==="Escape"&&bx.classList.contains("big")) tg(false); }); } }
   { const hb=document.getElementById("hdrMin"), hd=hb&&hb.closest("header"); if(hb&&hd){ const set=on=>{ hd.classList.toggle("hmin",on); document.body.classList.toggle("hmin",on); hb.innerHTML=on?"&#9660;":"&#9650;";   // 12/02 16:33 top-bar shrink arrow
       hb.title=on?"Show the full top bar":"Shrink the top bar"; hb.setAttribute("aria-label",hb.title); save("hmin",on?"1":"0"); };
     set(load("hmin","0")==="1"); hb.addEventListener("click",()=>{ set(!hd.classList.contains("hmin")); try{ window.dispatchEvent(new Event("resize")); }catch(e){} }); } }
-  for(const [id,which] of [["tfPxC","px"],["tfTiltC","tilt"],["tfFlexC","flex"]]){ const cv=document.getElementById(id); if(!cv) continue;
+  for(const [id,which] of [["tfPxC","px"],["tfTiltC","tilt"],["tfFlexC","flex"],["tfRpC","rp"]]){ const cv=document.getElementById(id); if(!cv) continue;
     const mv=e=>{ const g=TF.geo[which]; if(!g) return; const r=cv.getBoundingClientRect(), x=e.clientX-r.left; if(x<g.pl) return;
-      TF.hov=Math.round(TF_X0+(x-g.pl)/(g.w-g.pl-g.pr)*(TF_X1-TF_X0)); TF.hovW=which; tfHoverDraw(); };
+      if(x>g.w-g.pr) return; TF.hov=Math.round(TF.x0+(x-g.pl)/(g.w-g.pl-g.pr)*(TF.x1-TF.x0)); TF.hovW=which; tfHoverDraw(); };
     cv.addEventListener("pointermove",mv); cv.addEventListener("pointerdown",mv); cv.addEventListener("pointerleave",()=>{ TF.hov=null; tfHoverDraw(); }); } }
 
 function renderSkew(se,d){

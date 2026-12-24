@@ -6,6 +6,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from trading_intel.memory.models import GreeksSnapshot, OiChainDaily, OiChainEod, WallLevel
+from trading_intel.memory.models_compass import CompassDaily
 from trading_intel.scheduler.jobs import wall_levels as wl
 
 TS = datetime(2026, 12, 10, 16, 0)
@@ -14,7 +15,7 @@ TS = datetime(2026, 12, 10, 16, 0)
 @pytest.fixture
 def session():
     engine = create_engine("sqlite://")
-    for t in (OiChainEod, OiChainDaily, GreeksSnapshot, WallLevel):
+    for t in (OiChainEod, OiChainDaily, GreeksSnapshot, WallLevel, CompassDaily):
         t.__table__.create(engine)
     with Session(engine) as s:
         yield s

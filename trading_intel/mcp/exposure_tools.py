@@ -93,13 +93,18 @@ def get_exposure_by_strike(
     got = latest_price(session, sym)
     spot = got[0] if got else None
 
+    # 2026-12-23: a stock is read from its full closing chain (same rule as the index, any DTE window)
+    from trading_intel.chain_bank.closing import full_beats, full_rows
+
+    full = full_beats(session, sym, ts)
+    ts = full or ts
     if ts is None or spot is None:
         return {"symbol": sym, "found": False, "reason": "no chain or spot"}
 
     book_day = ts.date() if isinstance(ts, datetime) else ts
     floor = live_expiry_floor(book_day)
 
-    rows = session.execute(
+    rows = full_rows(session, sym, full, dte_max) if full else session.execute(
         select(
             OiChainEod.strike,
             OiChainEod.cp,
@@ -124,7 +129,7 @@ def get_exposure_by_strike(
         return {"symbol": sym, "found": False, "reason": "empty chain"}
 
     # 2026-11-21: own IVs on the 08:35 book -> stored dxoi / gxoi rescaled (None for EOD books: unchanged)
-    fix = book_fix(session, sym, ts)
+    fix = None if full else book_fix(session, sym, ts)
 
     # Aggregate by strike
     strikes: dict[float, dict[str, float]] = {}

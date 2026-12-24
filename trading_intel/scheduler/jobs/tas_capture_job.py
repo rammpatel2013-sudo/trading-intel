@@ -58,7 +58,8 @@ _BLOCK_MIN_SIZE = 250                     # large single print = block even with
 _INDEX_ETF = frozenset({"SPY", "QQQ"})   # index ETFs get a lower premium floor than SPX/SPXW
 # 2026-11-21 (Mithil): the $5k tape floor (Settings.TAS_SPX_TAPE_MIN_PREMIUM) now covers SPX + SPY + QQQ; single stocks
 # stay on the market-wide floor (TAS_MIN_PREMIUM, $25k). Was SPX/SPXW only since 2026-11-05.
-_SPX_TAPE = frozenset({"SPX", "SPXW", "SPY", "QQQ"})
+# 2026-12-23 (Mithil "we can add ndx"): NDX + NDXP join it; same pull, no extra vendor call.
+_SPX_TAPE = frozenset({"SPX", "SPXW", "SPY", "QQQ", "NDX", "NDXP"})
 _ETF_TAPE = frozenset({"SPY", "QQQ"})   # index ETFs: also un-excluded at the market-wide floor (kept for the floor maths)
 _LAST_ERROR: list = [None]              # 2026-11-19: last fetch error text (the daemon re-logs in on 401/403)
 _LAST_TS: list = [None]                 # newest print time of the previous poll (daemon = one process) -> gap check

@@ -16,6 +16,9 @@ that day's ``quotes_daily`` close. Descriptor only (rule 4).
 2026-11-21: reads only ``convex*`` rows (the SPX full-chain bank ``cvx_full*`` doubled SPX) and only the
 newest book of each day (SPX now has an 08:35 book at 00:00 and a closing book at 16:00).
 
+2026-12-23: for stocks this is only the first draft of the day's row. jobs/wall_levels.py, next in the same task, replaces
+open interest, volume, gamma and walls with the full closing chain's (source ``cvforge_bank``).
+
 Manual run:
     python -m trading_intel.scheduler.jobs.oi_chain_daily            # last 10 days
     python -m trading_intel.scheduler.jobs.oi_chain_daily --all      # full backfill
@@ -105,7 +108,7 @@ by_strike AS (
 ),
 walls AS (
     SELECT DISTINCT ON (symbol, d, cp) symbol, d, cp, strike, g
-    FROM by_strike ORDER BY symbol, d, cp, g DESC, strike
+    FROM by_strike ORDER BY symbol, d, cp, g DESC, CASE WHEN cp = 'P' THEN -strike ELSE strike END   -- ties: the nearer strike
 ),
 atm AS (
     SELECT DISTINCT ON (b.symbol, b.d) b.symbol, b.d,
@@ -131,16 +134,26 @@ LEFT JOIN atm ON atm.symbol = a.symbol AND atm.d = a.d
 -- only fills names the owner does not have
 LEFT JOIN compass_daily own ON own.symbol = a.symbol AND own.date = a.d AND own.iv_src IN ('own_od', 'own_cvx', 'cvforge_bank')
 ON CONFLICT ON CONSTRAINT uq_oi_chain_daily DO UPDATE SET
-    source = EXCLUDED.source, spot = EXCLUDED.spot,
-    call_oi = EXCLUDED.call_oi, put_oi = EXCLUDED.put_oi,
-    call_volume = EXCLUDED.call_volume, put_volume = EXCLUDED.put_volume,
-    call_oi_change = EXCLUDED.call_oi_change, put_oi_change = EXCLUDED.put_oi_change,
-    net_gxoi = EXCLUDED.net_gxoi, call_gxoi = EXCLUDED.call_gxoi,
-    put_gxoi = EXCLUDED.put_gxoi, net_dxoi = EXCLUDED.net_dxoi,
-    net_vxoi = EXCLUDED.net_vxoi, call_wall = EXCLUDED.call_wall,
-    call_wall_gxoi = EXCLUDED.call_wall_gxoi, put_wall = EXCLUDED.put_wall,
-    put_wall_gxoi = EXCLUDED.put_wall_gxoi, atm_iv_30d = EXCLUDED.atm_iv_30d,
-    n_contracts = EXCLUDED.n_contracts
+    spot = EXCLUDED.spot, atm_iv_30d = EXCLUDED.atm_iv_30d,
+    -- 2026-12-23: a stock's row holds its full chain once jobs/wall_levels.py has written it; this near-the-price
+    -- pull never overwrites that
+    source = CASE WHEN oi_chain_daily.source = 'cvforge_bank' THEN oi_chain_daily.source ELSE EXCLUDED.source END,
+    call_oi = CASE WHEN oi_chain_daily.source = 'cvforge_bank' THEN oi_chain_daily.call_oi ELSE EXCLUDED.call_oi END,
+    put_oi = CASE WHEN oi_chain_daily.source = 'cvforge_bank' THEN oi_chain_daily.put_oi ELSE EXCLUDED.put_oi END,
+    call_volume = CASE WHEN oi_chain_daily.source = 'cvforge_bank' THEN oi_chain_daily.call_volume ELSE EXCLUDED.call_volume END,
+    put_volume = CASE WHEN oi_chain_daily.source = 'cvforge_bank' THEN oi_chain_daily.put_volume ELSE EXCLUDED.put_volume END,
+    call_oi_change = CASE WHEN oi_chain_daily.source = 'cvforge_bank' THEN oi_chain_daily.call_oi_change ELSE EXCLUDED.call_oi_change END,
+    put_oi_change = CASE WHEN oi_chain_daily.source = 'cvforge_bank' THEN oi_chain_daily.put_oi_change ELSE EXCLUDED.put_oi_change END,
+    net_gxoi = CASE WHEN oi_chain_daily.source = 'cvforge_bank' THEN oi_chain_daily.net_gxoi ELSE EXCLUDED.net_gxoi END,
+    call_gxoi = CASE WHEN oi_chain_daily.source = 'cvforge_bank' THEN oi_chain_daily.call_gxoi ELSE EXCLUDED.call_gxoi END,
+    put_gxoi = CASE WHEN oi_chain_daily.source = 'cvforge_bank' THEN oi_chain_daily.put_gxoi ELSE EXCLUDED.put_gxoi END,
+    net_dxoi = CASE WHEN oi_chain_daily.source = 'cvforge_bank' THEN oi_chain_daily.net_dxoi ELSE EXCLUDED.net_dxoi END,
+    net_vxoi = CASE WHEN oi_chain_daily.source = 'cvforge_bank' THEN oi_chain_daily.net_vxoi ELSE EXCLUDED.net_vxoi END,
+    call_wall = CASE WHEN oi_chain_daily.source = 'cvforge_bank' THEN oi_chain_daily.call_wall ELSE EXCLUDED.call_wall END,
+    call_wall_gxoi = CASE WHEN oi_chain_daily.source = 'cvforge_bank' THEN oi_chain_daily.call_wall_gxoi ELSE EXCLUDED.call_wall_gxoi END,
+    put_wall = CASE WHEN oi_chain_daily.source = 'cvforge_bank' THEN oi_chain_daily.put_wall ELSE EXCLUDED.put_wall END,
+    put_wall_gxoi = CASE WHEN oi_chain_daily.source = 'cvforge_bank' THEN oi_chain_daily.put_wall_gxoi ELSE EXCLUDED.put_wall_gxoi END,
+    n_contracts = CASE WHEN oi_chain_daily.source = 'cvforge_bank' THEN oi_chain_daily.n_contracts ELSE EXCLUDED.n_contracts END
 """)
 
 

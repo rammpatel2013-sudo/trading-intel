@@ -300,3 +300,21 @@ def test_keeps_the_prints_own_quote(session: Session) -> None:
     r = _rows(session)[0]
     assert (r.bid, r.ask, r.quote_loc) == (2.40, 2.50, "at_ask")
     tas_capture_job.run(session, _StubSource(_raw_tape()), settings=_settings(), force=True)  # no quote columns: fine
+
+
+def test_ndx_low_floor(session: Session) -> None:
+    """2026-12-23: NDX prints are kept from the low floor too (Skew tab NDX re-price); a $5k single-stock print is still dropped ($25k floor)."""
+    df = pd.DataFrame(
+        {
+            "time": ["2026-06-03T13:30:01", "2026-06-03T13:30:02", "2026-06-03T13:30:03", "2026-06-03T13:30:04"],
+            "symbol": [".SPY260603C600", ".NDXP260603P29000", ".NVDA260603C150", ".SPXW260603P5900"],
+            "price": [0.60, 0.50, 0.60, 1.00],
+            "size": [100, 100, 100, 60],
+            "aggressor_side": ["buy", "sell", "buy", "buy"],
+            "bid_price": [0.55, 0.45, 0.55, 0.95],
+            "ask_price": [0.60, 0.55, 0.60, 1.00],
+            "spread_leg": [False, False, False, False],
+        }
+    )
+    tas_capture_job.run(session, _StubSource(df), settings=_settings(), force=True)
+    assert sorted(r.root for r in _rows(session)) == ["NDXP", "SPXW", "SPY"]

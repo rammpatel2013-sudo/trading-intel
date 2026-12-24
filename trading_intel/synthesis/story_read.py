@@ -263,7 +263,7 @@ def collect(session: Any, day: date, data_dir: Path, house: dict | None = None) 
     lv = safe(lambda: live_flow(data_dir, day), {}) or {}
     tc = safe(lambda: price(session, "SPX", "todays_close", day=day), {}) or {}
     lc = safe(lambda: price(session, "SPX", "last_close", day=day), {}) or {}
-    close = _f(tc.get("value")) or _f(lv.get("spot"))
+    close = _f(tc.get("value"))      # 2026-12-23: the one close; the live file's last pull is not a close
     prev = _f(lc.get("value"))
     prev2 = None
     if lc.get("at"):
@@ -304,4 +304,7 @@ def bottom_watch_line(session: Any, day: date) -> str | None:  # noqa: ANN401
                           .order_by(Signal.ts.desc()).limit(1)).scalar_one_or_none()
     if row is None or not row.payload or row.ts.date() < day - timedelta(days=4):
         return None
-    return bw.story_line(row.payload)
+    line = bw.story_line(row.payload)
+    if line and row.ts.date() != day:      # 12/22 posted "now 7,349" (12/21's close) as if it were that evening's
+        line += f" (as of the {row.ts:%m/%d} close, tonight's update is not in)"
+    return line

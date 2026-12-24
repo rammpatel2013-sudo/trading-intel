@@ -10,11 +10,11 @@ server-side static-SVG block (phone-safe). Descriptor only (rule 4).
 from __future__ import annotations
 
 import html
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import structlog
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from trading_intel.greeks import wall_def
@@ -55,58 +55,75 @@ def _fixes(session: Session, sym: str, stamps: list[datetime]) -> dict[datetime,
     return out
 
 
+def _book(session: Session, sym: str) -> tuple[Any, list[Any], list[datetime]]:
+    """(table, conditions, last closing stamps newest first) the walls are read from: a stock's full closing chain
+    (2026-12-23, same rule as the index), else the stored evening / morning books."""
+    from trading_intel.chain_bank.closing import full_stamps, full_where
+    from trading_intel.memory.models import GreeksChain
+
+    if full := full_stamps(session, sym, _HIST_SNAPS):
+        return GreeksChain, full_where(sym), full
+    e = OiChainEod
+    where = [e.symbol == sym, e.source.like("convex%")]
+    return e, where, list(session.execute(select(e.ts).where(*where).group_by(e.ts).order_by(e.ts.desc())
+                                          .limit(_HIST_SNAPS)).scalars())
+
+
+def _window(t: Any, stamps: list[datetime]) -> Any:  # noqa: ANN401
+    """The house DTE window for each stamp (greeks_chain stores no dte column)."""
+    if t is OiChainEod:
+        return and_(t.ts.in_(stamps), t.dte.between(_DTE_MIN, _DTE_MAX))
+    return or_(*[and_(t.ts == s, t.expiry >= _day(s) + timedelta(days=_DTE_MIN),
+                      t.expiry <= _day(s) + timedelta(days=_DTE_MAX)) for s in stamps])
+
+
 def _walls(session: Session, sym: str,
            fixes: dict[datetime, Any] | None = None) -> tuple[list[datetime], dict[str, list[float | None]]]:
-    """Per-EOD-snapshot call/put wall (max summed gxoi strike, <=60 DTE)."""
-    ts_rows = session.execute(
-        select(OiChainEod.ts).where(OiChainEod.symbol == sym, OiChainEod.source.like("convex%"))
-        .group_by(OiChainEod.ts).order_by(OiChainEod.ts.desc()).limit(_HIST_SNAPS)
-    ).scalars().all()
-    stamps = sorted(ts_rows)
+    """One call / put wall per session, oldest first. 2026-12-24: the stored wall of its owner (``wall_levels``, 60 days). A session
+    the owner has no row for is read by the same function with that day's close as the price; no close = blank. Before, this page
+    picked its own walls without the rule on which side of the price they sit, so it could show another strike than the Stock tab."""
+    from trading_intel.market.prices import closes_on
+    from trading_intel.memory.models import WallLevel as W
+
+    t, where, found = _book(session, sym)
+    last = {_day(x): x for x in sorted(found)}                       # the last book of each session
+    stamps = [last[d] for d in sorted(last)]
     if stamps:  # only books on the newest one's side of the 10/22 front-expiry change
-        stamps = [t for t in stamps if same_front_basis(t, stamps[-1])]
+        stamps = [x for x in stamps if same_front_basis(x, stamps[-1])]
     walls: dict[str, list[float | None]] = {"call": [], "put": []}
     if not stamps:
         return [], walls
     if fixes is None:
         fixes = {}
-    if not fixes:
+    if not fixes and t is OiChainEod:
         fixes.update(_fixes(session, sym, stamps))   # filled in place so the caller reuses them
-    rows = session.execute(
-        select(OiChainEod.ts, OiChainEod.cp, OiChainEod.strike, OiChainEod.expiry,
-               func.sum(OiChainEod.gxoi), func.sum(OiChainEod.oi), func.sum(OiChainEod.volume))
-        .where(OiChainEod.symbol == sym, OiChainEod.source.like("convex%"),
-               OiChainEod.ts.in_(stamps), OiChainEod.dte.between(_DTE_MIN, _DTE_MAX))
-        .group_by(OiChainEod.ts, OiChainEod.cp, OiChainEod.strike, OiChainEod.expiry)
-    ).all()
-    # 2026-12-11: ONE wall definition (greeks/wall_def.py): matched call/put OI at the same strike + expiry is taken
-    # off before the walls are picked. (No spot-side rule here: the history has no per-snapshot spot; the read
-    # below judges spot against the wall.)
-    per_ts: dict[datetime, list] = {}
-    for ts, cp, k, exp, g, oi, vol in rows:
-        f = fixes.get(ts)
-        if f is not None:
-            g = f.gxoi(exp, k, cp, oi, g)
-        per_ts.setdefault(ts, []).append(wall_def.Raw(exp, k, cp, g, oi, vol or 0.0))
-    best: dict[tuple, float | None] = {}
-    for ts, raw in per_ts.items():
-        res = wall_def.walls_from_rows(raw, spot=None)
-        best[(ts, "call")], best[(ts, "put")] = res["call_wall"], res["put_wall"]
+    best: dict[date, tuple[float | None, float | None]] = {}
+    for d, book, c, p in session.execute(select(W.ts, W.book, W.call_wall, W.put_wall).where(
+            W.symbol == sym, W.dte_max == _DTE_MAX, W.ts.in_([_day(x) for x in stamps]))):
+        if book == "eod" or d not in best:
+            best[d] = (c, p)
+    for ts in [x for x in stamps if _day(x) not in best]:
+        px = closes_on(session, [sym], _day(ts)).get(sym)
+        f, raw = fixes.get(ts), []
+        for cp, k, exp, g, oi, vol in session.execute(select(
+                t.cp, t.strike, t.expiry, func.sum(t.gxoi), func.sum(t.oi), func.sum(t.volume)).where(
+                *where, _window(t, [ts])).group_by(t.cp, t.strike, t.expiry)) if px else ():
+            raw.append(wall_def.Raw(exp, k, cp, f.gxoi(exp, k, cp, oi, g) if f is not None else g, oi, vol or 0.0))
+        res = wall_def.walls_from_rows(raw, spot=px) if raw else {}
+        best[_day(ts)] = (res.get("call_wall"), res.get("put_wall"))
     for ts in stamps:
-        for side in ("call", "put"):
-            walls[side].append(best.get((ts, side)))
+        c, p = best[_day(ts)]
+        walls["call"].append(c)
+        walls["put"].append(p)
     return stamps, walls
 
 
 def _fixed_strike(session: Session, sym: str, strike: float, cp: str,
                   stamps: list[datetime], fixes: dict[datetime, Any] | None = None) -> dict[str, Any]:
     """IV at ONE (strike, expiry) over time + today's liquidity at the wall."""
-    rows = session.execute(
-        select(OiChainEod.ts, OiChainEod.expiry, OiChainEod.iv, OiChainEod.oi, OiChainEod.volume)
-        .where(OiChainEod.symbol == sym, OiChainEod.source.like("convex%"),
-               OiChainEod.strike == strike, OiChainEod.cp == cp,
-               OiChainEod.ts.in_(stamps), OiChainEod.dte.between(_DTE_MIN, _DTE_MAX))
-    ).all()
+    b, where, _ = _book(session, sym)
+    rows = session.execute(select(b.ts, b.expiry, b.iv, b.oi, b.volume).where(
+        *where, b.strike == strike, b.cp == cp, _window(b, stamps))).all()
     if not rows:
         return {"expiry": None, "series": [], "oi": None, "volume": None}
     last = max(r[0] for r in rows)
@@ -124,13 +141,9 @@ def _fixed_strike(session: Session, sym: str, strike: float, cp: str,
 
 
 def _chain_oi(session: Session, sym: str, ts: datetime, cp: str) -> list[float]:
-    rows = session.execute(
-        select(func.sum(OiChainEod.oi)).where(
-            OiChainEod.symbol == sym, OiChainEod.source.like("convex%"),
-            OiChainEod.ts == ts, OiChainEod.cp == cp,
-            OiChainEod.dte.between(_DTE_MIN, _DTE_MAX))
-        .group_by(OiChainEod.strike)
-    ).scalars().all()
+    b, where, _ = _book(session, sym)
+    rows = session.execute(select(func.sum(b.oi)).where(*where, b.cp == cp, _window(b, [ts]))
+                           .group_by(b.strike)).scalars().all()
     return [float(x) for x in rows if x is not None]
 
 

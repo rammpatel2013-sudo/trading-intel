@@ -218,6 +218,10 @@ def per_expiry(g: pd.DataFrame, spot: float) -> dict:
 # 12/17 untouched against IVs solved from prices: big names' median error 0.73 -> 0.37 pt, wrong sign 10% -> 3%, bias 0.
 WING_GAP_MAX = 0.10
 WING_MIN_STRIKES = 3
+# 2026-12-23: a wing further than this from the at-the-money IV is one broken far quote, not a skew (XLB 12/22: call wing 155%
+# on a 19% name, stored skew -135 points; about 5% of the bank's names a day). On 471 rows solved from real prices the wings
+# sit between 0.81 and 1.26 times the at-the-money IV, so 1.5 never touches a clean one.
+WING_FAR_MAX = 1.5
 
 
 def wings_paired(g: pd.DataFrame, spot: float) -> tuple[float | None, float | None]:
@@ -240,7 +244,12 @@ def wings_paired(g: pd.DataFrame, spot: float) -> tuple[float | None, float | No
     if po.sum() < WING_MIN_STRIKES or co.sum() < WING_MIN_STRIKES:
         return None, None
     p, c = _interp(dl[po], iv[po], -0.25), _interp(dl[co], iv[co], 0.25)
-    return (p + half, c - half) if p is not None and c is not None else (None, None)
+    if p is None or c is None:
+        return None, None
+    p, c = p + half, c - half
+    if not all(1 / WING_FAR_MAX <= w / mid <= WING_FAR_MAX for w in (p, c)):
+        return None, None
+    return p, c
 
 
 def const_maturity(dtes: Sequence[float], ivs: Sequence[float | None], target: float) -> float | None:

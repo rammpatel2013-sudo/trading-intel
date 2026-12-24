@@ -48,8 +48,8 @@ def _spx_line_inputs(session: Session, as_of=None) -> tuple[list[float], float |
     """(daily SPX intraday highs, ``as_of``'s SPX close) for the Bull/Bear Line.
 
     Norseman's line is 0.90 × the all-time INTRADAY high (verified 3/3 against his
-    published lines, 2026-09-27) — not the weekly close. Uses real SPX bars, extended
-    with ratio-scaled SPY when the SPX series lags (``strategies.norseman_regime``).
+    published lines, 2026-09-27) — not the weekly close. Real SPX bars only
+    (2026-12-23: the SPY x ratio stand-in is gone).
     The close is ``None`` unless the newest bar IS ``as_of``: a stale bar must not be
     filed under today (2026-10-29 fix — the 10/23 row carried the 10/22 close).
     """

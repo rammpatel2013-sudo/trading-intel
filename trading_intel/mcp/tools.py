@@ -380,11 +380,18 @@ def get_technicals(session: Session, symbol: str, *, days: int = 120) -> dict[st
     except ImportError as exc:
         notes.append(str(exc))
 
+    from trading_intel.market.prices import finished_session
+
+    last_day, want = pd.Timestamp(latest.get("date")).date(), finished_session()
+    stale = last_day < want
+    if stale:                                      # 2026-12-23: say it, 12/21 numbers were read as 12/22's
+        notes.append(f"newest stored bar is {last_day:%m/%d}; the {want:%m/%d} close is not in for {sym}")
     patterns = technicals_mod.candlestick_patterns(ohlc)
     active = sorted(k for k, v in patterns.items() if v)
     return {
         "symbol": sym,
         "as_of": _iso_day(latest.get("date")),
+        "stale": stale,
         "bars": len(ohlc),
         "indicators": ind,
         "candlestick_patterns": active,

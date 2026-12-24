@@ -128,6 +128,29 @@ def book_rows(session: Session, sym: str, ts: datetime, dte_max: int = 365) -> t
     return raw, fix is not None
 
 
+def full_raw(session: Session, sym: str, ts: datetime, dte_max: int | None = None) -> list[_Raw]:
+    """One closing pull of a stock's full chain as rows for ``wall_def``."""
+    from trading_intel.chain_bank.closing import full_rows
+
+    return [_Raw(r.expiry, r.strike, r.cp, r.gxoi, r.oi, r.volume or 0.0, r.gamma)
+            for r in full_rows(session, sym, ts, dte_max)]
+
+
+def wall_book(session: Session, sym: str, dte_max: int = 365) -> tuple[datetime | None, list[_Raw], bool]:
+    """THE book a wall is read from: (stamp, rows inside ``dte_max`` days, own-IV fix used). SPX / SPY / QQQ = their newest
+    stored book; a stock = its full closing chain, the evening pull only when the full chain missed that day."""
+    from trading_intel.chain_bank.closing import full_beats
+
+    ts = _latest_oi_ts(session, sym)
+    full = full_beats(session, sym, ts)
+    if full is not None and (raw := full_raw(session, sym, full, dte_max)):
+        return full, raw, False
+    if ts is None:
+        return None, [], False
+    raw, own_iv = book_rows(session, sym, ts, dte_max)
+    return ts, raw, own_iv
+
+
 def get_walls(
     session: Session,
     symbol: str,
@@ -150,11 +173,7 @@ def get_walls(
     """
     sym = symbol.strip().upper()
     dte_c = max(0, min(int(dte_max), 365))
-    ts = _latest_oi_ts(session, sym)
-    if ts is None:
-        return {"symbol": sym, "found": False, "call_wall": None, "put_wall": None}
-
-    raw, own_iv = book_rows(session, sym, ts, dte_c)
+    ts, raw, own_iv = wall_book(session, sym, dte_c)
     if not raw:
         return {"symbol": sym, "found": False, "call_wall": None, "put_wall": None}
     full = wall_def.walls_from_rows(raw, spot=None, drop_matched=drop_matched)   # spot added below
