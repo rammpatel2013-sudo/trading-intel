@@ -54,6 +54,7 @@ POSTS: tuple[Post, ...] = (
     P("rolloff_card", "Gamma roll-off card", "What gamma is left after each expiry, plus today's 0DTE line by minute", S + "rolloff_card.py", "map", sender="trading-intel roll-off"),
     P("day_plan_card", "SPX day plan card", "Our plan for the day as a picture, with what changed", J + "day_plan.py", "map", runs_in="day_plan, odte_card_report, letters_digest", sender="trading-intel plan"),
     P("vol_rolloff", "Vol-control roll-off", "Which day big old moves drop out, rough fund buying or selling, what turns it", J + "vol_rolloff.py", "map", runs_in="day_plan, vol_rolloff", sender="Vol-control roll-off"),
+    P("turn_watch", "Turn watch, top or bottom", "Every top and bottom sign in one card, only when one changes", J + "turn_watch.py", "signal", runs_in="safety_page, turn_watch", sender="Turn watch"),
     P("bottom_watch", "SPX bottom watch", "Watch / wait / buy / cut, only on nights with an event", J + "bottom_watch.py", "signal", sender="SPX bottom watch"),
     P("lowry", "NYSE panic or turn day", "Only on a 90% down day, or when the Lowry turn signal completes", J + "exchange_breadth.py", "signal", runs_in="exchange_breadth", sender="NYSE volume"),
     P("breadth_thrust", "Breadth signal, 700 of 1,000", "Only the day the 5-day average of rising stocks first tops 700", J + "exchange_breadth.py", "risk", runs_in="exchange_breadth", sender="Breadth signal"),

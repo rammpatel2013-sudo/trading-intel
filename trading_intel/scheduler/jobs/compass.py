@@ -800,7 +800,13 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     s = get_settings()
     with make_session_factory(s)() as session:
-        res = run(session, s, date.fromisoformat(a.day) if a.day else None, tuple(a.steps.split(",")), a.force)
+        day = date.fromisoformat(a.day) if a.day else eastern_now().date()
+        res = run(session, s, day, tuple(a.steps.split(",")), a.force)
+        if "build" in res:                       # 2026-12-26: the tables built from these numbers, once they are final
+            from trading_intel.scheduler.jobs.house_vol import after_compass
+
+            res["follow"] = after_compass(session, day, s)
+            res["errors"] += [f"{k}: {v}" for k, v in res["follow"].items() if str(v).startswith("failed")]
     print(json.dumps(res, default=str))
     return 1 if res.get("errors") else 0
 

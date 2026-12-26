@@ -40,6 +40,8 @@ from trading_intel.auction import page as pg
 from trading_intel.auction import profile as pf
 from trading_intel.auction import read as rd
 from trading_intel.auction import structure as stc
+from trading_intel.market import turn_checks as tc
+from trading_intel.market.value_shift import value_shift
 from trading_intel.timeutils import eastern_now
 
 log = structlog.get_logger(__name__)
@@ -69,6 +71,32 @@ def spot_at(cash: list[dict], ts: datetime | None) -> float | None:
         return None
     b = [x for x in cash if x["ts"] < ts and x.get("close")]
     return float(b[-1]["close"]) if b else None
+
+
+def _big_day(session: Any, today: date) -> dict | None:  # noqa: ANN401
+    """The S&P's +3% day under its 200-day and whether the next 3 closes hold it (market/turn_checks.py); None when quiet."""
+    from trading_intel.scheduler.jobs.turn_watch import spx_bars
+
+    try:
+        return tc.big_day_now(tc.Data(spx_bars(session, today)))
+    except Exception as exc:  # noqa: BLE001 - the read still builds
+        if session is not None:
+            session.rollback()
+        log.warning("auction_read.big_day_failed", error=str(exc)[:120])
+        return None
+
+
+def keep_shift(settings: Any, data: dict) -> None:  # noqa: ANN401
+    """The value shift shown this morning, kept with its session in signals TURN_WATCH (one row per session)."""
+    from trading_intel.memory.db import make_session_factory
+    from trading_intel.strategies import turn_watch as tw
+
+    got = {k: m["value_shift"] for k, m in data["markets"].items() if m.get("value_shift")}
+    try:
+        with make_session_factory(settings)() as s:
+            tw.keep_shift(s, got)
+    except Exception as exc:  # noqa: BLE001 - the page is already written
+        log.warning("auction_read.keep_shift_failed", error=str(exc)[:120])
 
 
 def _vol_avg(rows: list[dict], start: date, end: date) -> dict:
@@ -120,6 +148,8 @@ def market(session: Any, sym: str, now: datetime, gaps: list[str]) -> dict:  # n
          "vol_last_week": _vol_avg(rows, ws - timedelta(days=7), ws),
          "share_above": pf.share_above(comps["this_week"], last) if comps.get("this_week") and last else None,
          "since": _day_label(rows[max(0, len(rows) - 10)]["day"]) if rows else ""}
+    m["value_shift"] = value_shift(rows)       # 2026-12-24: how far value moved each day, and the big-day hold
+    m["big_day"] = _big_day(session, today) if sym == "ES" else None
     m["ladder"] = rd.ladder(m)
     m["scenarios"] = rd.scenarios(m, m["ladder"])
     sb, _ = cx.load_futures(session, sym, now - timedelta(days=STRUCT_DAYS), now)
@@ -348,6 +378,7 @@ def main(argv: list[str] | None = None) -> int:
         a.no_telegram = True
     else:
         html_path, _ = save(data)
+        keep_shift(st, data)
     for k, m in data["markets"].items():
         print(k, "|", m.get("headline"), "| lean", m.get("lean"))
     print("gaps:", "; ".join(data["gaps"]) or "none")

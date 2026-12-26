@@ -81,7 +81,7 @@ the test cockpit (:8898) behind an Old/New toggle first.
   were reset, not which way: 10 minutes later SPX was up 56% of the time against 51% for any minute, which is chance.
 - **Swing features** (2026-12-24) — `jobs/swing_features.py` calculates only the name's ranks. IV, skew, gamma = `compass_daily`; realized vol =
   `quotes_daily.rv20`; close, RSI and 50-day average = stored daily closes through `prices/technicals.py`; net delta =
-  `greeks_snapshots.dex_total` of the closing chain. No vendor call. Written once a day at the end of house_vol, then swing_signals runs.
+  `greeks_snapshots.dex_total` of the closing chain. No vendor call. Written at the end of house_vol, final after the evening compass (~20:00), then swing_signals runs.
 - **D9 realized vol** — `realized_vol(closes, n)`: sample stdev of log returns × √252, decimal.
 - **D10 books** — `book_expiries(expiries, asof, book)`: `0dte`, `next`, `week` (through this week's last trading
   day; on that day it equals 0dte — show one line), `month` (through the monthly expiry), `all`.
@@ -135,6 +135,11 @@ the test cockpit (:8898) behind an Old/New toggle first.
 - **Auction value area for every symbol** (2026-12-13) — `compass.value_area`: volume at price when there is volume;
   **time at price** (TPO) for names with none (SPX / NDX / VIX); `compass_daily.auc_method` says which, `tpo_*` keep
   the time-at-price levels for every name.
+
+- **D23 top and bottom signs of the S&P** (2026-12-24) — one table, `trading_intel/market/turn_checks.py` (`CHECKS`): each
+  sign's rule, side, grade, test numbers and data owner. The Safety card, the Auction tab line, the Discord post and the
+  saved row (`signals` TURN_WATCH) read it. A new sign is one new line there, never its own alert. Mithil 12/24: "create a
+  table like this with one source of truth". Big-day hold = +3% close under the 200-day, next 3 closes at or above it.
 
 ## Not claimed
 

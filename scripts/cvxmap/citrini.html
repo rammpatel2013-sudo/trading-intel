@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Citrini 2027 ideas</title>
+<!-- Letters > Citrini (2026-12-25). Data: citrini.json written by trading_intel/scheduler/jobs/citrini_tab.py (end of the 18:45
+     themes job, or `run_job.sh citrini_tab`). The list lives in trading_intel/citrini/__init__.py. Nothing here is a signal. -->
+<style>
+:root{--bg:#0A1426;--panel:#101d36;--line:#22355a;--txt:#F2F6FC;--dim:#B9C6DD;--green:#2ECC71;--red:#FF5A5F;--amber:#FFB547}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:17px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;padding:12px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+h1{font-size:24px;margin:0}.asof{color:var(--dim);font-size:15px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{background:var(--panel);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px 13px;font-size:16px;cursor:pointer}
+.seg button[aria-pressed=true]{background:#1f4f9a;border-color:#3a78d6}
+main{padding:14px 16px 50px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 14px}.tile small{display:block;color:var(--dim);font-size:15px}.tile b{font-size:25px}
+.grid{columns:360px;column-gap:12px}
+.card{break-inside:avoid;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:0 0 12px}
+.top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}.top h2{font-size:18px;margin:0}.top .g{font-size:22px;font-weight:700;white-space:nowrap}
+.why,.sub{color:var(--dim);font-size:15px}.tr{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:4px 0 6px}
+table{border-collapse:collapse;width:100%;font-size:16px;font-variant-numeric:tabular-nums}
+th{color:var(--dim);font-weight:400;font-size:15px;text-align:right;padding:4px 0 4px 8px}td{border-top:1px solid var(--line);text-align:right;padding:6px 0 6px 8px;vertical-align:top}
+th:first-child,td:first-child{text-align:left;padding-left:0}td small{display:block;color:var(--dim);font-size:14px}
+tr.n{cursor:pointer}tr.x td{border-top:0;text-align:left;color:var(--dim);font-size:15px;padding-top:0}
+.pos{color:var(--green)}.neg{color:var(--red)}.short{color:var(--amber);font-size:14px;font-weight:700}
+.empty{padding:26px;color:var(--dim)}details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 16px;margin-top:6px}summary{cursor:pointer;font-weight:700}
+dt{font-weight:700;margin-top:8px}dd{margin:2px 0 0;color:var(--dim)}
+</style>
+</head>
+<body>
+<header><h1>Citrini 2027 ideas</h1><span class="asof" id="asof"></span><span class="seg" id="seg"></span></header>
+<main>
+<div class="tiles" id="tiles"></div>
+<div class="grid" id="cards"><div class="empty">Loading…</div></div>
+<details><summary>How to read this</summary><dl>
+<dt>What it is</dt><dd>The stocks in Citrini Research's 27 trade ideas for 2027 (report of Dec 20, 2026), followed as if each was bought at the close on Thursday Dec 24. The market was closed on Dec 25.</dd>
+<dt>Big number on a card</dt><dd>The average gain of its stocks since the buy, each counted the same. "vs SPY" takes away what the S&amp;P 500 fund did over the same days. The line is that average day by day: rising = the idea is getting stronger.</dd>
+<dt>Short</dt><dd>A bet that the stock falls. Its gain is green when the price drops.</dd>
+<dt>Tap a stock</dt><dd>Shows its last day, week (5 sessions) and month (21 sessions), counted in the idea's favor. They fill in once the idea is that old.</dd>
+<dt>Foreign stocks</dt><dd>Priced in their own currency, so moves in the currency are left out. A foreign market that was closed on Dec 24 uses its last close before that.</dd>
+<dt>Limits</dt><dd>End-of-day prices, no trading costs, short-selling fees or dividends. "+N more" = names in the report that the summary we have does not show. The rates hedge and the yuan are listed without a price. Not a signal.</dd>
+</dl></details>
+</main>
+<script>
+const $=s=>document.querySelector(s);let D=null,G="All";
+const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const px=x=>x==null?"–":x>=1000?Math.round(x).toLocaleString("en-US"):x.toFixed(2);
+const pc=x=>x==null?"–":`<span class="${x>0?"pos":x<0?"neg":""}">${x>0?"+":""}${x.toFixed(1)}%</span>`;
+const md=d=>{const[y,m,k]=d.split("-");return new Date(+y,m-1,+k).toLocaleDateString("en-US",{month:"short",day:"numeric"})};
+function spark(v){const p=v.filter(x=>x!=null);if(p.length<2)return '<span class="sub">trend starts next session</span>';
+ const lo=Math.min(0,...p),hi=Math.max(0,...p),r=hi-lo||1,X=i=>2+i/(p.length-1)*136,Y=x=>34-(x-lo)/r*30,up=p[p.length-1]>=0;
+ return `<svg width="140" height="38" role="img" aria-label="gain since the buy, day by day"><line x1="0" x2="140" y1="${Y(0)}" y2="${Y(0)}" stroke="#5b6f96" stroke-dasharray="3 3"/><polyline fill="none" stroke="${up?"#2ECC71":"#FF5A5F"}" stroke-width="2.5" points="${p.map((x,i)=>X(i).toFixed(1)+","+Y(x).toFixed(1)).join(" ")}"/></svg>`}
+function trend(v){const p=v.filter(x=>x!=null);if(p.length<2)return "";const a=p[Math.max(0,p.length-6)],d=p[p.length-1]-a;return Math.abs(d)<0.5?"→ steady":d>0?"↗ getting stronger":"↘ getting weaker"}
+function row(n){const m=n.ccy==="USD"?"":" "+n.ccy;
+ return `<tr class="n" tabindex="0"><td><b>${esc(n.symbol)}</b>${n.side<0?' <span class="short">short</span>':""}<small>${esc(n.company)}</small></td><td>${px(n.buy)}<small>${esc(m)}</small></td><td>${px(n.now)}</td><td>${n.buy==null?'<span class="sub">no price</span>':pc(n.gain)}</td></tr><tr class="x" hidden><td colspan="4">1 day ${pc(n.d1)} · 1 week ${pc(n.d5)} · 1 month ${pc(n.d21)}${n.now_day&&n.now_day!==D.asof?` · last price ${md(n.now_day)}`:""}</td></tr>`}
+function card(i){if(!i.names.length)return `<section class="card"><div class="top"><h2>${esc(i.name)}</h2></div><div class="why">${esc(i.why)}</div><div class="sub">${esc(i.note)}</div></section>`;
+ return `<section class="card"><div class="top"><h2>${esc(i.name)}</h2><span class="g">${pc(i.gain)}</span></div><div class="why">${esc(i.why)}</div><div class="tr"><span class="sub">vs SPY ${pc(i.vs_spy)}<br>${trend(i.line)}</span>${spark(i.line)}</div><table><thead><tr><th>Stock</th><th>Buy price</th><th>Now</th><th>Gain</th></tr></thead><tbody>${i.names.map(row).join("")}</tbody></table>${i.more?`<div class="sub">+${i.more} more in the report</div>`:""}</section>`}
+function render(){const S=D.summary,gs=["All",...new Set(D.ideas.map(i=>i.group))];
+ $("#asof").textContent=`Bought at the ${md(D.entry_day)} close · prices as of the ${D.asof?md(D.asof):"–"} close`;
+ $("#seg").innerHTML=gs.map(g=>`<button type="button" data-g="${g}" aria-pressed="${g===G}">${g}</button>`).join("");
+ $("#seg").querySelectorAll("button").forEach(b=>b.onclick=()=>{G=b.dataset.g;render()});
+ $("#tiles").innerHTML=[["Average idea",pc(S.avg)],["SPY, same days",pc(D.spy)],["Ideas up / down",S.up+" / "+S.down],["Ideas ahead of SPY",S.ahead+" of "+S.priced]].map(([a,b])=>`<div class="tile"><small>${a}</small><b>${b}</b></div>`).join("");
+ const L=D.ideas.filter(i=>G==="All"||i.group===G);if(G==="All")L.sort((a,b)=>(b.gain==null?-1e9:b.gain)-(a.gain==null?-1e9:a.gain));
+ $("#cards").innerHTML=L.map(card).join("");
+ $("#cards").querySelectorAll("tr.n").forEach(r=>{const t=()=>{r.nextElementSibling.hidden=!r.nextElementSibling.hidden};r.onclick=t;r.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();t()}}})}
+fetch("citrini.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{D=j;render()}).catch(()=>{$("#cards").innerHTML='<div class="empty">No data yet. It is built each evening after the close (citrini.json missing).</div>'});
+</script>
+</body>
+</html>

@@ -42,9 +42,23 @@ log = structlog.get_logger(__name__)
 _ICON = {"ARMED": "🔔", "FIRE": "🚨", "FEAR_RETURNS": "⚠️", "LAST_DAY": "⏰", "EXIT": "✅"}
 
 
-def load_rows(cboe: Any, today: date) -> list[strategy.Row]:
-    """Cboe close histories joined on date; today's closes from the quotes fill whatever the
-    history files do not have yet (they post some time after the close)."""
+def stored_close(session: Session, settings: Any, today: date) -> tuple[float, float | None, float | None] | None:
+    """Today's (VIX, VIX9D, VVIX) from ``vix_data``, the owner of these closes; asked for once more when empty."""
+    from trading_intel.memory.models import VixData
+    from trading_intel.scheduler.jobs import vix_snapshot
+
+    vix_snapshot.ensure(session, settings, today)
+    r = session.get(VixData, today)
+    if r is None or r.vix is None:
+        return None
+    return float(r.vix), None if r.vix9d is None else float(r.vix9d), None if r.vvix is None else float(r.vvix)
+
+
+def load_rows(cboe: Any, today: date,
+              stored: tuple[float, float | None, float | None] | None = None) -> list[strategy.Row]:
+    """Cboe close histories joined on date; today's closes come from ``stored`` (vix_data), then Cboe's quotes.
+    2026-12-24: the history files get the day's row the next morning and Cboe's quotes refuse the NAS since 11/20, so
+    every run since then found no close and saved nothing (missed fires 12/02 and 12/16)."""
     rows = strategy.merge_closes(
         cboe.index_history("VIX"), cboe.index_history("VIX9D"), cboe.index_history("VVIX")
     )
@@ -54,6 +68,9 @@ def load_rows(cboe: Any, today: date) -> list[strategy.Row]:
     have = rows[-1] if rows and rows[-1][0] == today else None
     if have and have[2] and have[3]:
         return rows
+    if stored and not have:
+        rows.append((today, *stored))
+        return rows
     term = cboe.term_structure() or {}
     q_vix, q_v9, q_vv = term.get("VIX"), term.get("VIX9D"), cboe.vvix()
     if have:
@@ -61,6 +78,25 @@ def load_rows(cboe: Any, today: date) -> list[strategy.Row]:
     elif q_vix:
         rows.append((today, float(q_vix), q_v9, q_vv))
     return rows
+
+
+def backfill(session: Session, cboe: Any, days: int, today: date) -> int:
+    """Save the state of the last ``days`` finished sessions that have no row. Sends nothing."""
+    from sqlalchemy import select
+
+    from trading_intel.memory.models import Signal
+
+    rows = strategy.merge_closes(cboe.index_history("VIX"), cboe.index_history("VIX9D"), cboe.index_history("VVIX"))
+    rows = [r for r in rows if r[0] < today]
+    have = {t.date() for t in session.execute(
+        select(Signal.ts).where(Signal.signal_type == strategy.SIGNAL_TYPE_STATE)).scalars()}
+    n = 0
+    for i in range(max(0, len(rows) - days), len(rows)):
+        if rows[i][0] not in have and is_trading_session(rows[i][0]):
+            strategy.emit_signals(session, strategy.evaluate(rows[: i + 1]))
+            n += 1
+    session.commit()
+    return n
 
 
 def _history_line(strength: str | None) -> str:
@@ -124,6 +160,8 @@ def run(
     today: date | None = None,
     dry_run: bool = False,
     tg: Any = None,
+    stored: Any = None,
+    fail_loud: bool = False,
 ) -> list[str]:
     settings = settings or get_settings()
     bound = log.bind(correlation_id=uuid.uuid4().hex, job="vol_fade")
@@ -135,7 +173,9 @@ def run(
         from trading_intel.clients.cboe import CboeClient
 
         cboe = CboeClient(timeout=30.0)
-    rows = load_rows(cboe, today)
+        if is_trading_session(today):
+            stored = stored_close(session, settings, today)
+    rows = load_rows(cboe, today, stored)
     if rows and dry_run:
         pass  # dry run: show the latest session we have
     elif not rows or rows[-1][0] != today:
@@ -144,6 +184,8 @@ def run(
             as_of=today.isoformat(),
             last=rows[-1][0].isoformat() if rows else None,
         )
+        if fail_loud:
+            raise RuntimeError(f"no VIX close for {today}: nothing saved")   # the run shows as failed, not "ok"
         return []
     states = strategy.evaluate(rows)
     st = states[-1]
@@ -176,4 +218,10 @@ if __name__ == "__main__":  # pragma: no cover
 
     s = get_settings()
     with make_session_factory(s)() as sess:
-        run(sess, settings=s, dry_run="--dry-run" in sys.argv)
+        if "--backfill" in sys.argv:
+            from trading_intel.clients.cboe import CboeClient
+
+            k = int(sys.argv[sys.argv.index("--backfill") + 1])
+            print("vol_fade: sessions filled =", backfill(sess, CboeClient(timeout=30.0), k, eastern_now().date()))
+        else:
+            run(sess, settings=s, dry_run="--dry-run" in sys.argv, fail_loud=True)

@@ -32,17 +32,25 @@ def expiry_value(legs: list[dict[str, Any]], stock_at_expiry: float | None) -> f
 
 
 def grade(*, status: str, entry: float | None, now: float | None, exit_: float | None,
-          expiry: date | None, asof: date) -> tuple[str, float | None]:  # fmt: skip
-    """(label, option P/L %). ``now`` = latest price per share (or the expiry value once expired)."""
+          expiry: date | None, asof: date, credit: bool = False) -> tuple[str, float | None]:  # fmt: skip
+    """(label, P/L %). ``now`` = latest price per share (or the expiry value once expired).
+
+    ``credit`` = he was paid to open it: ``entry`` is the credit, ``now`` / ``exit_`` what it costs to buy back,
+    and the P/L is the part of the credit he keeps (+100% = it can be bought back for nothing).
+    """
+    def gain(x: float | None) -> float | None:
+        p = pct(x, entry)
+        return -p if credit and p is not None else p
+
     if entry is None or entry <= 0:
         return "no price", None
     if status == "closed" and exit_ is not None:
-        p = pct(exit_, entry)
+        p = gain(exit_)
         return ("right" if p is not None and p > 0 else "wrong"), p
     expired = expiry is not None and expiry < asof
     if now is None:
         return "no price", None
-    p = pct(now, entry)
+    p = gain(now)
     if p is None:
         return "no price", None
     if expired:
@@ -65,19 +73,35 @@ def _money(x: float | None) -> str:
 
 def sentence(t: dict[str, Any]) -> str:
     """One plain-English line: what he did and where it stands."""
-    kind = {"call": "call", "put": "put", "call_spread": "call spread", "put_spread": "put spread"}.get(t["kind"], t["kind"])
+    kind = {"call": "call", "put": "put", "call_spread": "call spread", "put_spread": "put spread",
+            "call_fly": "call butterfly", "put_fly": "put butterfly", "call_diag": "call diagonal", "put_diag": "put diagonal",
+            "call_credit": "call, sold", "put_credit": "put, sold"}.get(t["kind"], t["kind"])  # fmt: skip
     paid = _money(t.get("entry_price"))
     src = {"stated": "", "day_close": " (our day-close price)", "estimated": " (our estimate)", "na": " (price not stated)"}[
         t.get("entry_price_source") or "na"]  # fmt: skip
-    s = f"{t['trade_date'][5:]}: bought {t['symbol']} {t['structure'].split(' ', 1)[1]} {kind} at {paid}{src}."
+    if t["kind"] == "stock":
+        s = f"{t['trade_date'][5:]}: bought {t['symbol']} stock at {paid}{src}."
+    elif t["kind"].endswith("_credit"):
+        s = f"{t['trade_date'][5:]}: sold {t['symbol']} {t['structure'].lower()} for a {paid} credit{src}."
+    elif t["kind"].endswith(("_diag", "_fly", "_spread")):
+        s = f"{t['trade_date'][5:]}: bought {t['symbol']} {t['structure'].split(' ', 2)[2]} {kind} at {paid}{src}."
+    else:
+        s = f"{t['trade_date'][5:]}: bought {t['symbol']} {t['structure'].split(' ', 1)[-1]} {kind} at {paid}{src}."
+    if t.get("entry_price") is None and t.get("exit_price") is not None:
+        s = f"{t['trade_date'][5:]}: closed {t['symbol']} {t['structure'].lower()} at {_money(t['exit_price'])}."
+        return s + " We did not see the email where he opened it, so it is not graded."
     g = t["grade"]
     if g == "no price":
         return s + " Not enough price data to grade yet."
     p = t["option_pl_pct"]
-    cur = _money(t.get("option_now"))
+    cur = _money(t.get("option_now") if t.get("status") != "closed" else t.get("exit_price"))
+    if t["kind"].endswith("_credit"):
+        cur += " to buy back"
+    if t.get("ended_how") == "expired":
+        cur = cur.replace(" to buy back", "") + " at expiry"
     word = {"right": "Finished right", "wrong": "Finished wrong", "ahead": "Open and ahead", "behind": "Open and behind"}[g]
-    s += f" {word}: now {cur}, {p:+.0f}%."
-    if t.get("stock_since_entry_pct") is not None:
+    s += f" {word}: {'sold at' if t.get('status') == 'closed' and not t['kind'].endswith('_credit') else 'now'} {cur}, {p:+.0f}%."
+    if t["kind"] != "stock" and t.get("stock_since_entry_pct") is not None:
         s += f" Stock is {t['stock_since_entry_pct']:+.1f}% since he got in."
     if t.get("level_status") == "reached":
         s += f" It has reached his {t['stated_level']:g} level."
@@ -93,7 +117,7 @@ def summary(trades: list[dict[str, Any]]) -> dict[str, Any]:
         r = sum(1 for x in rows if x["grade"] == "right")
         w = sum(1 for x in rows if x["grade"] == "wrong")
         return {
-            "trades": len(rows), "open": sum(1 for x in rows if x["status"] == "open"), "right": r, "wrong": w,
+            "trades": len(rows), "open": sum(1 for x in rows if x.get("active", x["status"] == "open")), "right": r, "wrong": w,
             "ahead": sum(1 for x in rows if x["grade"] == "ahead"), "behind": sum(1 for x in rows if x["grade"] == "behind"),
             "hit_rate": (r / (r + w)) if (r + w) else None,
         }  # fmt: skip

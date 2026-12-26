@@ -130,3 +130,25 @@ def test_trade_result_entry_is_next_open():
 def test_history_line_uses_frozen_numbers():
     line = job._history_line("strong")
     assert "16 trades" in line and "+5.3%" in line and "49 trades" in line
+
+
+def test_todays_close_comes_from_our_table_when_cboe_is_shut():
+    cb = FakeCboe()
+    cb.q = {}
+    before = job.load_rows(cb, FIRE_DAY)
+    rows = job.load_rows(cb, FIRE_DAY, (20.0, 19.0, 95.0))
+    assert len(rows) == len(before) + 1 and rows[-1] == (FIRE_DAY, 20.0, 19.0, 95.0)
+
+
+def test_no_close_fails_loud_on_the_nas(session, monkeypatch):
+    monkeypatch.setattr(job, "is_trading_session", lambda d=None: True)
+    cb = FakeCboe()
+    cb.q = {}
+    with pytest.raises(RuntimeError, match="no VIX close"):
+        job.run(session, settings=object(), cboe=cb, today=FIRE_DAY, tg=FakeTg(), fail_loud=True)
+
+
+def test_backfill_saves_missing_sessions_and_sends_nothing(session, monkeypatch):
+    monkeypatch.setattr(job, "is_trading_session", lambda d=None: d.weekday() < 5)
+    n = job.backfill(session, FakeCboe(hist_has_today=True), 5, date(2030, 1, 1))
+    assert n == 5 and job.backfill(session, FakeCboe(hist_has_today=True), 5, date(2030, 1, 1)) == 0

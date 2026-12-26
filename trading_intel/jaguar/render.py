@@ -45,6 +45,10 @@ def _structure_html(st: dict[str, Any]) -> str:
 def _trade_html(t: dict[str, Any]) -> str:
     tag = rs.chips([(str(t["tag"]), "a" if t.get("tag_kind") == "er" else "g")]) if t.get("tag") else ""
     parts = [f'<b style="font-size:15px">{_esc(t["ticker"])} · {_esc(t.get("name", ""))}</b> {tag}']
+    if t.get("title"):
+        parts.append(f'<div style="font-size:14px;margin:2px 0">{_esc(t["title"])}</div>')
+    if t.get("his_trade"):
+        parts.append(f'<div style="font-size:14px;margin:4px 0"><b>His trade:</b> {_esc(t["his_trade"])}</div>')
     if t.get("flow"):
         parts.append(f'<div class="cap" style="font-family:ui-monospace,Menlo,monospace;margin:3px 0">'
                      f'{_esc(t["flow"])}</div>')
@@ -73,18 +77,24 @@ def build_html(brief: dict[str, Any]) -> str:
     trades = brief.get("trades") or []
     idx = (brief.get("breadth") or {}).get("index") or []
     tiles = [(str(val), str(name)) for name, val, _ in idx[:4]]
+    names = int(brief.get("names") or len(trades))
     hero = rs.hero(f"Jaguar Daily · {as_of}",
-                   f"{len(trades)} trade{'s' if len(trades) != 1 else ''} he's following" if trades
-                   else "No flow callouts today", tiles)
+                   f"{names} stock{'s' if names != 1 else ''} in his posts" if trades
+                   else str(brief.get("status") or "No stock posts found"), tiles)
     secs = []
     body = "".join(_trade_html(t) for t in trades)
     if brief.get("smaller"):
         body += rs.rows([("•", "n", "Also flagged (smaller)", str(brief["smaller"]))])
-    secs.append(rs.section("His trades & the flow", "His read → our tape → one defined-risk ⚡ structure.",
-                           body or '<p class="cap">Nothing today.</p>'))
+    if brief.get("also"):
+        body += rs.rows([("•", "n", str(tk), str(txt)) for tk, txt in brief["also"]])
+    if brief.get("unnamed"):
+        body += rs.rows([("•", "a", "Other posts (no stock named)", " · ".join(map(str, brief["unnamed"])))])
+    secs.append(rs.section("His trades & the flow", str(brief.get("dates") or "His read → our tape → his trade, or one ⚡ structure."),
+                           body or f'<p class="cap">{_esc(brief.get("status") or "No stock posts found.")}</p>'))
     th = brief.get("thinking") or {}
     trows = [("•", "n", "Big picture", str(th.get("big_picture", ""))),
-             ("•", "n", "Small / tactical", str(th.get("tactical", "")))]
+             ("•", "n", "Also on the market", str(th.get("tactical", "")))]
+    trows = [r for r in trows if r[3]]
     trows += [("·", "n", str(x), "") for x in (th.get("moat") or [])]
     if th.get("extra"):
         trows.append(("•", "n", "", str(th["extra"])))

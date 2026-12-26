@@ -42,6 +42,7 @@ dl{margin:8px 0}dt{font-weight:700;margin-top:8px}dd{margin:2px 0 0 0;color:var(
 </head>
 <body>
 <header><h1>Jaguar trades</h1><span class="asof" id="asof"></span>
+<span class="seg" id="view"><button data-v="open" class="on">Open trades</button><button data-v="history">History</button><button data-v="posts">Stocks he posted</button></span>
 <span class="seg" id="seg"><button data-k="all" class="on">Both</button><button data-k="mpt">Official tracker</button><button data-k="live">Live room</button></span></header>
 <main>
 <div class="tiles" id="tiles"></div>
@@ -49,42 +50,75 @@ dl{margin:8px 0}dt{font-weight:700;margin-top:8px}dd{margin:2px 0 0 0;color:var(
 <details open><summary>How to read this</summary>
 <dl>
 <dt>Whose trades</dt><dd>Fahad Khalid's own trades from the Jaguar emails. <b>Official tracker</b> = his nightly portfolio list. <b>Live room</b> = trades he said he made in the live chat that are not in the official list.</dd>
+<dt>Open trades / History</dt><dd><b>Open trades</b> = still running. A trade moves to <b>History</b> by itself when he closes it, or the morning after its last option expires. Nothing is deleted.</dd>
+<dt>Trade types</dt><dd>Calls, puts, spreads, butterflies, diagonals, trades he sold for a credit, and common stock. When he closes something we never saw him open, the line says so and it is not graded.</dd>
+<dt>Stocks he posted</dt><dd>Every stock he wrote about in the live room in the last 10 days, his trade if he gave one, and what the stock did since that day's close. Posts are not graded.</dd>
 <dt>Paid</dt><dd>The price he paid for one share's worth of the option (multiply by 100 for one contract). If he did not say, we use that day's closing price for the same option, or an estimate from its implied volatility, and the line says which.</dd>
 <dt>Now</dt><dd>Today's end-of-day price of the same option (the middle of the bid and ask). Live prices come later.</dd>
-<dt>Option P/L</dt><dd>How much the option is up or down since he paid.</dd>
+<dt>P/L</dt><dd>How much the trade is up or down since he paid. For a trade he sold for a credit: the share of the credit he would keep if he bought it back now (+100% = all of it). For stock: the stock itself. If the price in his email is more than 20% away from that day's close, we use the close and say so.</dd>
 <dt>Grade</dt><dd><b>Ahead / behind</b> = still open and the option is worth more / less than he paid. <b>Right / wrong</b> = finished: he closed it, or it expired. <b>No price</b> = not enough data yet.</dd>
 <dt>Stock columns</dt><dd>The stock price when he got in, the latest close, and the change over 1 day, 1 week (5 sessions) and 1 month (21 sessions). If he named a level (for example 275) we say whether the stock has reached it.</dd>
-<dt>Limits</dt><dd>A few trades is too small to judge anyone; the hit rate only means something after many trades. Descriptions, not signals.</dd>
+<dt>Limits</dt><dd>A few finished trades is too small to judge anyone; the hit rate only means something after many trades. Descriptions, not signals.</dd>
 </dl></details>
 </main>
 <script>
-const $=s=>document.querySelector(s); let D=null, KIND="all";
+const $=s=>document.querySelector(s); let D=null, KIND="all", VIEW="open";
 const f=(x,d=2)=>x==null?"–":Number(x).toFixed(d);
 const pc=(x,d=1)=>x==null?"–":`<span class="${x>0?"pos":x<0?"neg":""}">${x>0?"+":""}${Number(x).toFixed(d)}%</span>`;
 const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const SRC={stated:"",day_close:"day close",estimated:"estimate",na:"not stated",expiry:"at expiry"};
 function et(ts){try{return new Date(ts).toLocaleTimeString("en-US",{timeZone:"America/New_York",hour:"numeric",minute:"2-digit"})+" ET"}catch(e){return""}}
+const CR=t=>/_credit$/.test(t.kind||"");
 function pill(g){const c=g==="right"||g==="ahead"?"g-"+g:g==="wrong"||g==="behind"?"g-"+g:"g-no"; return `<span class="pill ${c}">${esc(g)}</span>`;}
+function renderPosts(){
+  const P=D.posts||[], up=P.filter(p=>p.since_pct>0).length, dn=P.filter(p=>p.since_pct<0).length;
+  $("#asof").textContent="from his JaguarLive emails of the last 10 days, read "+D.asof;
+  $("#tiles").innerHTML=[["Posts",P.length],["Stocks",new Set(P.map(p=>p.symbol)).size],["With his own trade",P.filter(p=>p.trade).length],["Up / down since",up+" / "+dn]]
+    .map(([a,b])=>`<div class="tile"><small>${a}</small><b>${b}</b></div>`).join("");
+  if(!P.length){$("#tbl").innerHTML='<div class="empty">No JaguarLive posts in the last 10 days.</div>';return;}
+  $("#tbl").innerHTML="<table><thead><tr><th class=l>Date</th><th class=l>Stock</th><th>That day</th><th>Now</th><th>Since</th><th>1 week</th><th class=l>What he said</th></tr></thead><tbody>"+
+  P.map(p=>`<tr><td class=l>${esc(p.date.slice(5))}</td><td class=l><b>${esc(p.symbol)}</b></td><td>${f(p.stock_then)}</td><td>${f(p.stock_now)}</td><td>${pc(p.since_pct)}</td><td>${pc(p.d5_pct)}</td>
+  <td class=l style="white-space:normal;min-width:260px">${esc(p.title)}${p.trade?`<div><b>His trade:</b> ${esc(p.trade)}</div>`:""}${p.flow?`<div class="dim">${esc(p.flow)}</div>`:""}</td></tr>`).join("")+"</tbody></table>";
+}
+function renderHistory(rows){
+  rows.sort((a,b)=>(b.ended||"").localeCompare(a.ended||"")||a.symbol.localeCompare(b.symbol));
+  const n=g=>rows.filter(t=>t.grade===g).length, R=n("right"), W=n("wrong");
+  $("#asof").textContent="closed by him, or expired; newest first";
+  $("#tiles").innerHTML=[["Finished",rows.length],["Right / wrong",R+" / "+W],["Hit rate",R+W?Math.round(R/(R+W)*100)+"%":"–"],["Not graded",rows.length-R-W]]
+    .map(([a,b])=>`<div class="tile"><small>${a}</small><b>${b}</b></div>`).join("");
+  if(!rows.length){$("#tbl").innerHTML='<div class="empty">No finished trades yet.</div>';return;}
+  $("#tbl").innerHTML="<table><thead><tr><th class=l>Ended</th><th class=l>Stock</th><th class=l>Trade</th><th>Source</th><th>Opened</th><th>Paid</th><th>Ended at</th><th>P/L</th><th>Grade</th></tr></thead><tbody>"+
+  rows.map(t=>`<tr><td class=l>${esc((t.ended||"").slice(5))}<div class="src">${esc(t.ended_how)}</div></td><td class=l><b>${esc(t.symbol)}</b></td><td class=l>${esc(t.structure)}${t.contracts?` ×${t.contracts}`:""}</td>
+  <td>${t.source_kind==="mpt"?"Official":"Live room"}</td><td>${t.entry_price==null?"not seen":esc(t.trade_date.slice(5))}</td>
+  <td>${f(t.entry_price)}<div class="src">${CR(t)?"credit in ":""}${t.entry_price==null?"":SRC[t.entry_price_source]||""}</div></td>
+  <td>${f(t.ended_how==="closed"?t.exit_price:t.option_now)}</td><td>${pc(t.option_pl_pct,0)}</td><td>${t.grade==="no price"?'<span class="pill g-no">not graded</span>':pill(t.grade)}</td></tr>
+  <tr class="sent"><td colspan="9">${esc(t.sentence)}${t.thesis?` <span class="dim">· ${esc(t.thesis)}</span>`:""}</td></tr>`).join("")+"</tbody></table>";
+}
 function render(){
   if(!D) return;
-  const rows=D.trades.filter(t=>KIND==="all"||t.source_kind===KIND), S=D.summary[KIND];
+  $("#seg").style.display=VIEW==="posts"?"none":"";
+  if(VIEW==="posts") return renderPosts();
+  const mine=D.trades.filter(t=>KIND==="all"||t.source_kind===KIND);
+  if(VIEW==="history") return renderHistory(mine.filter(t=>!t.active));
+  const rows=mine.filter(t=>t.active), n=g=>rows.filter(t=>t.grade===g).length;
   $("#asof").textContent="option prices as of "+D.asof+" close"+(D.live?"; stock price live from Schwab when shown":"; stock price end of day (no live login)");
-  $("#tiles").innerHTML=[["Trades",S.trades],["Open",S.open],["Ahead / behind",S.ahead+" / "+S.behind],["Right / wrong",S.right+" / "+S.wrong],["Hit rate (finished)",S.hit_rate==null?"–":Math.round(S.hit_rate*100)+"%"]]
+  $("#tiles").innerHTML=[["Open trades",rows.length],["Ahead",n("ahead")],["Behind",n("behind")],["No price yet",n("no price")]]
     .map(([a,b])=>`<div class="tile"><small>${a}</small><b>${b}</b></div>`).join("");
-  if(!rows.length){$("#tbl").innerHTML='<div class="empty">No trades logged yet for this view.</div>';return;}
-  $("#tbl").innerHTML="<table><thead><tr><th class=l>Date</th><th class=l>Stock</th><th class=l>Trade</th><th>Source</th><th>Paid</th><th>Now</th><th>Option P/L</th><th>Stock at entry</th><th>Stock now</th><th>1 day</th><th>1 week</th><th>1 month</th><th>His level</th><th>Grade</th></tr></thead><tbody>"+
+  if(!rows.length){$("#tbl").innerHTML='<div class="empty">No open trades in this view. Finished ones are in History.</div>';return;}
+  $("#tbl").innerHTML="<table><thead><tr><th class=l>Date</th><th class=l>Stock</th><th class=l>Trade</th><th>Source</th><th>Paid</th><th>Now</th><th>P/L</th><th>Stock at entry</th><th>Stock now</th><th>1 day</th><th>1 week</th><th>1 month</th><th>His level</th><th>Grade</th></tr></thead><tbody>"+
   rows.map(t=>`<tr><td class=l>${esc(t.trade_date.slice(5))}</td><td class=l><b>${esc(t.symbol)}</b></td><td class=l>${esc(t.structure)}${t.contracts?` ×${t.contracts}`:""}</td>
   <td>${t.source_kind==="mpt"?"Official":"Live room"}</td>
-  <td>${f(t.entry_price)}<div class="src">${SRC[t.entry_price_source]||""}</div></td>
-  <td>${f(t.option_now)}<div class="src">${SRC[t.option_now_source]||""}</div></td>
+  <td>${f(t.entry_price)}<div class="src">${CR(t)?"credit in ":""}${t.entry_price==null?"not seen":SRC[t.entry_price_source]||""}</div></td>
+  <td>${f(t.option_now)}<div class="src">${CR(t)?"to buy back ":""}${SRC[t.option_now_source]||""}</div></td>
   <td>${pc(t.option_pl_pct,0)}</td><td>${f(t.stock_entry)}</td><td>${t.stock_live!=null?f(t.stock_live)+`<div class="src" style="color:#2ECC71">live ${et(t.stock_live_ts)}</div>`:f(t.stock_now)+`<div class="src">end of day</div>`}</td>
   <td>${pc(t.stock_live!=null&&t.stock_live_d1_pct!=null?t.stock_live_d1_pct:t.stock_d1_pct)}</td><td>${pc(t.stock_d5_pct)}</td><td>${pc(t.stock_d21_pct)}</td>
   <td>${t.stated_level==null?"–":f(t.stated_level,0)+(t.level_status?`<div class="src">${esc(t.level_status)}</div>`:"")}</td><td>${pill(t.grade)}</td></tr>
   <tr class="sent"><td colspan="14">${esc(t.sentence)}${t.thesis?` <span class="dim">· ${esc(t.thesis)}</span>`:""}</td></tr>`).join("")+"</tbody></table>";
 }
+document.querySelectorAll("#view button").forEach(b=>b.onclick=()=>{VIEW=b.dataset.v;document.querySelectorAll("#view button").forEach(x=>x.classList.toggle("on",x===b));render();});
 document.querySelectorAll("#seg button").forEach(b=>b.onclick=()=>{KIND=b.dataset.k;document.querySelectorAll("#seg button").forEach(x=>x.classList.toggle("on",x===b));render();});
 fetch("jaguar.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw new Error(r.status);return r.json()}).then(j=>{D=j;render();})
- .catch(()=>{$("#tbl").innerHTML='<div class="empty">No data yet. It is built each morning after the letters are read (jaguar.json missing).</div>';});
+ .catch(()=>{$("#tbl").innerHTML='<div class="empty">No data yet. It is built each morning after his emails are read (jaguar.json missing).</div>';});
 </script>
 </body>
 </html>

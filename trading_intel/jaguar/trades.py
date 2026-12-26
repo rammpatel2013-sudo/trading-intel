@@ -11,7 +11,8 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-KINDS = {"call", "put", "call_spread", "put_spread", "stock", "stock_put", "other"}
+KINDS = {"call", "put", "call_spread", "put_spread", "call_fly", "put_fly", "call_diag", "put_diag",
+         "call_credit", "put_credit", "stock", "stock_put", "other"}
 PRICE_SOURCES = {"stated", "day_close", "estimated", "na"}
 STATUSES = {"open", "closed"}
 SOURCE_KINDS = {"mpt", "live"}  # mpt = official Master Performance Tracker change; live = JaguarLive room trade

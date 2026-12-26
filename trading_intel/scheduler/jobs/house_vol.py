@@ -6,6 +6,8 @@ the chain reader vol/house_chain.py. No DSM task of its own - it runs at the end
     late    end of oi_chain_eod (~19:08): every stock whose Convex closing quotes can be solved; then the tables that
             are built FROM the owner (vol_richness, skew_snapshots, iv_term, swing_features, sector grids), VIX minus realized and the index row are
             brought up to date - before 12/22 those ran at 17:00-18:45 on yesterday's stock chains
+    after   end of the evening compass (~20:00), which gives the owner the rest of the stocks: the same tables once more.
+            Without it they were saved half full (12/24: 258 of 698 skews, no gamma in swing_features)
 A name we can't solve from prices (thin after-close quotes) keeps the chain bank's number (skew_src 'bank'), whose skew
 has the call / put gap taken out (chain_bank.wings_paired). A number nobody can give is blank and ``vol_why`` says why.
 
@@ -13,6 +15,7 @@ has the call / put gap taken out (chain_bank.wings_paired). A number nobody can 
     python -m trading_intel.scheduler.jobs.house_vol --backfill 40      # index + big seven for the stored sessions
     python -m trading_intel.scheduler.jobs.house_vol --bank-backfill 30 # bank skew of past days, gap taken out
     python -m trading_intel.scheduler.jobs.house_vol --repair 35        # bank skew again + newest session + mirror check
+    python -m trading_intel.scheduler.jobs.house_vol --follow 2026-12-24 # only the tables built from the owner + check
 Descriptor data (rule 4), no AI (rule 7), upsert on (symbol, date).
 """
 from __future__ import annotations
@@ -173,6 +176,22 @@ def heal_index_skew(session: Session, days: int = 15) -> int:
     return n
 
 
+def heal_chain_iv(session: Session, day: date) -> int:
+    """oi_chain_daily's 30-day IV = the owner's. That row is written before the evening compass moves the owner."""
+    from trading_intel.memory.models import OiChainDaily
+
+    own = {s: float(v) for s, v in session.execute(select(CompassDaily.symbol, CompassDaily.iv30).where(
+        CompassDaily.date == day, CompassDaily.iv30.is_not(None),
+        CompassDaily.iv_src.in_(("own_od", "own_cvx", "cvforge_bank"))))}
+    n = 0
+    for r in session.execute(select(OiChainDaily).where(OiChainDaily.ts == day)).scalars():
+        v = own.get(r.symbol)
+        if v is not None and (r.atm_iv_30d is None or abs(float(r.atm_iv_30d) - v) > 1e-9):
+            r.atm_iv_30d, n = v, n + 1
+    session.commit()
+    return n
+
+
 INDEX_CLOSES = ("SPX", "NDX", "VIX")
 
 
@@ -189,6 +208,53 @@ def fill_index_closes(session: Session, day: date, settings) -> str:  # noqa: AN
     return "filled " + ",".join(miss) if miss else "ok"
 
 
+def _signals(session: Session, day: date, final: bool) -> int | str:
+    """The day's swing signals, once: only on complete rows, because the job writes a day a single time."""
+    from trading_intel.memory.models import SwingFeature
+    from trading_intel.scheduler.jobs import swing_signals
+
+    if day != eastern_now().date():
+        return "not today"                                      # a repair of a past day posts no signal
+    if not final and session.execute(select(SwingFeature.symbol).where(
+            SwingFeature.ts == day, SwingFeature.gex.is_not(None)).limit(1)).first() is None:
+        return "waits for the evening compass"
+    return swing_signals.run(session, as_of=day)
+
+
+def follow(session: Session, day: date, settings=None, *, final: bool = False) -> dict:  # noqa: ANN001
+    """Every table built FROM the owner, brought up to date for ``day``. ``final`` = the evening compass is done."""
+    from trading_intel.scheduler.jobs import iv_term_snapshots, sector_greeks, skew_snapshots, swing_features, vol_richness
+
+    out: dict = {}
+    for name, fn in (("vix", lambda: heal_vix(session)), ("index_skew", lambda: heal_index_skew(session)),
+                     ("vol_richness", lambda: vol_richness.run(session, settings=settings, as_of=day)),
+                     ("skew_snapshots", lambda: skew_snapshots.run(session, settings=settings, as_of=day)),
+                     ("iv_term", lambda: iv_term_snapshots.run(session, settings=settings, as_of=day)),
+                     ("chain_iv", lambda: heal_chain_iv(session, day)),
+                     ("swing_features", lambda: swing_features.run(session, day, settings=settings)),
+                     ("sector_greeks", lambda: sector_greeks.run(session, day, settings=settings)),
+                     ("swing_signals", lambda: _signals(session, day, final))):
+        try:
+            out[name] = fn() or "ok"
+        except Exception as exc:  # noqa: BLE001 - each table on its own
+            session.rollback()
+            out[name] = f"failed: {str(exc)[:160]}"
+            log.error("house_vol.follow_up_failed", step=name, error=str(exc)[:300])
+    return out
+
+
+def after_compass(session: Session, day: date, settings=None) -> dict:  # noqa: ANN001
+    """Called at the end of every compass build. Does nothing until the stock chains of ``day`` are solved (the 16:35 run)."""
+    solved = session.execute(select(CompassDaily.symbol).where(
+        CompassDaily.date == day, CompassDaily.iv_src == "own_cvx").limit(1)).first()
+    if solved is None:
+        return {}
+    out = follow(session, day, settings, final=True)
+    HC.clear()
+    log.info("house_vol.after_compass", day=day.isoformat(), **out)
+    return out
+
+
 def late(session: Session, day: date, settings=None) -> dict:  # noqa: ANN001
     """After the stock chains are stored: solve them, then refresh every table built from the owner."""
     try:
@@ -200,22 +266,7 @@ def late(session: Session, day: date, settings=None) -> dict:  # noqa: ANN001
     syms = [s for s in day_symbols(session, day, "convex_eod%") if s not in own]
     out = fill(session, day, sorted(set(syms) | ({"SPX"} if "SPX" in own else set())))
     out["index_closes"] = closes
-    from trading_intel.scheduler.jobs import iv_term_snapshots, sector_greeks, skew_snapshots, swing_features, swing_signals, vol_richness
-
-    for name, fn in (("vix", lambda: heal_vix(session)), ("index_skew", lambda: heal_index_skew(session)),
-                     ("vol_richness", lambda: vol_richness.run(session, settings=settings, as_of=day)),
-                     ("skew_snapshots", lambda: skew_snapshots.run(session, settings=settings, as_of=day)),
-                     ("iv_term", lambda: iv_term_snapshots.run(session, settings=settings, as_of=day)),
-                     ("swing_features", lambda: swing_features.run(session, day, settings=settings)),
-                     ("sector_greeks", lambda: sector_greeks.run(session, day, settings=settings)),
-                     ("swing_signals", lambda: swing_signals.run(session, as_of=day)
-                      if day == eastern_now().date() else "not today")):         # a repair of a past day posts no signal
-        try:
-            out[name] = fn() or "ok"
-        except Exception as exc:  # noqa: BLE001 - each table on its own
-            session.rollback()
-            out[name] = f"failed: {str(exc)[:160]}"
-            log.error("house_vol.follow_up_failed", step=name, error=str(exc)[:300])
+    out |= follow(session, day, settings)
     HC.clear()
     log.info("house_vol.late_done", **out)
     return out
@@ -337,11 +388,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--backfill", type=int)
     ap.add_argument("--bank-backfill", type=int)
     ap.add_argument("--repair", type=int)
+    ap.add_argument("--follow", type=date.fromisoformat, metavar="DAY")
     a = ap.parse_args(argv)
     s = get_settings()
     with make_session_factory(s)() as session:
         day = date.fromisoformat(a.day) if a.day else eastern_now().date()
-        if a.repair:
+        if a.follow:
+            from trading_intel.memory.number_owners import mirror_check
+
+            out = follow(session, a.follow, s, final=True)
+            out["check"] = "failed: " + "; ".join(bad) if (bad := mirror_check(session, a.follow)) else "ok"
+        elif a.repair:
             out = repair(session, a.repair, s)
         elif a.backfill:
             out = backfill(session, a.backfill)

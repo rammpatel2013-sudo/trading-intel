@@ -281,3 +281,47 @@ def test_repair_reports_a_skew_bigger_than_the_iv_and_a_drifted_mirror(db, monke
     assert J.repair(db, 35)["check"].startswith("failed: 1 skews")
     db.query(CompassDaily).filter_by(symbol="XLB").update({"skew25": None})
     assert "check" not in J.repair(db, 35)
+
+
+# ── 2026-12-26: the tables built from the owner are refreshed after the evening compass ──
+def test_after_compass_waits_for_the_solved_chains_then_refreshes(db, monkeypatch):
+    calls = []
+    monkeypatch.setattr(J, "follow", lambda s, d, st=None, final=False: calls.append((d, final)) or {"x": "ok"})
+    db.add(CompassDaily(symbol="AAPL", date=DAY, iv30=0.2, iv_src="own_od"))
+    db.commit()
+    assert J.after_compass(db, DAY) == {} and calls == []            # the 16:35 run: only the index and big seven
+    db.add(CompassDaily(symbol="XLB", date=DAY, iv30=0.2, iv_src="own_cvx"))
+    db.commit()
+    assert J.after_compass(db, DAY) == {"x": "ok"} and calls == [(DAY, True)]
+
+
+def test_chain_iv_is_the_owners_and_a_vendor_iv_is_left_alone(db):
+    from trading_intel.memory.models import OiChainDaily
+
+    OiChainDaily.__table__.create(db.get_bind(), checkfirst=True)
+    for i, (sym, src) in enumerate((("XLB", "own_cvx"), ("VYX", "convex_eod")), 1):
+        db.add(OiChainDaily(id=i, symbol=sym, ts=DAY, source="cvforge_bank", atm_iv_30d=0.5))
+        db.add(CompassDaily(symbol=sym, date=DAY, iv30=0.2, iv_src=src))
+    db.commit()
+    assert J.heal_chain_iv(db, DAY) == 1 and J.heal_chain_iv(db, DAY) == 0
+    got = {r.symbol: float(r.atm_iv_30d) for r in db.query(OiChainDaily)}
+    assert got == {"XLB": 0.2, "VYX": 0.5}
+
+
+def test_signals_only_on_complete_rows(db, monkeypatch):
+    from datetime import datetime
+
+    from trading_intel.memory.models import SwingFeature
+    from trading_intel.scheduler.jobs import swing_signals
+
+    SwingFeature.__table__.create(db.get_bind(), checkfirst=True)
+    monkeypatch.setattr(J, "eastern_now", lambda: datetime(DAY.year, DAY.month, DAY.day, 19, 10))
+    monkeypatch.setattr(swing_signals, "run", lambda s, as_of: 3)
+    db.add(SwingFeature(id=1, symbol="AAPL", ts=DAY, gex=None))
+    db.commit()
+    assert J._signals(db, DAY, final=False) == "waits for the evening compass"
+    assert J._signals(db, DAY, final=True) == 3
+    db.query(SwingFeature).update({"gex": 1.0})
+    assert J._signals(db, DAY, final=False) == 3
+    monkeypatch.setattr(J, "eastern_now", lambda: datetime(2030, 1, 2, 19, 10))
+    assert J._signals(db, DAY, final=True) == "not today"

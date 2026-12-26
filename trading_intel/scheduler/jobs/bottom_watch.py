@@ -200,11 +200,14 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             print(f"bottom_watch: only {len(closes)} SPX closes in equity_bars - need {WINDOW}")
             return {}
         days = list(closes)[-WINDOW:]
+        if not args.date:
+            from trading_intel.scheduler.jobs import vix_snapshot   # 2026-12-24: 12/23 was skipped, no VIX at 16:45
+
+            vix_snapshot.ensure(s, settings, days[-1])
         vix, vvix = load_vix(s, days[0] - timedelta(days=20), upto)
         last = days[-1]
         if last not in vix:
-            print(f"bottom_watch: no VIX close for {last} yet - skipped")
-            return {}
+            raise SystemExit(f"bottom_watch: no VIX close for {last}, nothing saved")   # shows as failed, not "ok"
         client = CVForgeClient(settings)
         pull = Puller(client)
         t0 = _time.monotonic()

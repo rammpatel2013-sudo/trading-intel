@@ -71,7 +71,7 @@ def test_build_degrades_and_renders():
     assert bsx["him"].startswith("Boston Scientific")  # grounded fallback (no LLM)
 
     assert b["breadth"]["rows"][0][1] == "computing"  # no cvforge → degrades
-    assert any(k == "New Trade Alert" for k, _ in b["changed"])
+    assert ("Official trade", "Buy Take-Two common for $245 or less.") in b["changed"]
     assert any("Weekend Research" == k for k, _ in b["changed"])
 
 

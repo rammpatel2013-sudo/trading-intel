@@ -235,3 +235,37 @@ def test_cboe_wins_over_fmp_and_fmp_failure_is_harmless(session: Session):
                      index_close=lambda name, d: 99.0)
     assert session.get(VixData, FRI).vix == pytest.approx(15.0)
 
+
+
+# ---- 2026-12-24: the VIX family settles to Cboe's official close and an empty day is asked for again
+class HistCboe(FakeCboe):
+    def __init__(self, hist):
+        super().__init__(None, {})
+        self.hist = hist
+
+    def index_history(self, name):
+        return self.hist.get(name, [])
+
+
+def test_settle_fills_empty_days_and_corrects_quotes(session):
+    QuoteDaily.__table__.create(session.get_bind())
+    session.add_all([VixData(date=THU, vix=None, vvix=None, move=80.0), VixData(date=date(2026, 5, 20), vix=21.96, vvix=100.0)])
+    session.commit()
+    cb = HistCboe({"VIX": [(date(2026, 5, 20), 21.85), (THU, 23.0)], "VVIX": [(date(2026, 5, 20), 100.0), (THU, 107.0)]})
+    done = vix_snapshot.settle_history(session, cb, FRI)
+    assert len(done) == 3
+    assert session.get(VixData, THU).vix == 23.0 and session.get(VixData, THU).move == 80.0
+    assert session.get(VixData, date(2026, 5, 20)).vix == 21.85
+
+
+def test_ensure_asks_again_and_never_blanks_a_stored_close(session):
+    session.add(VixData(date=FRI, vix=None, move=81.0))
+    session.commit()
+    px = {"VIX": 15.68, "VVIX": 81.5, "VIX9D": 12.75, "VIX3M": 19.16, "VIX6M": 21.5}
+    feeds = (_fred(), HistCboe({}), None, lambda n, d: px.get(n))
+    assert vix_snapshot.ensure(session, None, FRI, feeds) is True
+    r = session.get(VixData, FRI)
+    assert (r.vix, r.vix9d, r.move) == (15.68, 12.75, 81.0)
+    dead = (_fred(), HistCboe({}), None, lambda n, d: None)
+    vix_snapshot.run(session, dead[0], dead[1], as_of=FRI, index_close=dead[3], live=False)
+    assert session.get(VixData, FRI).vix == 15.68

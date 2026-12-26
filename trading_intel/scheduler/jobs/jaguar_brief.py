@@ -1,6 +1,6 @@
 """Scheduled job (daily): build + deliver the Jaguar daily brief.
 
-Reads the three core Jaguar emails, grounds + condenses them, cross-checks each named
+Reads the core Jaguar emails, grounds + condenses them, cross-checks each named
 print against our tape, computes S&P breadth, and pushes the signal-first brief to
 Telegram (a compact summary + the HTML document). Read-only over the banked tables;
 his calls are relayed descriptively and the ⚡ structures are illustrative analysis,
@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from trading_intel.clients.telegram import TelegramClient
 from trading_intel.config import Settings, get_settings
 from trading_intel.jaguar.brief import build_jaguar_brief
+from trading_intel.letters.clean import snippet
 from trading_intel.timeutils import eastern_today
 
 log = structlog.get_logger(__name__)
@@ -36,11 +37,15 @@ def _summary(brief: dict[str, Any]) -> str:
         st = t.get("structure") or {}
         tag = f" ({_html.escape(t['tag'])})" if t.get("tag") else ""
         line = f"• <b>{_html.escape(t['ticker'])}</b>{tag}"
-        if st.get("label"):
+        if t.get("his_trade"):
+            line += f" — his trade: {_html.escape(snippet(t['his_trade'], 140))}"
+        elif st.get("label"):
             line += f" — {_html.escape(st['label'])}"
         lines.append(line)
+    if brief.get("also"):
+        lines.append("Also: " + _html.escape(", ".join(tk for tk, _ in brief["also"])))
     if len(lines) == 1:
-        lines.append("No trade callouts in today's letters.")
+        lines.append(_html.escape(brief.get("status") or "No stock posts found."))
     lines.append("<i>Full brief attached ⬇️ — descriptive, not advice (rule 4).</i>")
     return "\n".join(lines)
 
@@ -81,6 +86,12 @@ def run(
         delivered=delivered,
         trades=len(brief.get("trades") or []),
     )
+    try:  # the cockpit's Jaguar tab gets the same emails right away (2026-12-24)
+        from trading_intel.scheduler.jobs.jaguar_tab import run as tab_run
+
+        bound.info("jaguar_brief.cockpit", **tab_run(session, settings=settings))
+    except Exception as exc:  # noqa: BLE001 - the brief is already sent
+        bound.error("jaguar_brief.cockpit_failed", err=str(exc), exc_info=True)
     return {"file": str(dest), "delivered": delivered, "trades": len(brief.get("trades") or [])}
 
 

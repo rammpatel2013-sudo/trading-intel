@@ -16,6 +16,7 @@ import numpy as np
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from trading_intel.citrini import FOREIGN
 from trading_intel.equity import divergence as dv
 from trading_intel.timeutils import eastern_today
 
@@ -47,7 +48,7 @@ def load_universe(session: Session, day: date) -> tuple[date | None, list[dict]]
         "select symbol, name, sector, industry, is_etf from equity_profiles")).all()}
     out = []
     for r in rows:
-        if r.d != latest or r.last is None or r.avgvol is None or r.dvol is None:
+        if r.symbol in FOREIGN or r.d != latest or r.last is None or r.avgvol is None or r.dvol is None:
             continue
         if not (dv.PRICE_MIN <= r.last <= dv.PRICE_MAX and r.avgvol >= dv.VOL_MIN and r.dvol >= dv.DVOL_MIN):
             continue

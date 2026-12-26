@@ -19,6 +19,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from trading_intel.report_pages import turn_watch_card  # noqa: E402
+
 OUT = ROOT / "scripts" / "cvxmap" / "data" / "safety.html"
 COL = {"g": "var(--g)", "a": "var(--a)", "r": "var(--r)", "n": "var(--n)"}
 WORD = {"g": "GREEN", "a": "AMBER", "r": "RED", "n": "NO DATA"}
@@ -388,6 +390,7 @@ def render(p: dict) -> str:
 <style>{CSS}</style></head><body><main>
 <h1>How safe to trade?</h1><div class="sub">Close of {e(str(p.get('asof') or '?'))} · {f'SPX {spot:,.0f}' if spot else 'SPX close not in yet'} · our own data · built {date.today():%m/%d}</div>
 <div class="vg3">{v}</div>
+{turn_watch_card.safety_html(p["turn"]) if "turn" in p else ""}
 {regime_html(p.get("regime"))}
 {thrust_html(p.get("thrust"))}
 {gate_html(p.get("swing_gate"))}
@@ -429,6 +432,18 @@ def _post_regime(s, r: dict | None, st) -> None:  # noqa: ANN001
         print("regime_post_failed:", exc)
 
 
+def _turn(s, st) -> dict | None:  # noqa: ANN001
+    """2026-12-24: the merged top / bottom table (jobs/turn_watch.py): saved, posted only on a change."""
+    try:
+        from trading_intel.scheduler.jobs import turn_watch
+
+        return turn_watch.run(s, st)
+    except Exception as exc:  # noqa: BLE001 - the page still builds and says there is no read
+        s.rollback()
+        print("turn_watch_failed:", type(exc).__name__, str(exc)[:200])
+        return None
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(OUT))
@@ -442,6 +457,7 @@ def main() -> int:
     with make_session_factory(st)() as s:
         p = ts.assemble(ts.collect(s))
         _post_regime(s, p.get("regime"), st)
+        p["turn"] = _turn(s, st)
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(".html.tmp")

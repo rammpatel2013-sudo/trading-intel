@@ -53,6 +53,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
     <span class="chip" id="cEs">ES stream …</span><span class="chip" id="cSpx">SPX map …</span><span class="chip" id="cNdx">NDX …</span>
     <span class="chip" id="cBasis">basis …</span>
     <span class="chip" id="cAbs" title="Absorption at a wall: heavy selling (buying) at the lows (highs) right at a put (call) wall, the extreme holds, price comes back = those sellers (buyers) are trapped. Gold band on the chart = watching; ▲ / ▼ = alert (also sent to Telegram); ✕ = failed (price went through the wall).">Absorption …</span>
+    <span class="chip" id="cBig" hidden title="Big-day hold (Turn watch, Safety tab): the S&amp;P closed up 3%+ and still under its 200-day average. The next 3 closes must stay at or above that close. Held = a new low followed in 24% of past cases, failed = 79%.">Big-day hold …</span>
     <a class="chip" href="auction.html" target="_blank" rel="noopener" title="The 08:10 morning auction and options read (static page)">Morning read ↗</a>
     <a class="chip" href="auction.html#value-es" target="_blank" rel="noopener" title="Where the value went: the last cash session against the 30 before it - nodes, thinnest price, zone filled, POC move rank, rally given back, half-hour facilitation, TTWD tells, what SPX options did (built 08:10)">Where the value went ↗</a>
   </div>
@@ -80,7 +81,7 @@ async function get(n){const r=await fetch(n+"?_="+Date.now(),{cache:"no-store"})
 async function poll(){
  try{S.L=await get("es_live.json");S.err=null;}catch(e){S.err=String(e.message||e);}
  if(!S.A||Date.now()-S.lastA>300000){try{S.A=await get("auction_read.json");S.lastA=Date.now();}catch(e){}}
- chips();heads();draw();
+ chips();heads();bigChip();draw();
 }
 function chip(id,txt,cls){const c=document.getElementById(id);c.textContent=txt;c.className="chip "+(cls||"");}
 function absTxt(){
@@ -101,6 +102,14 @@ function chips(){
  const [at,ac]=absTxt();chip("cAbs",at,ac);
  const b=L.basis||{};chip("cBasis","ES−SPX "+(b.ES==null?"–":(b.ES>=0?"+":"")+b.ES.toFixed(1))+" · NQ−NDX "+(b.NQ==null?"–":(b.NQ>=0?"+":"")+b.NQ.toFixed(1)));
 }
+// 2026-12-24 value shift + big-day hold, from the 08:10 read (market/turn_checks.py)
+const sg=v=>(v>0?"+":"")+Math.round(v);
+function shiftTxt(m){const v=mkt(m).value_shift;return v?`value ${v.moves.map(x=>sg(x.pts)).join(", ")}: ${v.word}`:"";}
+function bigChip(){
+ const c=document.getElementById("cBig"),b=mkt("ES").big_day;c.hidden=!b;if(!b)return;
+ const n=b.closes.length,t=b.lost?"lost, closed under "+f0(b.low):b.state==="held"?"held 3 of 3, low to hold "+f0(b.low):b.state==="failed"?"failed":`held ${n} of 3, line ${f0(b.line)}`;
+ c.textContent=`Big-day hold ${String(b.day).slice(5).replace("-","/")}: ${t}`;c.className="chip "+(b.lost||b.state==="failed"?"bad":b.state==="held"?"ok":"abs");
+}
 function mkt(m){return ((S.A||{}).markets||{})[m]||{};}
 function heads(){
  for(const m of ["ES","NQ"]){
@@ -108,7 +117,8 @@ function heads(){
   const lean=(a.lean||"").toUpperCase(),cls=lean==="DOWN"?"dn":lean==="UP"?"up":"bo";
   document.getElementById("h"+m).innerHTML=`<span class="px">${m} ${f2(s.last)}</span>`+
    (lean?`<span class="${cls}">lean ${lean}</span> · `:"")+(ln.lo!=null?`THE LINE ${f2(ln.lo)}${ln.hi!==ln.lo?"–"+f2(ln.hi):""} · `:"")+
-   `CVD ${s.cvd==null?"–":(s.cvd>0?"+":"")+f0(s.cvd)} <span class="lab">(tap for scenarios)</span>`;
+   `CVD ${s.cvd==null?"–":(s.cvd>0?"+":"")+f0(s.cvd)} <span class="lab">(tap for scenarios)</span>`+
+   (shiftTxt(m)?`<div class="lab" title="How far the middle of each day's value area moved from the day before, last 5 sessions, newest last (futures points)">${esc(shiftTxt(m))}</div>`:"");
   const k=document.getElementById("k"+m);
   k.innerHTML=(a.headline?`<div class="card" style="flex-basis:100%"><b>Read</b>${esc(a.headline)}</div>`:"")+
    (sc.list||[]).map(x=>`<div class="card"><b>${esc(x.title)}</b>${esc(x.if||"")}<div class="then">→ ${esc(x.then||"")}</div></div>`).join("");

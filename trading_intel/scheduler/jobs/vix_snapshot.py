@@ -130,6 +130,66 @@ def _fill_extra_indexes(session: Session, cboe: CboeClient, as_of: date,
     return out
 
 
+#: 2026-12-24: vix_data column -> Cboe history file, settled every run. Cboe's file is the official close but only gets
+#: the day's row the next morning, so the evening run files FMP's quote and the next run corrects it.
+_SETTLE = {"vix": "VIX", "vvix": "VVIX", "vix9d": "VIX9D", "vix3m": "VIX3M", "vix6m": "VIX6M"}
+SETTLE_DAYS = 40
+
+
+def settle_history(session: Session, cboe: CboeClient, as_of: date, days: int = SETTLE_DAYS) -> list[str]:
+    """Fill empty VIX-family cells of the last ``days`` stored sessions, and replace a quote that differs from the
+    official close. Returns "date column old -> new" per change. Never raises.
+
+    Why: 11/23, 11/24, 11/25, 11/27 and 12/23 were empty and 11/30-12/02 held quotes up to 0.18 off."""
+    done: list[str] = []
+    try:
+        hist = {}
+        for col, name in _SETTLE.items():
+            rows = getattr(cboe, "index_history", lambda _n: [])(name) or []
+            hist[col] = {d: float(x) for d, x in rows if x and float(x) > 0}
+        stored = session.execute(
+            select(VixData).where(VixData.date < as_of).order_by(VixData.date.desc()).limit(days)
+        ).scalars().all()
+        for r in stored:
+            for col, h in hist.items():
+                new, old = h.get(r.date), getattr(r, col)
+                if new is None or (old is not None and abs(float(old) - new) < 0.005):
+                    continue
+                setattr(r, col, new)
+                done.append(f"{r.date} {col} {old} -> {new}")
+                if col == "vix":
+                    r.vega_zone = classify_zone(new)
+                    rv = session.execute(select(QuoteDaily.rv20).where(
+                        QuoteDaily.symbol == VRP_SYMBOL, QuoteDaily.date == r.date)).scalar_one_or_none()
+                    r.vrp = new - float(rv) * 100.0 if rv is not None else r.vrp
+        session.commit()
+    except Exception as exc:  # noqa: BLE001 - a repair must never kill the snapshot
+        session.rollback()
+        log.warning("vix_snapshot.settle_failed", error=str(exc)[:160])
+        return []
+    if done:
+        log.info("vix_snapshot.settled", n=len(done), changes=done[:60])
+    return done
+
+
+def ensure(session: Session, settings: object, day: date, feeds: tuple | None = None) -> bool:
+    """True when ``day`` has VIX, VVIX, VIX9D and VIX3M in ``vix_data``; asks the sources once more when not.
+    2026-12-24: the 16:45 run missed 12/23 and nothing asked again before the 19:00 readers."""
+    def full() -> bool:
+        r = session.get(VixData, day)
+        return r is not None and None not in (r.vix, r.vvix, r.vix9d, r.vix3m)
+
+    if full():
+        return True
+    try:
+        fred, cboe, move_close, index_close = feeds or build_feeds(settings)
+        run(session, fred, cboe, as_of=day, move_close=move_close, index_close=index_close, live=False)
+    except Exception as exc:  # noqa: BLE001 - the caller says "no data" instead
+        session.rollback()
+        log.warning("vix_snapshot.ensure_failed", day=day.isoformat(), error=str(exc)[:160])
+    return full()
+
+
 def _dated(series: pd.Series | None) -> dict[date, float]:
     """``{observation date: value}`` for a FRED series; ``{}`` when it carries no dates.
 
@@ -230,6 +290,7 @@ def run(
     # First: a failed rv20 read rolls the session back, which would undo the credit
     # back-fill below if it ran later.
     rv20 = _latest_realized_vol(session)
+    settle_history(session, cboe, as_of)
     # live=False (``--as-of`` re-run of a past day): the live quotes belong to today, so only the
     # history files are read.
     vvix = cboe.vvix() if live else None
@@ -291,6 +352,20 @@ def run(
         window = [v for v in [today_val, *prior] if v is not None]
         return float(pd.Series(window).std(ddof=0)) if len(window) >= 2 else None
 
+    # 2026-12-24: one more try after the other calls (12/23: the VIX family answered nothing, MOVE and VXN seconds later did).
+    if index_close is not None and vix is None:
+        for k in _HISTORY_NAMES:
+            try:
+                v = index_close(k, as_of) if (vvix if k == "VVIX" else term.get(k)) is None else None
+            except Exception as exc:  # noqa: BLE001
+                log.warning("vix_snapshot.fmp_retry_failed", name=k, error=str(exc)[:120])
+                v = None
+            if v is not None and k == "VVIX":
+                vvix = float(v)
+            elif v is not None:
+                term[k] = float(v)
+        vix = term.get("VIX")
+
     vix_sd20 = _sd20(VixData.vix, vix)
     vvix_sd20 = _sd20(VixData.vvix, vvix)
 
@@ -300,18 +375,18 @@ def run(
     if row is None:
         row = VixData(date=as_of)
         session.add(row)
-    row.vix = vix
-    row.vvix = vvix
-    row.move = move  # 2026-11-13: ICE BofA MOVE close from FMP (^MOVE); None when unavailable
-    row.hy_oas = hy_oas
-    row.ig_oas = ig_oas
+    row.vix = vix if vix is not None else row.vix
+    row.vvix = vvix if vvix is not None else row.vvix
+    row.move = move if move is not None else row.move  # 2026-11-13: ICE BofA MOVE close from FMP (^MOVE); None when unavailable
+    row.hy_oas = hy_oas if hy_oas is not None else row.hy_oas
+    row.ig_oas = ig_oas if ig_oas is not None else row.ig_oas
     row.vix_sd20 = vix_sd20
     row.vvix_sd20 = vvix_sd20
-    row.vega_zone = classify_zone(vix)
-    row.vix9d = term.get("VIX9D")
-    row.vix3m = term.get("VIX3M")
-    row.vix6m = term.get("VIX6M")
-    row.vrp = vrp
+    row.vega_zone = classify_zone(row.vix)
+    row.vix9d = term["VIX9D"] if term.get("VIX9D") is not None else row.vix9d
+    row.vix3m = term["VIX3M"] if term.get("VIX3M") is not None else row.vix3m
+    row.vix6m = term["VIX6M"] if term.get("VIX6M") is not None else row.vix6m
+    row.vrp = vrp if vrp is not None else row.vrp
     extra = _fill_extra_indexes(session, cboe, as_of, index_close)
     row.vxn = extra.get("vxn")
     row.rvx = extra.get("rvx")
@@ -347,9 +422,10 @@ def build_feeds(settings: object) -> tuple[FredClient, CboeClient, Callable | No
                 r = data[0] if isinstance(data, list) and data else {}
                 ts = r.get("timestamp")
                 if ts is not None and datetime.fromtimestamp(float(ts), _ET).date() != d:
-                    return None  # a stale quote from an earlier session is never filed under today
+                    r = {}  # a stale quote from an earlier session is never filed under today: ask the history row
                 v = r.get("price")
-                return float(v) if v not in (None, 0) else None
+                if v not in (None, 0):
+                    return float(v)
             data = cvf.fmp("historical-price-eod/light",
                            {"symbol": sym, "from": d.isoformat(), "to": d.isoformat()})
             for r in data if isinstance(data, list) else []:
@@ -368,7 +444,9 @@ def build_feeds(settings: object) -> tuple[FredClient, CboeClient, Callable | No
             return None
     except Exception as exc:  # no CVForge key on this box: MOVE stays empty, as before
         log.warning("vix_snapshot.move_client_unavailable", error=str(exc)[:120])
-    return fred, cboe, move_close, index_close
+    from trading_intel.clients import yahoo_index
+
+    return fred, cboe, move_close, yahoo_index.behind(index_close)      # 2026-12-24: Yahoo's closing quote when FMP has none
 
 
 def main() -> None:

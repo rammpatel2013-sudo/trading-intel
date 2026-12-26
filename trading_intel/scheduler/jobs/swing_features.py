@@ -9,7 +9,8 @@ did not match the closing chain we store (NVDA 12/23 net delta -101,035 against 
     20-day realized vol     quotes_daily.rv20
     close, RSI, 50-day avg  the stored daily closes (market/prices.py), maths = prices/technicals.py
     net delta               the closing chain's totals (greeks_snapshots, same source rule as gamma: market/house_gamma.py)
-Runs once a day, at the end of house_vol (about 19:10), when all of these are final; swing_signals follows it. The 17:00 DSM
+Runs at the end of house_vol (about 19:10) and again after the evening compass (about 20:00), when all of these are final;
+swing_signals follows the final one. The 17:00 DSM
 line may stay: without ``--day`` this module only says where the work is done. A number that is not stored is blank.
 Descriptive features only -- not signals (FlashAlpha rule 4). Idempotent upsert on (symbol, ts) (rule 5).
 
@@ -160,7 +161,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--day", help="the session to build, YYYY-MM-DD")
     args = parser.parse_args(argv)
     if not args.day:
-        print("swing_features: built by house_vol at about 19:10, when the day's numbers are final. To build a day by hand: --day YYYY-MM-DD")
+        print("swing_features: built by house_vol at about 19:10 and 20:00, when the day's numbers are final. To build a day by hand: --day YYYY-MM-DD")
         return
     settings = get_settings()
     with make_session_factory(settings)() as session:

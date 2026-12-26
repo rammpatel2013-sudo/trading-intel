@@ -6,6 +6,8 @@ today's S&P 1500 bars): ``... ; run_job.sh theme_baskets``.
    back-fills from HISTORY_START. Same owner table as the 1500 - no new table.
 2. page: scripts/cvxmap/data/themes.html from trading_intel.themes.board (computed on read, nothing stored).
 
+3. Letters > Citrini (2026-12-25): citrini_tab runs last, from main(), so it needs no NAS task.
+
 Skips non-sessions unless --force. Descriptor only (rule 4).
 Manual: ``python -m trading_intel.scheduler.jobs.theme_baskets [--day YYYY-MM-DD] [--force] [--no-bars]``
 """
@@ -87,6 +89,10 @@ def main() -> None:
     s = get_settings()
     with make_session_factory(s)() as session:
         print(run(session, s, day=date.fromisoformat(a.day) if a.day else None, force=a.force, bars=not a.no_bars))
+        if a.day is None and (a.force or is_trading_session(eastern_now().date())):
+            from trading_intel.scheduler.jobs import citrini_tab
+
+            print(citrini_tab.run(session, s, bars=not a.no_bars))
 
 
 if __name__ == "__main__":

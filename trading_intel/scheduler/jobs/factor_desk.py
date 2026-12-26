@@ -26,6 +26,7 @@ import structlog
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from trading_intel.citrini import FOREIGN
 from trading_intel.equity import factor_desk as FD
 
 log = structlog.get_logger(__name__)
@@ -110,7 +111,7 @@ def universe(session: Session, day: date) -> list[str]:
         select symbol from (select symbol, avg(volume*close) dv from equity_bars
           where date > :f and date <= :d group by symbol) x where dv >= :m"""),
         {"f": day - timedelta(days=30), "d": day, "m": MIN_DVOL}).scalars().all()
-    return sorted(set(rows) | set(ALWAYS))
+    return sorted((set(rows) - FOREIGN) | set(ALWAYS))
 
 
 def top_up(session: Session, syms: list[str], day: date) -> list[str]:
